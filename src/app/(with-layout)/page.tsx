@@ -24,18 +24,22 @@ export default function Home() {
           <p className="text-accent-chrome-muted">Software engineer</p>
         </div>
         <div className="flex flex-col items-start gap-y-4">
-          <h2 className="text-accent-chrome font-medium">About Me</h2>
+          <h2 className="text-accent-chrome font-medium">About</h2>
           <p className="text-accent-chrome-muted text-pretty">
-            I am learning to craft beautiful and performant things with code.
-            In my spare time, I like to cook, read, listen to music, watch movies, and walk around with my wife.
-            And I started to learn playing drums recently!
+            I&apos;m always learning to build fast, thoughtful things with code.
+            In my spare time, I cook, take photos, and enjoy books, music, and
+            movies. Recently, I picked up the drums.
           </p>
           <p className="text-accent-chrome-muted text-pretty">
-            This site is my playground to try out new things. I hope you like it. Sign my guestbook if you like!
+            This site is my corner of the internet. Have a look at the{" "}
+            <Link href="/photos" className={inlineLinkClassName}>
+              photos I&apos;ve taken
+            </Link>
+            , or leave a note in the guestbook!
           </p>
           <Link
             href="/guestbook"
-            className="press-feedback bg-accent hover:bg-accent/90 text-primary-foreground rounded-xs px-2 py-1 font-medium"
+            className="press-feedback bg-accent hover:bg-accent/90 text-primary-foreground focus-visible:ring-ring rounded-xs px-2 py-1 font-medium focus-visible:ring-2 focus-visible:outline-none"
           >
             Guestbook
           </Link>
@@ -63,26 +67,23 @@ export default function Home() {
         </div>
 
         <p className="text-accent-chrome-muted text-pretty">
-          For more, you can look at {" "}
-          <Link href="/photos" className={inlineLinkClassName}>
-            photos
-          </Link> I took, read{" "}
+          Find my code on{" "}
           <Link
             href="https://github.com/scheffchuk"
             target="_blank"
             rel="noopener noreferrer"
             className={inlineLinkClassName}
           >
-            my code
+            GitHub
           </Link>
-          , or follow me{" "}
+          , or say hi on{" "}
           <Link
             href="https://x.com/scheffchuk"
             target="_blank"
             rel="noopener noreferrer"
             className={inlineLinkClassName}
           >
-            online
+            X
           </Link>
           .
         </p>

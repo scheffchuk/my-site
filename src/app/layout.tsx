@@ -19,7 +19,7 @@ const geist = Geist({
 export const metadata = {
   title: "Scheff Chuk",
   description:
-    "Hi, I am Scheff. I am learning full-stack development by building sites and apps. Work mainly with React and Next.js.",
+    "Software engineer in Tokyo. Always learning to build fast, thoughtful things with code, taking photos, and keeping my corner of the internet.",
 };
 
 export const viewport: Viewport = {
