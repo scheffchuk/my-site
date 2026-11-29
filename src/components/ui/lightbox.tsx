@@ -426,12 +426,18 @@ const snugItemClass = cn(
   "md:group-data-pull-dismissing/lb:transition-none",
 );
 
-function GalleryThumbnailStrip({ items }: { items: LightboxItem[] }) {
+function GalleryThumbnailStrip({
+  items,
+  ariaLabel,
+}: {
+  items: LightboxItem[];
+  ariaLabel: string;
+}) {
   if (items.length <= 1) return null;
 
   return (
     <ThumbnailStrip className="max-md:hidden">
-      <ThumbnailStripTrack aria-label="Photo thumbnails">
+      <ThumbnailStripTrack aria-label={ariaLabel}>
         {items.map((item, i) => (
           <Thumbnail key={item.id ?? i} index={i}>
             <Image
@@ -457,16 +463,29 @@ function GalleryThumbnailStrip({ items }: { items: LightboxItem[] }) {
 function Gallery({
   items,
   ariaLabel,
+  labels,
   slidesLayout: slidesLayoutProp,
   onSlidesLayoutChange,
   portalProps,
 }: {
   items: LightboxItem[];
   ariaLabel: string;
+  labels?: {
+    close?: string;
+    zoomIn?: string;
+    zoomOut?: string;
+    thumbnails?: string;
+    fullSizeImages?: string;
+    switchToTheater?: string;
+    switchToPeek?: string;
+    counter?: (current: number, total: number) => string;
+  };
   portalProps?: React.ComponentProps<typeof Portal>;
   slidesLayout?: SlidesLayout;
   onSlidesLayoutChange?: (layout: SlidesLayout) => void;
 }) {
+  const formatCounter =
+    labels?.counter ?? ((current: number, total: number) => `${current} of ${total}`);
   const storedSlidesLayout = React.useSyncExternalStore(
     subscribeToSlidesLayout,
     readStoredSlidesLayout,
@@ -519,7 +538,7 @@ function Gallery({
       >
         <Slides
           key={slidesLayout}
-          aria-label="Full-size images"
+          aria-label={labels?.fullSizeImages ?? "Full-size images"}
           aria-roledescription="carousel"
           preload={2}
           className={snug ? snugSlidesClass : undefined}
@@ -542,7 +561,7 @@ function Gallery({
                   className={snug ? snugItemClass : undefined}
                   aria-roledescription="slide"
                   {...(solo
-                    ? { "aria-label": `${i + 1} of ${items.length}` }
+                    ? { "aria-label": formatCounter(i + 1, items.length) }
                     : {})}
                 >
                   {({ active }) => (
@@ -587,7 +606,9 @@ function Gallery({
             className={cn(controlClass, "max-md:hidden [&_svg]:size-4.5")}
             aria-pressed={snug}
             aria-label={
-              snug ? "Switch to theater layout" : "Switch to peek layout"
+              snug
+                ? (labels?.switchToTheater ?? "Switch to theater layout")
+                : (labels?.switchToPeek ?? "Switch to peek layout")
             }
             onClick={toggleSlidesLayout}
           >
@@ -599,12 +620,16 @@ function Gallery({
           </button>
 
           <div className={cn(controlGroupClass, "max-md:hidden")}>
-            <ZoomOut className={controlSegmentClass} />
+            <ZoomOut
+              className={controlSegmentClass}
+              aria-label={labels?.zoomOut ?? "Zoom out"}
+            />
             <ZoomIn
               className={cn(controlSegmentClass, controlSegmentDividerClass)}
+              aria-label={labels?.zoomIn ?? "Zoom in"}
             />
           </div>
-          <Close />
+          <Close aria-label={labels?.close ?? "Close"} />
         </div>
 
         <div
@@ -623,11 +648,14 @@ function Gallery({
 
             {solo ? null : (
               <Counter>
-                {({ current, total }) => `${current} of ${total}`}
+                {({ current, total }) => formatCounter(current, total)}
               </Counter>
             )}
           </div>
-          <GalleryThumbnailStrip items={items} />
+          <GalleryThumbnailStrip
+            items={items}
+            ariaLabel={labels?.thumbnails ?? "Photo thumbnails"}
+          />
         </div>
       </Content>
     </Portal>

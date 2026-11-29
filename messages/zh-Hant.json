@@ -1,0 +1,124 @@
+{
+  "Metadata": {
+    "siteTitle": "Scheff Chuk",
+    "homeDescription": "我是一位住在東京的軟體工程師。我一直在學習用程式碼做出快速又用心的作品，閒暇時會拍拍照，並經營自己在網路上的小角落。",
+    "guestbookTitle": "留言板 | Scheff Chuk",
+    "guestbookDescription": "歡迎你在我的留言板留張字條。",
+    "photosTitle": "攝影 | Scheff Chuk",
+    "photosDescription": "我在東京散步時拍下的照片。",
+    "photoFallbackTitle": "照片 | Scheff Chuk",
+    "photoTitle": "{title} | Scheff Chuk"
+  },
+  "Controls": {
+    "changeAppearance": "切換外觀",
+    "switchToDark": "切換至深色模式",
+    "switchToSystem": "切換至跟隨系統外觀",
+    "switchToLight": "切換至淺色模式",
+    "changeAccent": "切換強調色",
+    "changeLanguage": "切換語言"
+  },
+  "Home": {
+    "name": "Scheff Chuk",
+    "role": "軟體工程師",
+    "aboutHeading": "關於我",
+    "aboutIntro": "我一直在學習如何用程式碼做出快速且用心的東西。閒暇時我會下廚、拍照，也喜歡看書、聽音樂和看電影。最近我開始學打鼓。",
+    "aboutCorner": "這裡是我在網路上的小角落。你可以看看<photos>我拍過的照片</photos>，或在留言板留張字條！",
+    "guestbookCta": "留言板",
+    "projectsHeading": "作品",
+    "projects": {
+      "headsalon": {
+        "title": "HeadSalon",
+        "description": "這是我為塑造了我世界觀的 WhigZhou 建立的部落格文章存檔。"
+      },
+      "odycell": {
+        "title": "ODY CELL",
+        "description": "這是我為東京一間書店打造的宣傳網站。"
+      },
+      "uenoBirds": {
+        "title": "Ueno Birds",
+        "description": "帶你認識上野公園四季常見鳥類的指南。"
+      }
+    },
+    "social": "你可以在 <github>GitHub</github> 查看我的程式碼，或到 <x>X</x> 跟我打聲招呼。"
+  },
+  "Footer": {
+    "copyright": "Scheff © {year}",
+    "tagline": "懷著好奇心，來自東京"
+  },
+  "Guestbook": {
+    "takeMeHome": "帶我回首頁",
+    "alt": {
+      "kanichan": "kanichan",
+      "portrait": "人像",
+      "sakura": "櫻花",
+      "pepper": "pepper",
+      "envelope": "信封",
+      "letter": "信紙",
+      "certificate": "Just JavaScript 結業證書"
+    },
+    "cta": {
+      "idle": "寫張字條給我",
+      "idleOpen": "寫張字條給我",
+      "next": "下一步",
+      "submit": "送出",
+      "thanks": "謝謝你！",
+      "formPrompt": "謝謝你的來訪！如果你願意，歡迎留下你的名字和幾句話。",
+      "signaturePrompt": "不如你也順手畫點小塗鴉吧！",
+      "nameLabel": "名字",
+      "namePlaceholder": "你的名字⋯⋯",
+      "messageLabel": "留言",
+      "messagePlaceholder": "寫點什麼⋯⋯",
+      "clear": "清除",
+      "errors": {
+        "required": "請先填寫所有欄位",
+        "nameTooLong": "你的名字太長了。",
+        "messageTooLong": "謝謝你的留言，但你可以寫短一點嗎？",
+        "flagged": "讓我們保持友善的交流吧。"
+      }
+    }
+  },
+  "Photos": {
+    "heading": "攝影",
+    "takeMeHome": "帶我回首頁",
+    "quoteLine1": "拍下過，記住過。",
+    "quoteLine2": "",
+    "viewerAriaLabel": "照片檢視器",
+    "lightbox": {
+      "close": "關閉",
+      "zoomIn": "放大",
+      "zoomOut": "縮小",
+      "thumbnails": "照片縮圖",
+      "fullSizeImages": "原始尺寸照片",
+      "switchToTheater": "切換為劇院檢視",
+      "switchToPeek": "切換為預覽檢視",
+      "counter": "第 {current} 張，共 {total} 張"
+    },
+    "titles": {
+      "hikawa-maru": "冰川丸",
+      "shinobazu-no-ike-bentendo": "不忍池辯天堂",
+      "view-from-enoshima": "江之島遠眺",
+      "kamakura": "鎌倉",
+      "sakura-at-ueno": "上野櫻花",
+      "yushima-tenjin-shrine": "湯島天滿宮",
+      "bunkyo-civic-center": "文京市民中心",
+      "torii-gate-over-water-at-hakone": "箱根水上鳥居",
+      "lake-ashi": "蘆之湖",
+      "ueno-in-a-rainy-night": "雨夜上野",
+      "kasai-rinkai-park": "葛西臨海公園",
+      "a-canal-in-kasai-rinkai-park": "葛西臨海公園的運河",
+      "enoshima": "江之島",
+      "stage": "舞台",
+      "self-portrait": "自拍像",
+      "a-pralyzed-but-rather-strong-dog": "癱瘓但依然堅強的狗",
+      "couple-i-met-on-a-train": "我在火車上遇見的情侶",
+      "napping-family": "小憩的一家人",
+      "cat-in-a-blanket": "裹在毛毯裡的貓",
+      "shenyang-in-winter": "冬日的瀋陽",
+      "my-dad-working-in-the-kitchen": "我爸爸在廚房裡忙碌",
+      "aniki-and-super": "Aniki 與 Super",
+      "street-in-guangzhou": "廣州街頭",
+      "looking-down-from-my-apartment": "從我公寓往下看",
+      "orange-vendor-guangzhou": "廣州賣橙小販"
+    }
+  }
+}

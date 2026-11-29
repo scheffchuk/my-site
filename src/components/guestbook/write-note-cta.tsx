@@ -2,6 +2,7 @@
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useForm } from "@tanstack/react-form-nextjs";
+import { useTranslations } from "next-intl";
 import { api } from "../../../convex/_generated/api";
 import useClickOutside from "@/hooks/useClickOutside";
 import useMeasure from "react-use-measure";
@@ -12,7 +13,6 @@ import { Field, FieldContent, FieldError, FieldLabel } from "@/components/ui/fie
 import type { OptimisticEntry } from "./guestbook-entries";
 import { useAction } from "convex/react";
 import { Loader2 } from "lucide-react";
-
 
 const transition = {
   type: "spring",
@@ -31,6 +31,7 @@ type WriteNoteCTAProps = {
 };
 
 export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
+  const t = useTranslations("Guestbook.cta");
   const [step, setStep] = useState<Step>("idle");
   const [contentRef, { height: heightContent }] = useMeasure();
   const [menuRef] = useMeasure();
@@ -50,23 +51,44 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
   });
 
   const buttonText =
-    step === "form" ? "Next" : step === "signature" ? "Submit" : step === "success" ? "Thanks!" : "Write me a note";
-    
+    step === "form"
+      ? t("next")
+      : step === "signature"
+        ? t("submit")
+        : step === "success"
+          ? t("thanks")
+          : t("idleOpen");
+
   const inputClassName = cn(
     "w-full rounded-md border border-input bg-background px-3 py-2 text-base",
     "shadow-[rgba(0,0,0,0.06)_0px_2px_4px_0px_inset]",
     "placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
   );
+  const translateServerError = (error?: string) => {
+    if (!error) return undefined;
+    switch (error) {
+      case "pls fill out all fields":
+        return t("errors.required");
+      case "ur name is too long":
+        return t("errors.nameTooLong");
+      case "love ur long entry, but can u make it shorter?":
+        return t("errors.messageTooLong");
+      case "let's keep it clean":
+        return t("errors.flagged");
+      default:
+        return error;
+    }
+  };
   const validateName = (value: string) => {
     const trimmed = value.trim();
-    if (!trimmed) return "Pls fill out all fields";
-    if (trimmed.length > 50) return "Your name is too long.";
+    if (!trimmed) return t("errors.required");
+    if (trimmed.length > 50) return t("errors.nameTooLong");
     return undefined;
   };
   const validateMessage = (value: string) => {
     const trimmed = value.trim();
-    if (!trimmed) return "Pls fill out all fields";
-    if (trimmed.length > 200) return "Thanks for the words, but can you make it shorter?";
+    if (!trimmed) return t("errors.required");
+    if (trimmed.length > 200) return t("errors.messageTooLong");
     return undefined;
   };
 
@@ -106,8 +128,8 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
   const clearServerErrors = () => setServerValidationErrors({});
   const setServerErrors = (errors?: Record<string, string[]>) => {
     setServerValidationErrors({
-      name: errors?.name?.[0],
-      message: errors?.message?.[0],
+      name: translateServerError(errors?.name?.[0]),
+      message: translateServerError(errors?.message?.[0]),
     });
   };
   const clearServerError = (field: keyof ServerValidationErrors) => {
@@ -236,7 +258,7 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
                 const nameError = getFieldError(field.state.meta.errors[0], serverValidationErrors.name);
                 return (
                   <Field data-invalid={!!nameError}>
-                    <FieldLabel htmlFor="guestbook-created-by">Name</FieldLabel>
+                    <FieldLabel htmlFor="guestbook-created-by">{t("nameLabel")}</FieldLabel>
                     <FieldContent>
                       <input
                         id="guestbook-created-by"
@@ -247,7 +269,7 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
                           clearServerError("name");
                           field.handleChange(e.target.value);
                         }}
-                        placeholder="Your name..."
+                        placeholder={t("namePlaceholder")}
                         autoComplete="name"
                         enterKeyHint="next"
                         className={cn(inputClassName, nameError && "border-destructive focus-visible:ring-destructive")}
@@ -269,7 +291,7 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
                 const messageError = getFieldError(field.state.meta.errors[0], serverValidationErrors.message);
                 return (
                   <Field data-invalid={!!messageError}>
-                    <FieldLabel htmlFor="guestbook-entry">Message</FieldLabel>
+                    <FieldLabel htmlFor="guestbook-entry">{t("messageLabel")}</FieldLabel>
                     <FieldContent>
                       <textarea
                         id="guestbook-entry"
@@ -286,7 +308,7 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
                             void handleClick();
                           }
                         }}
-                        placeholder="Leave a note..."
+                        placeholder={t("messagePlaceholder")}
                         rows={3}
                         className={cn(
                           inputClassName,
@@ -307,17 +329,20 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
         return (
           <div className="space-y-2">
             <div className="relative flex h-36 w-full touch-none flex-col overflow-hidden overscroll-contain rounded-md border border-input bg-background select-none">
-              <Signature ref={signatureRef} options={{
-                size: 10,
-                thinning: 0.25,
-              }} />
+              <Signature
+                ref={signatureRef}
+                options={{
+                  size: 10,
+                  thinning: 0.25,
+                }}
+              />
             </div>
             <button
               type="button"
               onClick={() => signatureRef.current?.clear?.()}
               className="press-feedback text-muted-foreground hover:text-foreground text-sm"
             >
-              Clear
+              {t("clear")}
             </button>
           </div>
         );
@@ -360,14 +385,14 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
                               (typeof messageError === "string"
                                 ? messageError
                                 : serverValidationErrors.message) ??
-                              "Thanks for visiting! Leave your name and a note if you like."}
+                              t("formPrompt")}
                           </p>
                         )}
                       </form.Subscribe>
                     )}
                     {step === "signature" && (
                       <p className="text-muted-foreground mb-3 text-sm">
-                        Why not a little drawing as well!
+                        {t("signaturePrompt")}
                       </p>
                     )}
                     {stepContent()}
@@ -387,7 +412,7 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
               )}
             >
               {loading && <Loader2 className="animate-spin" size={12} aria-hidden />}
-              {isOpen || step === "success" ? buttonText : "write me a note"}
+              {isOpen || step === "success" ? buttonText : t("idle")}
             </button>
           </div>
         </form>

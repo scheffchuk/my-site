@@ -1,0 +1,124 @@
+{
+  "Metadata": {
+    "siteTitle": "Scheff Chuk",
+    "homeDescription": "我係一個住喺東京嘅軟件工程師。我一直學緊點樣寫出又快又用心嘅程式，得閒會影下相，同埋打理自己喺互聯網嘅小角落。",
+    "guestbookTitle": "留言板 | Scheff Chuk",
+    "guestbookDescription": "歡迎你喺我個留言板留張紙仔。",
+    "photosTitle": "相簿 | Scheff Chuk",
+    "photosDescription": "我喺東京周圍行嗰陣影低嘅相。",
+    "photoFallbackTitle": "相片 | Scheff Chuk",
+    "photoTitle": "{title} | Scheff Chuk"
+  },
+  "Controls": {
+    "changeAppearance": "轉外觀模式",
+    "switchToDark": "轉做深色模式",
+    "switchToSystem": "轉做跟隨系統外觀",
+    "switchToLight": "轉做淺色模式",
+    "changeAccent": "轉主題色",
+    "changeLanguage": "轉語言"
+  },
+  "Home": {
+    "name": "Scheff Chuk",
+    "role": "軟件工程師",
+    "aboutHeading": "關於我",
+    "aboutIntro": "我一直都喺度學點樣用程式碼寫出又快又用心嘅嘢。得閒嗰陣我會煮下飯、影下相，亦都鍾意睇書、聽歌同睇戲。最近我開始學打鼓。",
+    "aboutCorner": "呢度係我喺互聯網上面嘅小角落。你可以睇下<photos>我影過嘅相</photos>，或者去留言板留低幾句！",
+    "guestbookCta": "留言板",
+    "projectsHeading": "作品",
+    "projects": {
+      "headsalon": {
+        "title": "HeadSalon",
+        "description": "呢個係我為 WhigZhou 整嘅網誌存檔，佢係塑造我世界觀嘅人。"
+      },
+      "odycell": {
+        "title": "ODY CELL",
+        "description": "呢個係我為東京一間書店整嘅宣傳網站。"
+      },
+      "uenoBirds": {
+        "title": "Ueno Birds",
+        "description": "帶你認識上野公園四季會見到嘅雀仔指南。"
+      }
+    },
+    "social": "你可以喺 <github>GitHub</github> 睇我嘅程式碼，或者去 <x>X</x> 同我打聲招呼。"
+  },
+  "Footer": {
+    "copyright": "Scheff © {year}",
+    "tagline": "帶住好奇心，來自東京"
+  },
+  "Guestbook": {
+    "takeMeHome": "帶我返主頁",
+    "alt": {
+      "kanichan": "kanichan",
+      "portrait": "人像",
+      "sakura": "櫻花",
+      "pepper": "pepper",
+      "envelope": "信封",
+      "letter": "信紙",
+      "certificate": "Just JavaScript 結業證書"
+    },
+    "cta": {
+      "idle": "寫張紙仔俾我",
+      "idleOpen": "寫張紙仔俾我",
+      "next": "下一步",
+      "submit": "提交",
+      "thanks": "多謝晒！",
+      "formPrompt": "多謝你過嚟行下！如果你鍾意，可以留低你個名同幾句說話。",
+      "signaturePrompt": "不如你順手畫少少嘢吖！",
+      "nameLabel": "稱呼",
+      "namePlaceholder": "你個名⋯⋯",
+      "messageLabel": "留言",
+      "messagePlaceholder": "留低幾句⋯⋯",
+      "clear": "清除",
+      "errors": {
+        "required": "唔該你填晒所有欄位先",
+        "nameTooLong": "你個名太長喇。",
+        "messageTooLong": "多謝你寫咁多，但你可唔可以寫短少少呀？",
+        "flagged": "我哋不如講返啲友善啲嘅嘢啦。"
+      }
+    }
+  },
+  "Photos": {
+    "heading": "相簿",
+    "takeMeHome": "帶我返主頁",
+    "quoteLine1": "影低過，記住過。",
+    "quoteLine2": "",
+    "viewerAriaLabel": "相片檢視器",
+    "lightbox": {
+      "close": "關閉",
+      "zoomIn": "放大",
+      "zoomOut": "縮小",
+      "thumbnails": "相片縮圖",
+      "fullSizeImages": "原大相片",
+      "switchToTheater": "轉做劇院模式",
+      "switchToPeek": "轉做預覽模式",
+      "counter": "第 {current} 張，共 {total} 張"
+    },
+    "titles": {
+      "hikawa-maru": "冰川丸",
+      "shinobazu-no-ike-bentendo": "不忍池辯天堂",
+      "view-from-enoshima": "由江之島望出去",
+      "kamakura": "鎌倉",
+      "sakura-at-ueno": "上野嘅櫻花",
+      "yushima-tenjin-shrine": "湯島天滿宮",
+      "bunkyo-civic-center": "文京市民中心",
+      "torii-gate-over-water-at-hakone": "箱根水上鳥居",
+      "lake-ashi": "蘆之湖",
+      "ueno-in-a-rainy-night": "落雨夜晚嘅上野",
+      "kasai-rinkai-park": "葛西臨海公園",
+      "a-canal-in-kasai-rinkai-park": "葛西臨海公園嘅運河",
+      "enoshima": "江之島",
+      "stage": "舞台",
+      "self-portrait": "自拍像",
+      "a-pralyzed-but-rather-strong-dog": "癱咗但係好堅強嘅狗",
+      "couple-i-met-on-a-train": "我喺火車度遇到嘅情侶",
+      "napping-family": "恰緊眼瞓嘅一家人",
+      "cat-in-a-blanket": "捲喺張被入面嘅貓",
+      "shenyang-in-winter": "冬天嘅瀋陽",
+      "my-dad-working-in-the-kitchen": "我爸爸喺廚房忙緊",
+      "aniki-and-super": "Aniki 同 Super",
+      "street-in-guangzhou": "廣州街頭",
+      "looking-down-from-my-apartment": "喺我屋企樓上望落去",
+      "orange-vendor-guangzhou": "廣州賣橙小販"
+    }
+  }
+}

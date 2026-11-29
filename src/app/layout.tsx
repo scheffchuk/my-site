@@ -16,12 +16,6 @@ const geist = Geist({
   subsets: ["latin"],
 });
 
-export const metadata = {
-  title: "Scheff Chuk",
-  description:
-    "Software engineer in Tokyo. Always learning to build fast, thoughtful things with code, taking photos, and keeping my corner of the internet.",
-};
-
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
@@ -39,7 +33,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="scroll-smooth!" suppressHydrationWarning>
+    <html
+      lang="en"
+      className="scroll-smooth!"
+      data-scroll-behavior="smooth"
+      suppressHydrationWarning
+    >
       <head>
         <script dangerouslySetInnerHTML={{ __html: accentBlockingScript }} />
       </head>

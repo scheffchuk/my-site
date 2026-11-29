@@ -1,17 +1,12 @@
 "use client";
 
 import { Monitor, Moon, Sun } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
 import { Button } from "./ui/button";
 
 const APPEARANCES = ["light", "dark", "system"] as const;
-
-const appearanceLabels: Record<(typeof APPEARANCES)[number], string> = {
-  light: "Switch to dark mode",
-  dark: "Switch to system appearance",
-  system: "Switch to light mode",
-};
 
 function AppearanceIcon({ appearance }: { appearance: string }) {
   if (appearance === "dark") {
@@ -24,6 +19,7 @@ function AppearanceIcon({ appearance }: { appearance: string }) {
 }
 
 export function AppearanceSwitcher() {
+  const t = useTranslations("Controls");
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
@@ -37,7 +33,7 @@ export function AppearanceSwitcher() {
         type="button"
         variant="accent"
         size="iconSm"
-        aria-label="Change appearance"
+        aria-label={t("changeAppearance")}
         disabled
       >
         <Sun aria-hidden />
@@ -49,6 +45,12 @@ export function AppearanceSwitcher() {
     APPEARANCES.find((appearance) => appearance === theme) ?? "system";
   const currentIndex = APPEARANCES.indexOf(current);
   const next = APPEARANCES[(currentIndex + 1) % APPEARANCES.length];
+
+  const appearanceLabels: Record<(typeof APPEARANCES)[number], string> = {
+    light: t("switchToDark"),
+    dark: t("switchToSystem"),
+    system: t("switchToLight"),
+  };
 
   return (
     <Button

@@ -1,0 +1,124 @@
+{
+  "Metadata": {
+    "siteTitle": "Scheff Chuk",
+    "homeDescription": "東京で働くソフトウェアエンジニア。速くて心地よいものづくりを学びながら、写真を撮ったり、自分の小さなサイトを作ったりしています。",
+    "guestbookTitle": "ゲストブック | Scheff Chuk",
+    "guestbookDescription": "よかったらゲストブックにひとこと書いていってください。",
+    "photosTitle": "写真 | Scheff Chuk",
+    "photosDescription": "東京を歩きながら撮った写真。",
+    "photoFallbackTitle": "写真 | Scheff Chuk",
+    "photoTitle": "{title} | Scheff Chuk"
+  },
+  "Controls": {
+    "changeAppearance": "外観を切り替え",
+    "switchToDark": "ダークモードにする",
+    "switchToSystem": "システム設定に合わせる",
+    "switchToLight": "ライトモードにする",
+    "changeAccent": "アクセントカラーを変える",
+    "changeLanguage": "言語を変える"
+  },
+  "Home": {
+    "name": "Scheff Chuk",
+    "role": "ソフトウェアエンジニア",
+    "aboutHeading": "自己紹介",
+    "aboutIntro": "速くて使いやすいものをコードで作れるように、いつも勉強しています。空いた時間は料理をしたり、写真を撮ったり、本や音楽、映画を楽しんだりしています。最近はドラムも始めました。",
+    "aboutCorner": "ここは、ネットの中にある自分の小さな場所です。よかったら<photos>撮った写真</photos>を見たり、ゲストブックにひとこと書いていってください！",
+    "guestbookCta": "ゲストブック",
+    "projectsHeading": "プロジェクト",
+    "projects": {
+      "headsalon": {
+        "title": "HeadSalon",
+        "description": "自分の世界観を作ってくれた WhigZhou のブログアーカイブ。"
+      },
+      "odycell": {
+        "title": "ODY CELL",
+        "description": "東京の本屋さんの紹介サイト。"
+      },
+      "uenoBirds": {
+        "title": "Ueno Birds",
+        "description": "上野公園で季節ごとに出会える鳥のガイド。"
+      }
+    },
+    "social": "コードは <github>GitHub</github> に載せています。<x>X</x> でも気軽に話しかけてください。"
+  },
+  "Footer": {
+    "copyright": "Scheff © {year}",
+    "tagline": "好奇心とともに、東京から"
+  },
+  "Guestbook": {
+    "takeMeHome": "ホームに戻る",
+    "alt": {
+      "kanichan": "かにちゃん",
+      "portrait": "ポートレート",
+      "sakura": "桜",
+      "pepper": "ペッパー",
+      "envelope": "封筒",
+      "letter": "手紙",
+      "certificate": "Just JavaScript 修了証書"
+    },
+    "cta": {
+      "idle": "メッセージを書く",
+      "idleOpen": "メッセージを書く",
+      "next": "次へ",
+      "submit": "送信",
+      "thanks": "ありがとう！",
+      "formPrompt": "見に来てくれてありがとう！よかったら名前とひとことを書いていってください。",
+      "signaturePrompt": "ちょっとした絵も一緒にどうぞ！",
+      "nameLabel": "名前",
+      "namePlaceholder": "名前を入力...",
+      "messageLabel": "メッセージ",
+      "messagePlaceholder": "ひとこと書く...",
+      "clear": "クリア",
+      "errors": {
+        "required": "全部入力してください",
+        "nameTooLong": "名前が少し長すぎます。",
+        "messageTooLong": "ありがとう！でも、もう少し短くしてもらえるとうれしいです。",
+        "flagged": "やさしい言葉でお願いします。"
+      }
+    }
+  },
+  "Photos": {
+    "heading": "写真",
+    "takeMeHome": "ホームに戻る",
+    "quoteLine1": "撮ったから、覚えていられる。",
+    "quoteLine2": "",
+    "viewerAriaLabel": "写真ビューアー",
+    "lightbox": {
+      "close": "閉じる",
+      "zoomIn": "拡大",
+      "zoomOut": "縮小",
+      "thumbnails": "写真のサムネイル",
+      "fullSizeImages": "フルサイズ画像",
+      "switchToTheater": "シアター表示にする",
+      "switchToPeek": "ピーク表示にする",
+      "counter": "{current} / {total}"
+    },
+    "titles": {
+      "hikawa-maru": "氷川丸",
+      "shinobazu-no-ike-bentendo": "不忍池辯天堂",
+      "view-from-enoshima": "江の島からの眺め",
+      "kamakura": "鎌倉",
+      "sakura-at-ueno": "上野の桜",
+      "yushima-tenjin-shrine": "湯島天満宮",
+      "bunkyo-civic-center": "文京シビックセンター",
+      "torii-gate-over-water-at-hakone": "箱根の水上鳥居",
+      "lake-ashi": "芦ノ湖",
+      "ueno-in-a-rainy-night": "雨の夜の上野",
+      "kasai-rinkai-park": "葛西臨海公園",
+      "a-canal-in-kasai-rinkai-park": "葛西臨海公園の運河",
+      "enoshima": "江の島",
+      "stage": "ステージ",
+      "self-portrait": "セルフポートレート",
+      "a-pralyzed-but-rather-strong-dog": "体は不自由でも元気な犬",
+      "couple-i-met-on-a-train": "電車で出会ったカップル",
+      "napping-family": "うたた寝する家族",
+      "cat-in-a-blanket": "毛布にくるまる猫",
+      "shenyang-in-winter": "冬の瀋陽",
+      "my-dad-working-in-the-kitchen": "キッチンで料理する父",
+      "aniki-and-super": "Aniki と Super",
+      "street-in-guangzhou": "広州の街角",
+      "looking-down-from-my-apartment": "部屋から見下ろした景色",
+      "orange-vendor-guangzhou": "広州のオレンジ売り"
+    }
+  }
+}

@@ -1,0 +1,124 @@
+{
+  "Metadata": {
+    "siteTitle": "Scheff Chuk",
+    "homeDescription": "Software engineer in Tokyo. Always learning to build fast, thoughtful things with code, taking photos, and keeping my corner of the internet.",
+    "guestbookTitle": "Guestbook | Scheff Chuk",
+    "guestbookDescription": "Leave a note on my guestbook.",
+    "photosTitle": "Photos | Scheff Chuk",
+    "photosDescription": "Photos I keep from walking around Tokyo.",
+    "photoFallbackTitle": "Photo | Scheff Chuk",
+    "photoTitle": "{title} | Scheff Chuk"
+  },
+  "Controls": {
+    "changeAppearance": "Change appearance",
+    "switchToDark": "Switch to dark mode",
+    "switchToSystem": "Switch to system appearance",
+    "switchToLight": "Switch to light mode",
+    "changeAccent": "Change accent color",
+    "changeLanguage": "Change language"
+  },
+  "Home": {
+    "name": "Scheff Chuk",
+    "role": "Software engineer",
+    "aboutHeading": "About",
+    "aboutIntro": "I'm always learning to build fast, thoughtful things with code. In my spare time, I cook, take photos, and enjoy books, music, and movies. Recently, I picked up the drums.",
+    "aboutCorner": "This site is my corner of the internet. Have a look at the <photos>photos I've taken</photos>, or leave a note in the guestbook!",
+    "guestbookCta": "Guestbook",
+    "projectsHeading": "Projects",
+    "projects": {
+      "headsalon": {
+        "title": "HeadSalon",
+        "description": "A blog archive for WhigZhou, the person who shaped my worldview."
+      },
+      "odycell": {
+        "title": "ODY CELL",
+        "description": "A marketing site for a book store in Tokyo."
+      },
+      "uenoBirds": {
+        "title": "Ueno Birds",
+        "description": "A seasonal guide to birds you’ll meet in Ueno Park."
+      }
+    },
+    "social": "Find my code on <github>GitHub</github>, or say hi on <x>X</x>."
+  },
+  "Footer": {
+    "copyright": "Scheff © {year}",
+    "tagline": "With curiosity, from Tokyo"
+  },
+  "Guestbook": {
+    "takeMeHome": "take me home",
+    "alt": {
+      "kanichan": "kanichan",
+      "portrait": "portrait",
+      "sakura": "sakura",
+      "pepper": "pepper",
+      "envelope": "envelope",
+      "letter": "letter",
+      "certificate": "Just JavaScript certificate of completion"
+    },
+    "cta": {
+      "idle": "write me a note",
+      "idleOpen": "Write me a note",
+      "next": "Next",
+      "submit": "Submit",
+      "thanks": "Thanks!",
+      "formPrompt": "Thanks for visiting! Leave your name and a note if you like.",
+      "signaturePrompt": "Why not a little drawing as well!",
+      "nameLabel": "Name",
+      "namePlaceholder": "Your name...",
+      "messageLabel": "Message",
+      "messagePlaceholder": "Leave a note...",
+      "clear": "Clear",
+      "errors": {
+        "required": "Pls fill out all fields",
+        "nameTooLong": "Your name is too long.",
+        "messageTooLong": "Thanks for the words, but can you make it shorter?",
+        "flagged": "Let's keep it clean."
+      }
+    }
+  },
+  "Photos": {
+    "heading": "Photos",
+    "takeMeHome": "take me home",
+    "quoteLine1": "I capture, therefore I remember.",
+    "quoteLine2": "拍下过，记住过。",
+    "viewerAriaLabel": "Photo viewer",
+    "lightbox": {
+      "close": "Close",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "thumbnails": "Photo thumbnails",
+      "fullSizeImages": "Full-size images",
+      "switchToTheater": "Switch to theater layout",
+      "switchToPeek": "Switch to peek layout",
+      "counter": "{current} of {total}"
+    },
+    "titles": {
+      "hikawa-maru": "Hikawa Maru",
+      "shinobazu-no-ike-bentendo": "Shinobazu-no-ike Bentendo",
+      "view-from-enoshima": "View from Enoshima",
+      "kamakura": "Kamakura",
+      "sakura-at-ueno": "Sakura at Ueno",
+      "yushima-tenjin-shrine": "Yushima Tenjin Shrine",
+      "bunkyo-civic-center": "Bunkyo Civic Center",
+      "torii-gate-over-water-at-hakone": "Torii Gate over Water at Hakone",
+      "lake-ashi": "Lake Ashi",
+      "ueno-in-a-rainy-night": "Ueno in a Rainy Night",
+      "kasai-rinkai-park": "Kasai Rinkai Park",
+      "a-canal-in-kasai-rinkai-park": "A Canal in Kasai Rinkai Park",
+      "enoshima": "Enoshima",
+      "stage": "Stage",
+      "self-portrait": "Self-portrait",
+      "a-pralyzed-but-rather-strong-dog": "A pralyzed but rather strong dog",
+      "couple-i-met-on-a-train": "Couple I met on a Train",
+      "napping-family": "Napping Family",
+      "cat-in-a-blanket": "Cat in a Blanket",
+      "shenyang-in-winter": "Shenyang in Winter",
+      "my-dad-working-in-the-kitchen": "My dad working in the Kitchen",
+      "aniki-and-super": "Aniki and Super",
+      "street-in-guangzhou": "Street in Guangzhou",
+      "looking-down-from-my-apartment": "Looking down from my apartment",
+      "orange-vendor-guangzhou": "Orange Vendor, Guangzhou"
+    }
+  }
+}
