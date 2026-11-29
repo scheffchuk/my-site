@@ -529,7 +529,7 @@ function Gallery({
             const slideStyle: React.CSSProperties & Record<string, number> = {
               "--lb-snug-ratio": itemAspectRatio(item),
             };
-            const fittedImageSizes = `auto, (min-width: 768px) min(calc(100vw - ${snug ? 4 : 6}rem), calc((100vh - ${solo ? 9 : 13.125}rem) * ${itemAspectRatio(item)})), min(100vw, calc((100vh - 8rem) * ${itemAspectRatio(item)}))`;
+            const fittedSizes = `(min-width: 768px) min(calc(100vw - ${snug ? 4 : 6}rem), calc((100vh - ${solo ? 9 : 13.125}rem) * ${itemAspectRatio(item)})), min(100vw, calc((100vh - 8rem) * ${itemAspectRatio(item)}))`;
             return (
               <Slide
                 key={item.id ?? i}
@@ -545,21 +545,29 @@ function Gallery({
                     ? { "aria-label": `${i + 1} of ${items.length}` }
                     : {})}
                 >
-                  <Zoom maxZoom={6}>
-                    {({ zoom }) => (
-                      <Media width={item.width} height={item.height}>
-                        <Image
-                          width={item.width}
-                          height={item.height}
-                          src={item.src}
-                          alt={item.alt}
-                          sizes={zoom > 1 ? "100vw" : fittedImageSizes}
-                          loading="lazy"
-                          draggable={false}
-                        />
-                      </Media>
-                    )}
-                  </Zoom>
+                  {({ active }) => (
+                    <Zoom maxZoom={6}>
+                      {({ zoom }) => (
+                        <Media width={item.width} height={item.height}>
+                          <Image
+                            width={item.width}
+                            height={item.height}
+                            src={item.src}
+                            alt={item.alt}
+                            sizes={
+                              zoom > 1
+                                ? "100vw"
+                                : active
+                                  ? fittedSizes
+                                  : `auto, ${fittedSizes}`
+                            }
+                            loading={active ? "eager" : "lazy"}
+                            draggable={false}
+                          />
+                        </Media>
+                      )}
+                    </Zoom>
+                  )}
                 </Item>
               </Slide>
             );

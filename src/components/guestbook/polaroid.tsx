@@ -19,6 +19,7 @@ export function Polaroid({ src, alt, initialX, initialY }: PolaroidProps) {
             src={src}
             alt={alt}
             fill
+            sizes="136px"
             className="object-cover object-top"
             draggable={false}
           />
