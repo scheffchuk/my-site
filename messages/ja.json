@@ -7,7 +7,9 @@
     "photosTitle": "写真 | Scheff Chuk",
     "photosDescription": "東京を歩きながら撮った写真。",
     "photoFallbackTitle": "写真 | Scheff Chuk",
-    "photoTitle": "{title} | Scheff Chuk"
+    "photoTitle": "{title} | Scheff Chuk",
+    "skillHunterTitle": "盗賊の極意 | Scheff Chuk",
+    "skillHunterDescription": "UIの実験や小さなプロトタイプを集めて試すプレイグラウンド。"
   },
   "Controls": {
     "changeAppearance": "外観を切り替え",
@@ -22,7 +24,7 @@
     "role": "ソフトウェアエンジニア",
     "aboutHeading": "自己紹介",
     "aboutIntro": "速くて使いやすいものをコードで作れるように、いつも勉強しています。空いた時間は料理をしたり、写真を撮ったり、本や音楽、映画を楽しんだりしています。最近はドラムも始めました。",
-    "aboutCorner": "ここは、ネットの中にある自分の小さな場所です。よかったら<photos>撮った写真</photos>を見たり、ゲストブックにひとこと書いていってください！",
+    "aboutCorner": "ここは、ネットの中にある自分の小さな場所です。よかったら<photos>撮った写真</photos>を見たり、<skillHunter>盗賊の極意</skillHunter>でプロトタイプをのぞいたり、ゲストブックにひとこと書いていってください！",
     "guestbookCta": "ゲストブック",
     "projectsHeading": "プロジェクト",
     "projects": {
@@ -120,5 +122,15 @@
       "looking-down-from-my-apartment": "部屋から見下ろした景色",
       "orange-vendor-guangzhou": "広州のオレンジ売り"
     }
+  },
+  "SkillHunter": {
+    "takeMeHome": "ホームに戻る",
+    "heading": "盗賊の極意",
+    "subtitle": "スキルハンター",
+    "intro": "小さなUIの試作やインタラクションの実験、手元に残しておきたいアイデアを集めるプレイグラウンドです。名前は『HUNTER×HUNTER』のクロロ＝ルシルフルの念能力から。",
+    "pagesHeading": "収録ページ",
+    "emptyPageNumber": "01",
+    "emptyTitle": "白紙のページ",
+    "emptyDescription": "まだ何も収めていません。これから作ったプロトタイプを1ページずつ集めていきます。"
   }
 }

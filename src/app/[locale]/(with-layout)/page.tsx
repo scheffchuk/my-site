@@ -51,6 +51,11 @@ export default async function Home({ params }: PageProps<"/[locale]">) {
                   {chunks}
                 </Link>
               ),
+              skillHunter: (chunks) => (
+                <Link href="/skill-hunter" className={inlineLinkClassName}>
+                  {chunks}
+                </Link>
+              ),
             })}
           </p>
           <Link

@@ -7,7 +7,9 @@
     "photosTitle": "攝影 | Scheff Chuk",
     "photosDescription": "我在東京散步時拍下的照片。",
     "photoFallbackTitle": "照片 | Scheff Chuk",
-    "photoTitle": "{title} | Scheff Chuk"
+    "photoTitle": "{title} | Scheff Chuk",
+    "skillHunterTitle": "盜賊的秘訣 | Scheff Chuk",
+    "skillHunterDescription": "用來收集和測試 UI 實驗與小想法的原型遊樂場。"
   },
   "Controls": {
     "changeAppearance": "切換外觀",
@@ -22,7 +24,7 @@
     "role": "軟體工程師",
     "aboutHeading": "關於我",
     "aboutIntro": "我一直在學習如何用程式碼做出快速且用心的東西。閒暇時我會下廚、拍照，也喜歡看書、聽音樂和看電影。最近我開始學打鼓。",
-    "aboutCorner": "這裡是我在網路上的小角落。你可以看看<photos>我拍過的照片</photos>，或在留言板留張字條！",
+    "aboutCorner": "這裡是我在網路上的小角落。你可以看看<photos>我拍過的照片</photos>、在<skillHunter>盜賊的秘訣</skillHunter>逛逛小實驗，或在留言板留張字條！",
     "guestbookCta": "留言板",
     "projectsHeading": "作品",
     "projects": {
@@ -120,5 +122,15 @@
       "looking-down-from-my-apartment": "從我公寓往下看",
       "orange-vendor-guangzhou": "廣州賣橙小販"
     }
+  },
+  "SkillHunter": {
+    "takeMeHome": "帶我回首頁",
+    "heading": "盜賊的秘訣",
+    "subtitle": "盗賊の極意 · Skill Hunter",
+    "intro": "這裡是我的原型遊樂場，用來收集和嘗試各種 UI 習作、互動實驗與值得留下的靈感。名字取自《HUNTER×HUNTER》中庫洛洛的具現化之書。",
+    "pagesHeading": "收錄頁目",
+    "emptyPageNumber": "01",
+    "emptyTitle": "空白頁",
+    "emptyDescription": "書頁裡還沒收錄任何內容。之後做好的原型會一頁一頁收進這裡。"
   }
 }
