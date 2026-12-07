@@ -7,7 +7,9 @@
     "photosTitle": "Photos | Scheff Chuk",
     "photosDescription": "Photos I keep from walking around Tokyo.",
     "photoFallbackTitle": "Photo | Scheff Chuk",
-    "photoTitle": "{title} | Scheff Chuk"
+    "photoTitle": "{title} | Scheff Chuk",
+    "skillHunterTitle": "Skill Hunter | Scheff Chuk",
+    "skillHunterDescription": "My prototype playground for UI experiments and small ideas worth keeping."
   },
   "Controls": {
     "changeAppearance": "Change appearance",
@@ -22,7 +24,7 @@
     "role": "Software engineer",
     "aboutHeading": "About",
     "aboutIntro": "I'm always learning to build fast, thoughtful things with code. In my spare time, I cook, take photos, and enjoy books, music, and movies. Recently, I picked up the drums.",
-    "aboutCorner": "This site is my corner of the internet. Have a look at the <photos>photos I've taken</photos>, or leave a note in the guestbook!",
+    "aboutCorner": "This site is my corner of the internet. Have a look at the <photos>photos I've taken</photos>, explore prototypes in <skillHunter>Skill Hunter</skillHunter>, or leave a note in the guestbook!",
     "guestbookCta": "Guestbook",
     "projectsHeading": "Projects",
     "projects": {
@@ -120,5 +122,15 @@
       "looking-down-from-my-apartment": "Looking down from my apartment",
       "orange-vendor-guangzhou": "Orange Vendor, Guangzhou"
     }
+  },
+  "SkillHunter": {
+    "takeMeHome": "take me home",
+    "heading": "Skill Hunter",
+    "subtitle": "盗賊の極意",
+    "intro": "My prototype playground for small UI studies, interaction experiments, and ideas worth keeping. Named after Chrollo Lucilfer's conjured book in HUNTER×HUNTER.",
+    "pagesHeading": "Pages",
+    "emptyPageNumber": "01",
+    "emptyTitle": "Blank page",
+    "emptyDescription": "Nothing conjured yet. Prototypes will be collected here one page at a time."
   }
 }
