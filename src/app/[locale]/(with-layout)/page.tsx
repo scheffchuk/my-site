@@ -5,6 +5,7 @@ import { AppearanceSwitcher } from "@/components/appearance-switcher";
 import { AccentSwitcher } from "@/components/accent-switcher";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { ProjectCard } from "@/components/project-card";
+import { SkillHunterEntry } from "@/components/skill-hunter/skill-hunter-entry";
 import Footer from "@/components/footer";
 import { Link } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
@@ -65,6 +66,8 @@ export default async function Home({ params }: PageProps<"/[locale]">) {
             {t("guestbookCta")}
           </Link>
         </div>
+
+        <SkillHunterEntry />
 
         <div className="flex flex-col gap-y-4">
           <h2 className="text-accent-chrome font-medium">

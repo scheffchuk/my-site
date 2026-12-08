@@ -54,6 +54,7 @@
     "tailwind-merge": "^2.6.1",
     "tailwindcss-animate": "^1.0.7",
     "three": "^0.177.0",
+    "vgpu": "^0.6.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
@@ -63,6 +64,7 @@
     "@types/react-dom": "19.2.1",
     "@types/react-vertical-timeline-component": "^3.3.6",
     "@types/three": "^0.177.0",
+    "@vgpu/wgsl": "0.6.0",
     "baseline-browser-mapping": "^2.11.9",
     "eslint": "^9.39.5",
     "eslint-config-next": "16.3.0",
