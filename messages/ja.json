@@ -9,7 +9,8 @@
     "photoFallbackTitle": "写真 | Scheff Chuk",
     "photoTitle": "{title} | Scheff Chuk",
     "skillHunterTitle": "盗賊の極意 | Scheff Chuk",
-    "skillHunterDescription": "UIの実験や小さなプロトタイプを集めて試すプレイグラウンド。"
+    "skillHunterDescription": "UIの実験や小さなプロトタイプを集めて試すプレイグラウンド。",
+    "prototypeTitle": "{title} | 盗賊の極意 | Scheff Chuk"
   },
   "Controls": {
     "changeAppearance": "外観を切り替え",
@@ -137,6 +138,9 @@
     "pagesHeading": "収録ページ",
     "emptyPageNumber": "01",
     "emptyTitle": "白紙のページ",
-    "emptyDescription": "まだ何も収めていません。これから作ったプロトタイプを1ページずつ集めていきます。"
+    "emptyDescription": "まだ何も収めていません。これから作ったプロトタイプを1ページずつ集めていきます。",
+    "backToGallery": "盗賊の極意",
+    "noPreview": "プレビュー準備中",
+    "privateDraft": "非公開"
   }
 }

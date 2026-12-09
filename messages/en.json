@@ -9,7 +9,8 @@
     "photoFallbackTitle": "Photo | Scheff Chuk",
     "photoTitle": "{title} | Scheff Chuk",
     "skillHunterTitle": "Skill Hunter | Scheff Chuk",
-    "skillHunterDescription": "My prototype playground for UI experiments and small ideas worth keeping."
+    "skillHunterDescription": "My prototype playground for UI experiments and small ideas worth keeping.",
+    "prototypeTitle": "{title} | Skill Hunter | Scheff Chuk"
   },
   "Controls": {
     "changeAppearance": "Change appearance",
@@ -137,6 +138,9 @@
     "pagesHeading": "Pages",
     "emptyPageNumber": "01",
     "emptyTitle": "Blank page",
-    "emptyDescription": "Nothing conjured yet. Prototypes will be collected here one page at a time."
+    "emptyDescription": "Nothing conjured yet. Prototypes will be collected here one page at a time.",
+    "backToGallery": "Skill Hunter",
+    "noPreview": "No preview yet",
+    "privateDraft": "Private"
   }
 }

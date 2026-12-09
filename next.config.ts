@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { wgslTurbopackRule } from "@vgpu/wgsl/next";
+import { withDialKit } from "dialkit/next";
 import createNextIntlPlugin from "next-intl/plugin";
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
@@ -20,4 +21,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default withNextIntl(nextConfig);
+export default withDialKit(withNextIntl(nextConfig));

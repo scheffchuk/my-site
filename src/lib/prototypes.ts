@@ -1,0 +1,46 @@
+import type { ComponentType } from "react";
+
+import { metadata as skillHunterBookMetadata } from "@/prototypes/skill-hunter-book/metadata";
+
+export interface PrototypeMetadata {
+  title: string;
+  description: string;
+  tags: readonly string[];
+  createdAt: string;
+  updatedAt: string;
+  private?: boolean;
+}
+
+const prototypes = [
+  {
+    slug: "skill-hunter-book",
+    metadata: skillHunterBookMetadata,
+    load: () =>
+      import("@/prototypes/skill-hunter-book/skill-hunter-book-prototype"),
+  },
+] as const satisfies readonly {
+  slug: string;
+  metadata: PrototypeMetadata;
+  load: () => Promise<{ default: ComponentType }>;
+}[];
+
+const slugs = prototypes.map((prototype) => prototype.slug);
+if (new Set(slugs).size !== slugs.length) {
+  throw new Error("Prototype slugs must be unique");
+}
+
+export function getPublicPrototypes() {
+  return prototypes
+    .filter((prototype) => !prototype.metadata.private)
+    .toSorted((a, b) =>
+      b.metadata.createdAt.localeCompare(a.metadata.createdAt),
+    );
+}
+
+export function getPrototypeBySlug(slug: string) {
+  return prototypes.find((prototype) => prototype.slug === slug);
+}
+
+export function isPrototypeVisible(prototype: (typeof prototypes)[number]) {
+  return !prototype.metadata.private || process.env.NODE_ENV === "development";
+}

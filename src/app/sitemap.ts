@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 
 import { localeHtmlLang, routing } from "@/i18n/routing";
 import { photos } from "@/lib/photos";
+import { getPublicPrototypes } from "@/lib/prototypes";
 
 const siteUrl = "https://www.scheff.dev";
 
@@ -10,6 +11,9 @@ const paths = [
   "/photos",
   "/guestbook",
   "/skill-hunter",
+  ...getPublicPrototypes().map(
+    (prototype) => `/skill-hunter/${prototype.slug}`,
+  ),
   ...photos.map((photo) => `/photos/${photo.slug}`),
 ];
 
