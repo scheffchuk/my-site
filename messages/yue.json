@@ -26,6 +26,20 @@
     "aboutIntro": "我一直都喺度學點樣用程式碼寫出又快又用心嘅嘢。得閒嗰陣我會煮下飯、影下相，亦都鍾意睇書、聽歌同睇戲。最近我開始學打鼓。",
     "aboutCorner": "呢度係我喺互聯網上面嘅小角落。你可以睇下<photos>我影過嘅相</photos>、喺<skillHunter>盜賊的秘笈</skillHunter>睇下我啲原型實驗，或者去留言板留低幾句！",
     "guestbookCta": "留言板",
+    "skillHunterEntry": {
+      "heading": "盜賊的秘笈",
+      "subtitle": "盗賊の極意 · Skill Hunter",
+      "description": "用嚟收集同試玩各種 UI 習作、互動實驗同值得記低嘅小點子嘅原型遊樂場。",
+      "cta": "打開本書",
+      "hint": "拖拉轉動 · 點擊進入",
+      "bookAriaLabel": "打開盜賊的秘笈",
+      "inspectLabel": "切換檢視角度",
+      "views": {
+        "front": "封面",
+        "spine": "書脊",
+        "back": "封底"
+      }
+    },
     "projectsHeading": "作品",
     "projects": {
       "headsalon": {

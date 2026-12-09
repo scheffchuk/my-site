@@ -26,6 +26,20 @@
     "aboutIntro": "I'm always learning to build fast, thoughtful things with code. In my spare time, I cook, take photos, and enjoy books, music, and movies. Recently, I picked up the drums.",
     "aboutCorner": "This site is my corner of the internet. Have a look at the <photos>photos I've taken</photos>, explore prototypes in <skillHunter>Skill Hunter</skillHunter>, or leave a note in the guestbook!",
     "guestbookCta": "Guestbook",
+    "skillHunterEntry": {
+      "heading": "Skill Hunter",
+      "subtitle": "盗賊の極意",
+      "description": "My prototype playground for UI studies, interaction experiments, and small ideas worth keeping.",
+      "cta": "Open the book",
+      "hint": "Drag to inspect · Click to enter",
+      "bookAriaLabel": "Open Skill Hunter",
+      "inspectLabel": "Inspect book angle",
+      "views": {
+        "front": "Front",
+        "spine": "Spine",
+        "back": "Back"
+      }
+    },
     "projectsHeading": "Projects",
     "projects": {
       "headsalon": {

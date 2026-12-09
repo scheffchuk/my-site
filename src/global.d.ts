@@ -1,3 +1,5 @@
+/// <reference types="vgpu/client" />
+
 import type { AppLocale } from "@/i18n/routing";
 import type messages from "../messages/en.json";
 

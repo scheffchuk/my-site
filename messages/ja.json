@@ -26,6 +26,20 @@
     "aboutIntro": "速くて使いやすいものをコードで作れるように、いつも勉強しています。空いた時間は料理をしたり、写真を撮ったり、本や音楽、映画を楽しんだりしています。最近はドラムも始めました。",
     "aboutCorner": "ここは、ネットの中にある自分の小さな場所です。よかったら<photos>撮った写真</photos>を見たり、<skillHunter>盗賊の極意</skillHunter>でプロトタイプをのぞいたり、ゲストブックにひとこと書いていってください！",
     "guestbookCta": "ゲストブック",
+    "skillHunterEntry": {
+      "heading": "盗賊の極意",
+      "subtitle": "スキルハンター",
+      "description": "小さなUIの試作やインタラクションの実験、手元に残しておきたいアイデアを集めるプレイグラウンド。",
+      "cta": "本を開く",
+      "hint": "ドラッグで回転 · クリックで開く",
+      "bookAriaLabel": "盗賊の極意を開く",
+      "inspectLabel": "本の向きを切り替える",
+      "views": {
+        "front": "表紙",
+        "spine": "背表紙",
+        "back": "裏表紙"
+      }
+    },
     "projectsHeading": "プロジェクト",
     "projects": {
       "headsalon": {
