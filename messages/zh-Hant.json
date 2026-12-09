@@ -9,7 +9,8 @@
     "photoFallbackTitle": "照片 | Scheff Chuk",
     "photoTitle": "{title} | Scheff Chuk",
     "skillHunterTitle": "盜賊的秘訣 | Scheff Chuk",
-    "skillHunterDescription": "用來收集和測試 UI 實驗與小想法的原型遊樂場。"
+    "skillHunterDescription": "用來收集和測試 UI 實驗與小想法的原型遊樂場。",
+    "prototypeTitle": "{title} | 盜賊的秘訣 | Scheff Chuk"
   },
   "Controls": {
     "changeAppearance": "切換外觀",
@@ -137,6 +138,9 @@
     "pagesHeading": "收錄頁目",
     "emptyPageNumber": "01",
     "emptyTitle": "空白頁",
-    "emptyDescription": "書頁裡還沒收錄任何內容。之後做好的原型會一頁一頁收進這裡。"
+    "emptyDescription": "書頁裡還沒收錄任何內容。之後做好的原型會一頁一頁收進這裡。",
+    "backToGallery": "盜賊的秘訣",
+    "noPreview": "尚無預覽",
+    "privateDraft": "非公開"
   }
 }

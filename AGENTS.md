@@ -11,3 +11,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 ## UI checks
 
 Use agent-browser for UI checks (pnpm add -g agent-browser && agent-browser install). Before first use, run `agent-browser skills get core` and follow it. Before declaring a UI change done, open the dev server, snapshot, click through the changed flow, and check console errors.
+
+## Prototype playground
+
+Skill Hunter prototype playground (`src/prototypes/`, `/skill-hunter`): read `.agents/skills/prototype-playground/SKILL.md`.
+
+## ui-sdk
+
+Before using `ui-sdk` (`@ui-sdk/react`, `@ui-sdk/core`), follow `.agents/skills/ui-sdk/SKILL.md` and read `node_modules/@ui-sdk/react/docs/llms.txt`. To build a new component from behaviors, also search `node_modules/@ui-sdk/react/docs/core.md` by heading and read `rendering.md` next to it.

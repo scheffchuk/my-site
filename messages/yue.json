@@ -9,7 +9,8 @@
     "photoFallbackTitle": "相片 | Scheff Chuk",
     "photoTitle": "{title} | Scheff Chuk",
     "skillHunterTitle": "盜賊的秘笈 | Scheff Chuk",
-    "skillHunterDescription": "用嚟收集同試玩 UI 實驗同小點子嘅原型遊樂場。"
+    "skillHunterDescription": "用嚟收集同試玩 UI 實驗同小點子嘅原型遊樂場。",
+    "prototypeTitle": "{title} | 盜賊的秘笈 | Scheff Chuk"
   },
   "Controls": {
     "changeAppearance": "轉外觀模式",
@@ -137,6 +138,9 @@
     "pagesHeading": "收錄頁目",
     "emptyPageNumber": "01",
     "emptyTitle": "空白頁",
-    "emptyDescription": "本書暫時仲未收錄任何內容。之後整好嘅原型會一頁一頁收埋喺呢度。"
+    "emptyDescription": "本書暫時仲未收錄任何內容。之後整好嘅原型會一頁一頁收埋喺呢度。",
+    "backToGallery": "盜賊的秘笈",
+    "noPreview": "暫時未有預覽",
+    "privateDraft": "私人"
   }
 }
