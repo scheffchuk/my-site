@@ -19,7 +19,6 @@ export interface BookBitmapBundle {
   endpaper: HTMLCanvasElement;
   firstPage: HTMLCanvasElement;
   headband: HTMLCanvasElement;
-  shadow: HTMLCanvasElement;
   blackCloth: HTMLCanvasElement;
   plainPaper: HTMLCanvasElement;
   flatBump: HTMLCanvasElement;
@@ -350,27 +349,6 @@ function buildHeadbandCanvas(): HTMLCanvasElement {
   return canvas;
 }
 
-function buildContactShadowCanvas(): HTMLCanvasElement {
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    throw new Error("Unable to initialize 2D context for contact shadow");
-  }
-  ctx.clearRect(0, 0, 512, 512);
-
-  const grad = ctx.createRadialGradient(256, 256, 10, 256, 256, 204);
-  grad.addColorStop(0, "rgba(12, 8, 10, 0.34)");
-  grad.addColorStop(0.35, "rgba(12, 8, 10, 0.16)");
-  grad.addColorStop(0.7, "rgba(12, 8, 10, 0.04)");
-  grad.addColorStop(1, "rgba(12, 8, 10, 0)");
-
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 512);
-  return canvas;
-}
-
 /**
  * Memoized bitmap generation so switching between Three.js and vgpu renderers
  * reuses the high-DPI rasterized cover artwork instantly.
@@ -404,7 +382,6 @@ export function getSkillHunterBitmaps(): Promise<BookBitmapBundle> {
         endpaper: buildEndpaperCanvas(),
         firstPage: buildFirstPageCanvas(),
         headband: buildHeadbandCanvas(),
-        shadow: buildContactShadowCanvas(),
         blackCloth: createSolidCanvas("#171619"),
         plainPaper: createSolidCanvas("#eee6d7"),
         flatBump: createSolidCanvas("#808080"),

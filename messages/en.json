@@ -30,15 +30,7 @@
       "heading": "Skill Hunter",
       "subtitle": "盗賊の極意",
       "description": "My prototype playground for UI studies, interaction experiments, and small ideas worth keeping.",
-      "cta": "Open the book",
-      "hint": "Drag to inspect · Click to enter",
-      "bookAriaLabel": "Open Skill Hunter",
-      "inspectLabel": "Inspect book angle",
-      "views": {
-        "front": "Front",
-        "spine": "Spine",
-        "back": "Back"
-      }
+      "bookAriaLabel": "Open Skill Hunter"
     },
     "projectsHeading": "Projects",
     "projects": {

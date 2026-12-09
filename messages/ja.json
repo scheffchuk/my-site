@@ -30,15 +30,7 @@
       "heading": "盗賊の極意",
       "subtitle": "スキルハンター",
       "description": "小さなUIの試作やインタラクションの実験、手元に残しておきたいアイデアを集めるプレイグラウンド。",
-      "cta": "本を開く",
-      "hint": "ドラッグで回転 · クリックで開く",
-      "bookAriaLabel": "盗賊の極意を開く",
-      "inspectLabel": "本の向きを切り替える",
-      "views": {
-        "front": "表紙",
-        "spine": "背表紙",
-        "back": "裏表紙"
-      }
+      "bookAriaLabel": "盗賊の極意を開く"
     },
     "projectsHeading": "プロジェクト",
     "projects": {

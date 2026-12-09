@@ -399,7 +399,6 @@ export interface VgpuBookGeometries {
   pageFirst: Geometry;
   pageRest: Geometry;
   headbands: Geometry;
-  shadow: Geometry;
   destroy: () => void;
 }
 
@@ -539,44 +538,6 @@ export function createVgpuBookGeometries(gpu: Gpu): VgpuBookGeometries {
     "headbands",
   );
 
-  // Grounded contact shadow quad (lying in XZ plane at y=0, positioned via shadow uniform model)
-  const sw = 2.35 / 2;
-  const sd = 1.25 / 2;
-  const shadow = geometry(gpu, {
-    label: "contact-shadow",
-    buffers: [
-      {
-        data: new Float32Array([
-          -sw,
-          0,
-          sd,
-          0,
-          1,
-          sw,
-          0,
-          sd,
-          1,
-          1,
-          sw,
-          0,
-          -sd,
-          1,
-          0,
-          -sw,
-          0,
-          -sd,
-          0,
-          0,
-        ]),
-        attributes: {
-          position: "float32x3",
-          uv: "float32x2",
-        },
-      },
-    ],
-    indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
-  });
-
   const all: Geometry[] = [
     frontOuter,
     frontInner,
@@ -591,7 +552,6 @@ export function createVgpuBookGeometries(gpu: Gpu): VgpuBookGeometries {
     pageFirst,
     pageRest,
     headbands,
-    shadow,
   ];
 
   return {
@@ -608,7 +568,6 @@ export function createVgpuBookGeometries(gpu: Gpu): VgpuBookGeometries {
     pageFirst,
     pageRest,
     headbands,
-    shadow,
     destroy: () => {
       for (const g of all) g.destroy();
     },
