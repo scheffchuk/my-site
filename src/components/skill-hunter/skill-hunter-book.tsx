@@ -196,11 +196,6 @@ export function SkillHunterBook({
       rig.bookGroup.scale.setScalar(sim.pressScale);
       rig.frontCoverPivot.rotation.y = sim.coverOpen;
 
-      // Grounded shadow subtly softens and widens as the book lifts on hover
-      const liftRatio = Math.max(0, Math.min(1, sim.lift / 0.08));
-      rig.shadowMesh.scale.set(1 + liftRatio * 0.07, 1 + liftRatio * 0.07, 1);
-      rig.shadowMesh.material.opacity = 0.68 - liftRatio * 0.14;
-
       renderer.render(scene, camera);
     };
 
@@ -592,7 +587,7 @@ export function SkillHunterBook({
         <img
           src={FRONT_SVG_DATA_URI}
           alt=""
-          className="h-[82%] w-auto rounded-[2px] shadow-xl"
+          className="h-[82%] w-auto rounded-[2px]"
           draggable={false}
         />
       </div>

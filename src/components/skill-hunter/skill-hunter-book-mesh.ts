@@ -14,7 +14,6 @@ export interface SkillHunterBookRig {
   root: THREE.Group;
   bookGroup: THREE.Group;
   frontCoverPivot: THREE.Group;
-  shadowMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   dispose: () => void;
 }
 
@@ -413,26 +412,10 @@ export function createSkillHunterBookRig(
   tailbandMesh.position.set(width / 2 - 0.015, -pageH / 2 - 0.004, 0);
   bookGroup.add(tailbandMesh);
 
-  // 6. Soft grounded contact shadow plane underneath the book
-  const shadowGeo = trackGeo(new THREE.PlaneGeometry(2.35, 1.25));
-  const shadowMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      map: textures.shadowMap,
-      transparent: true,
-      opacity: 0.72,
-      depthWrite: false,
-    }),
-  );
-  const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
-  shadowMesh.rotation.x = -Math.PI / 2;
-  shadowMesh.position.set(0, -height / 2 - 0.24, 0);
-  root.add(shadowMesh);
-
   return {
     root,
     bookGroup,
     frontCoverPivot,
-    shadowMesh,
     dispose: () => {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();

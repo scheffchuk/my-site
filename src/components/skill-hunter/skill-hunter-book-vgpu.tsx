@@ -23,7 +23,6 @@ import {
 import { buildFrontCoverSvg } from "./book-artwork";
 import { getSkillHunterBitmaps } from "./book-bitmaps";
 import bookPbrShader from "./book-pbr.wgsl";
-import bookShadowShader from "./book-shadow.wgsl";
 import type { BookViewAngle } from "./skill-hunter-book";
 import {
   createVgpuBookGeometries,
@@ -686,7 +685,6 @@ export function SkillHunterBookVgpu({
         const pivotRotOnly = new Float32Array(16);
         const frontModel = new Float32Array(16);
         const frontNormal = new Float32Array(16);
-        const shadowModel = new Float32Array(16);
 
         const cameraUniforms = uniforms(gpu, {
           viewProj: identity,
@@ -729,11 +727,6 @@ export function SkillHunterBookVgpu({
           model: identity,
           normalMat: identity,
           params: [0.0, 0.15, 0.0, 0.25],
-        });
-
-        const shadowUniforms = uniforms(gpu, {
-          model: identity,
-          params: [0.42, 1.0, 0.0, 0.0],
         });
 
         // Draw units (sharing compiled PBR pipeline automatically via vgpu's render service cache)
@@ -871,22 +864,7 @@ export function SkillHunterBookVgpu({
           ),
         ];
 
-        const shadowDraw = draw(gpu, {
-          shader: bookShadowShader,
-          geometry: geos.shadow,
-          targets: [surf],
-          cull: "none",
-          blend: "premultiplied",
-          depth: { write: false, compare: "less-equal" },
-          set: {
-            camera: cameraUniforms,
-            shadow: shadowUniforms,
-          },
-          label: "draw-contact-shadow",
-        });
-
-        const { width, height, thickness, boardThickness } =
-          VGPU_BOOK_DIMENSIONS;
+        const { width, thickness, boardThickness } = VGPU_BOOK_DIMENSIONS;
 
         const updateCamera = (cssW: number, cssH: number) => {
           const aspect = cssW / cssH;
@@ -950,23 +928,8 @@ export function SkillHunterBookVgpu({
           bodyClothUniforms.set({ model: bodyModel, normalMat: bodyNormal });
           bodyPaperUniforms.set({ model: bodyModel, normalMat: bodyNormal });
 
-          const liftRatio = Math.max(0, Math.min(1, sim.lift / 0.08));
-          const shadowScale = 1 + liftRatio * 0.07;
-          composeMatrix(
-            {
-              position: [0, -height / 2 - 0.24, 0],
-              scale: [shadowScale, 1, shadowScale],
-            },
-            shadowModel,
-          );
-          shadowUniforms.set({
-            model: shadowModel,
-            params: [0.36 - liftRatio * 0.08, 1.0, 0.0, 0.0],
-          });
-
           frame(gpu, (f) => {
             f.pass(surf, (pass) => {
-              pass.draw(shadowDraw);
               for (const d of draws) {
                 pass.draw(d);
               }
@@ -1049,7 +1012,7 @@ export function SkillHunterBookVgpu({
         <img
           src={FRONT_SVG_DATA_URI}
           alt=""
-          className="h-[82%] w-auto rounded-[2px] shadow-xl"
+          className="h-[82%] w-auto rounded-[2px]"
           draggable={false}
         />
       </div>

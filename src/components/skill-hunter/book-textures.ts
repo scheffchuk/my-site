@@ -16,7 +16,6 @@ export interface BookTextureBundle {
   endpaperMap: THREE.CanvasTexture;
   firstPageMap: THREE.CanvasTexture;
   headbandMap: THREE.CanvasTexture;
-  shadowMap: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -93,7 +92,6 @@ export async function createSkillHunterTextures(
     srgb: true,
     anisotropy: maxAnisotropy,
   });
-  const shadowMap = wrapCanvasTexture(bitmaps.shadow);
 
   const allTextures: THREE.Texture[] = [
     frontMap,
@@ -110,7 +108,6 @@ export async function createSkillHunterTextures(
     endpaperMap,
     firstPageMap,
     headbandMap,
-    shadowMap,
   ];
 
   return {
@@ -128,7 +125,6 @@ export async function createSkillHunterTextures(
     endpaperMap,
     firstPageMap,
     headbandMap,
-    shadowMap,
     dispose: () => {
       for (const tex of allTextures) {
         tex.dispose();
