@@ -130,13 +130,13 @@
 
 .folderSlot {
   position: relative;
-  left: 0;
   width: calc(320px * var(--folio-scale));
   height: calc(400px * var(--folio-scale));
   margin-bottom: 100px;
   flex-shrink: 0;
   user-select: none;
-  transition: left var(--folio-duration) var(--folio-ease);
+  transform: translate3d(0, 0, 0);
+  transition: transform var(--folio-duration) var(--folio-ease);
 }
 
 .folderContainer {
@@ -247,14 +247,13 @@
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   transform: translate(0, 0) rotate(0deg);
-  filter: drop-shadow(0 4px 12px rgb(0 0 0 / 0.08));
-  transition:
-    transform var(--folio-duration) var(--folio-ease),
-    filter var(--folio-duration) ease;
+  filter: drop-shadow(10px 10px 20px rgb(0 0 0 / 0.1));
+  transition: transform var(--folio-duration) var(--folio-ease);
 }
 
 .stampPrimary {
   z-index: 20;
+  filter: drop-shadow(15px 15px 30px rgb(0 0 0 / 0.14));
 }
 
 .folderSlot[data-open] .stamp {
@@ -264,25 +263,12 @@
 
 .stampBase {
   position: absolute;
-  inset: calc(-6px * var(--folio-scale));
-  background: #ffffff;
-  -webkit-mask-image: radial-gradient(
-    circle,
-    transparent calc(5px * var(--folio-scale)),
-    black calc(5.5px * var(--folio-scale))
-  );
-  -webkit-mask-size: calc(16px * var(--folio-scale))
-    calc(16px * var(--folio-scale));
-  -webkit-mask-position: center;
-  -webkit-mask-repeat: repeat;
-  mask-image: radial-gradient(
-    circle,
-    transparent calc(5px * var(--folio-scale)),
-    black calc(5.5px * var(--folio-scale))
-  );
-  mask-size: calc(16px * var(--folio-scale)) calc(16px * var(--folio-scale));
-  mask-position: center;
-  mask-repeat: repeat;
+  top: calc(-6px * var(--folio-scale));
+  left: calc(-6px * var(--folio-scale));
+  width: calc(100% + 12px * var(--folio-scale));
+  height: calc(100% + 12px * var(--folio-scale));
+  display: block;
+  pointer-events: none;
   z-index: 1;
 }
 
@@ -332,7 +318,6 @@
       calc(-40px * var(--folio-scale))
     )
     rotate(2deg);
-  filter: drop-shadow(15px 15px 30px rgb(0 0 0 / 0.14));
 }
 
 .folderSlot[data-open] .stampSecondary {
@@ -341,7 +326,6 @@
       calc(40px * var(--folio-scale))
     )
     rotate(-2deg);
-  filter: drop-shadow(10px 10px 20px rgb(0 0 0 / 0.1));
 }
 
 .labelPrimary {
@@ -443,7 +427,7 @@
   }
 
   .folderSlot[data-open] {
-    left: calc(-107px * var(--folio-scale));
+    transform: translate3d(calc(-107px * var(--folio-scale)), 0, 0);
   }
 }
 

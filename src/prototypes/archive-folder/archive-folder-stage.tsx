@@ -5,6 +5,10 @@ import { type CSSProperties, type PointerEvent, useState } from "react";
 import styles from "./archive-folder.module.css";
 import { FOLIO_COPY } from "./data";
 import { computePointerTilt } from "./folder-motion";
+import {
+  STAMP_SILHOUETTE_PATH,
+  STAMP_SILHOUETTE_VIEWBOX,
+} from "./stamp-silhouette";
 import type { ArchiveStampAsset, FolioTilt } from "./types";
 
 interface ArchiveFolderStageProps {
@@ -70,7 +74,15 @@ export function ArchiveFolderStage({
             className={`${styles.stamp} ${styles.stampSecondary}`}
             onClick={isOpen ? () => handlePressedChange(false) : undefined}
           >
-            <div className={styles.stampBase} aria-hidden="true" />
+            <svg
+              className={styles.stampBase}
+              viewBox={STAMP_SILHOUETTE_VIEWBOX}
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d={STAMP_SILHOUETTE_PATH} fill="#ffffff" />
+            </svg>
             <div
               className={styles.stampFrame}
               style={{ backgroundColor: secondaryStamp.backdropColor }}
@@ -88,7 +100,15 @@ export function ArchiveFolderStage({
             className={`${styles.stamp} ${styles.stampPrimary}`}
             onClick={isOpen ? () => handlePressedChange(false) : undefined}
           >
-            <div className={styles.stampBase} aria-hidden="true" />
+            <svg
+              className={styles.stampBase}
+              viewBox={STAMP_SILHOUETTE_VIEWBOX}
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d={STAMP_SILHOUETTE_PATH} fill="#ffffff" />
+            </svg>
             <div
               className={styles.stampFrame}
               style={{ backgroundColor: primaryStamp.backdropColor }}
