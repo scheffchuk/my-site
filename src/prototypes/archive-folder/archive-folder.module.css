@@ -1,0 +1,414 @@
+.stage {
+  --folio-duration: 0.7s;
+  --folio-ease: var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+  --folio-blur: 20px;
+  --folio-backdrop: blur(20px);
+  --folio-front-opacity: 75%;
+  --folio-peek-angle: 25deg;
+  --folio-open-angle: 60deg;
+  --folio-spread: 1;
+
+  --folio-back: color-mix(
+    in oklab,
+    hsl(var(--foreground)) 92%,
+    hsl(var(--background))
+  );
+  --folio-front-tint: color-mix(
+    in oklab,
+    hsl(var(--foreground)) 82%,
+    hsl(var(--background))
+  );
+  --folio-stage-bg: color-mix(
+    in oklab,
+    hsl(var(--muted)) 62%,
+    hsl(var(--background))
+  );
+  --folio-ink: hsl(var(--background));
+  --folio-swatch-obsidian: color-mix(
+    in oklab,
+    hsl(var(--foreground)) 92%,
+    hsl(var(--background))
+  );
+  --folio-swatch-accent: var(--accent);
+  --folio-swatch-vermilion: color-mix(
+    in oklab,
+    hsl(var(--destructive)) 82%,
+    black
+  );
+  --folio-ring: var(--folio-back);
+
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow-x: clip;
+  padding: 2rem 1rem 1.5rem;
+  background-color: var(--folio-stage-bg);
+  transition: background-color 0.5s ease;
+}
+
+:global(.dark) .stage {
+  --folio-back: color-mix(
+    in oklab,
+    hsl(var(--secondary)) 72%,
+    hsl(var(--background))
+  );
+  --folio-front-tint: color-mix(
+    in oklab,
+    hsl(var(--secondary)) 92%,
+    hsl(var(--foreground)) 8%
+  );
+  --folio-stage-bg: hsl(var(--background));
+  --folio-ink: hsl(var(--foreground));
+  --folio-swatch-obsidian: color-mix(
+    in oklab,
+    hsl(var(--secondary)) 88%,
+    hsl(var(--foreground)) 12%
+  );
+  --folio-swatch-accent: var(--accent);
+  --folio-swatch-vermilion: color-mix(
+    in oklab,
+    hsl(var(--destructive)) 88%,
+    white
+  );
+  --folio-ring: hsl(var(--foreground));
+}
+
+.stage[data-finish="accent"] {
+  --folio-back: var(--accent);
+  --folio-front-tint: color-mix(in oklab, var(--accent) 88%, white);
+  --folio-stage-bg: color-mix(
+    in oklab,
+    var(--accent) 6%,
+    hsl(var(--background))
+  );
+  --folio-ink: #ffffff;
+  --folio-ring: var(--accent);
+}
+
+:global(.dark) .stage[data-finish="accent"] {
+  --folio-back: color-mix(in oklab, var(--accent) 78%, black);
+  --folio-front-tint: color-mix(in oklab, var(--accent) 88%, black);
+  --folio-stage-bg: color-mix(
+    in oklab,
+    var(--accent) 9%,
+    hsl(var(--background))
+  );
+  --folio-ink: hsl(var(--foreground));
+  --folio-ring: var(--accent);
+}
+
+.stage[data-finish="vermilion"] {
+  --folio-back: color-mix(in oklab, hsl(var(--destructive)) 82%, black);
+  --folio-front-tint: hsl(var(--destructive));
+  --folio-stage-bg: color-mix(
+    in oklab,
+    hsl(var(--destructive)) 5%,
+    hsl(var(--background))
+  );
+  --folio-ink: #ffffff;
+  --folio-ring: color-mix(in oklab, hsl(var(--destructive)) 82%, black);
+}
+
+:global(.dark) .stage[data-finish="vermilion"] {
+  --folio-back: color-mix(in oklab, hsl(var(--destructive)) 95%, black);
+  --folio-front-tint: color-mix(in oklab, hsl(var(--destructive)) 80%, white);
+  --folio-stage-bg: color-mix(
+    in oklab,
+    hsl(var(--destructive)) 10%,
+    hsl(var(--background))
+  );
+  --folio-ink: hsl(var(--foreground));
+  --folio-ring: color-mix(in oklab, hsl(var(--destructive)) 88%, white);
+}
+
+.viewportScaler {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 100px;
+  transition: transform var(--folio-duration) var(--folio-ease);
+}
+
+.folderTrigger {
+  position: relative;
+  display: block;
+  width: 320px;
+  height: 400px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  perspective: 1200px;
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+  text-align: left;
+  appearance: none;
+}
+
+.folderTrigger:focus-visible {
+  outline: none;
+}
+
+.folderTrigger:focus-visible .folderBack {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 6px;
+}
+
+.folderAssembly {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform var(--folio-duration) var(--folio-ease);
+}
+
+.folderBack {
+  position: absolute;
+  inset: 0;
+  display: block;
+  border-radius: 28px;
+  background: var(--folio-back);
+  box-shadow: 0 10px 40px rgb(0 0 0 / 0.1);
+  z-index: 1;
+  transition:
+    background 0.5s ease,
+    box-shadow 0.5s ease;
+}
+
+:global(.dark) .folderBack {
+  box-shadow:
+    0 18px 50px rgb(0 0 0 / 0.55),
+    inset 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+
+.folderFront {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 30px;
+  border-radius: 28px;
+  background: color-mix(
+    in oklab,
+    var(--folio-front-tint) var(--folio-front-opacity),
+    transparent
+  );
+  -webkit-backdrop-filter: var(--folio-backdrop);
+  backdrop-filter: var(--folio-backdrop);
+  color: var(--folio-ink);
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.2);
+  border: 1px solid rgb(255 255 255 / 0.15);
+  z-index: 40;
+  transform-origin: left center;
+  pointer-events: none;
+  transition:
+    transform var(--folio-duration) var(--folio-ease),
+    background 0.5s ease,
+    opacity var(--folio-duration) ease;
+}
+
+.stamp {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: block;
+  width: 176px;
+  height: 240px;
+  margin-left: -88px;
+  margin-top: -120px;
+  z-index: 5;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 12px rgb(0 0 0 / 0.08));
+  transition:
+    transform var(--folio-duration) var(--folio-ease),
+    opacity var(--folio-duration) ease,
+    filter var(--folio-duration) ease;
+}
+
+.stampBase {
+  position: absolute;
+  inset: -6px;
+  display: block;
+  background: #ffffff;
+  -webkit-mask-image: radial-gradient(circle, transparent 5px, black 5.5px);
+  -webkit-mask-size: 16px 16px;
+  -webkit-mask-position: center;
+  -webkit-mask-repeat: repeat;
+  mask-image: radial-gradient(circle, transparent 5px, black 5.5px);
+  mask-size: 16px 16px;
+  mask-position: center;
+  mask-repeat: repeat;
+  z-index: 1;
+}
+
+.stampFrame {
+  position: absolute;
+  inset: 2px;
+  display: block;
+  overflow: hidden;
+  z-index: 2;
+}
+
+.stampImage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .folderTrigger:not([data-pressed]):hover .folderFront {
+    transform: rotateY(calc(-1 * var(--folio-peek-angle)));
+  }
+
+  .folderTrigger:not([data-pressed]):hover .stampPrimary {
+    transform: translate(calc(100px * var(--folio-spread)), -10px) rotate(6deg);
+  }
+
+  .folderTrigger:not([data-pressed]):hover .stampSecondary {
+    transform: translate(calc(70px * var(--folio-spread)), -30px) rotate(-3deg);
+  }
+}
+
+.folderTrigger[data-pressed] .folderFront {
+  transform: rotateY(calc(-1 * var(--folio-open-angle)));
+  z-index: 1;
+}
+
+.folderTrigger[data-pressed] .stampPrimary {
+  transform: translate(calc(280px * var(--folio-spread)), -40px) rotate(2deg);
+  z-index: 50;
+  opacity: 1;
+  filter: drop-shadow(15px 15px 30px rgb(0 0 0 / 0.14));
+}
+
+.folderTrigger[data-pressed] .stampSecondary {
+  transform: translate(calc(120px * var(--folio-spread)), 40px) rotate(-2deg);
+  z-index: 45;
+  opacity: 1;
+  filter: drop-shadow(10px 10px 20px rgb(0 0 0 / 0.1));
+}
+
+.labelPrimary {
+  display: block;
+  font-size: 24px;
+  line-height: 1.25;
+  font-weight: 500;
+  margin-bottom: 4px;
+  letter-spacing: 0.5px;
+}
+
+.labelSecondary {
+  display: block;
+  font-size: 14px;
+  line-height: 1.35;
+  opacity: 0.7;
+  margin-bottom: 24px;
+}
+
+.hairline {
+  display: block;
+  height: 1px;
+  width: 100%;
+  margin-top: 8px;
+  background: rgb(255 255 255 / 0.3);
+  opacity: 0.5;
+}
+
+.swatchGroup {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.swatch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 9999px;
+  border: 2px solid hsl(var(--background));
+  cursor: pointer;
+  box-shadow: 0 4px 10px rgb(0 0 0 / 0.12);
+  transition: transform 0.2s var(--folio-ease);
+}
+
+:global(.dark) .swatch {
+  border-color: color-mix(
+    in oklab,
+    hsl(var(--foreground)) 85%,
+    hsl(var(--background))
+  );
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.45);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .swatch:hover {
+    transform: scale(1.1);
+  }
+}
+
+.swatch:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 4px;
+}
+
+.swatch[data-checked] {
+  outline: 2px solid var(--folio-ring);
+  outline-offset: 2px;
+}
+
+.swatch[data-finish="accent"] {
+  background: var(--folio-swatch-accent);
+}
+
+.swatch[data-finish="vermilion"] {
+  background: var(--folio-swatch-vermilion);
+}
+
+.swatch[data-finish="obsidian"] {
+  background: var(--folio-swatch-obsidian);
+}
+
+@media (max-width: 767px) {
+  .viewportScaler {
+    margin-bottom: 56px;
+  }
+
+  .viewportScaler[data-open="true"] {
+    transform: translateX(-64px) scale(0.62);
+  }
+}
+
+@media (max-width: 420px) {
+  .viewportScaler {
+    transform: scale(0.86);
+    margin-bottom: 40px;
+  }
+
+  .viewportScaler[data-open="true"] {
+    transform: translateX(-56px) scale(0.56);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage,
+  .viewportScaler,
+  .folderAssembly,
+  .folderBack,
+  .folderFront,
+  .stamp,
+  .swatch {
+    transition-duration: 0.01ms !important;
+  }
+}
