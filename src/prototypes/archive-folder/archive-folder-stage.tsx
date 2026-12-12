@@ -25,7 +25,7 @@ export function ArchiveFolderStage({
   const [tilt, setTilt] = useState<FolioTilt>(NEUTRAL_TILT);
   const [secondaryStamp, primaryStamp] = stamps;
 
-  const handlePointerMove = (event: PointerEvent<HTMLButtonElement>) => {
+  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (isOpen || event.pointerType !== "mouse") return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const rect = event.currentTarget.getBoundingClientRect();
@@ -53,23 +53,22 @@ export function ArchiveFolderStage({
 
   return (
     <div
-      className={styles.viewportScaler}
-      data-open={isOpen ? "true" : "false"}
+      className={styles.folderSlot}
+      data-open={isOpen ? "true" : undefined}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
     >
-      <Toggle
-        pressed={isOpen}
-        onPressedChange={handlePressedChange}
-        aria-label={FOLIO_COPY.toggleAriaLabel}
-        className={styles.folderTrigger}
-        onPointerMove={handlePointerMove}
-        onPointerLeave={handlePointerLeave}
-      >
-        <span className={styles.folderAssembly} style={assemblyStyle}>
-          <span className={styles.folderBack} aria-hidden="true" />
+      {/* Keep perspective on a plain div; WebKit <button> boxes flatten preserve-3d. */}
+      <div className={styles.folderContainer}>
+        <div className={styles.folderAssembly} style={assemblyStyle}>
+          <div className={styles.folderBack} aria-hidden="true" />
 
-          <span className={`${styles.stamp} ${styles.stampSecondary}`}>
-            <span className={styles.stampBase} aria-hidden="true" />
-            <span
+          <div
+            className={`${styles.stamp} ${styles.stampSecondary}`}
+            onClick={isOpen ? () => handlePressedChange(false) : undefined}
+          >
+            <div className={styles.stampBase} aria-hidden="true" />
+            <div
               className={styles.stampFrame}
               style={{ backgroundColor: secondaryStamp.backdropColor }}
             >
@@ -79,12 +78,15 @@ export function ArchiveFolderStage({
                 alt={secondaryStamp.alt}
                 className={styles.stampImage}
               />
-            </span>
-          </span>
+            </div>
+          </div>
 
-          <span className={`${styles.stamp} ${styles.stampPrimary}`}>
-            <span className={styles.stampBase} aria-hidden="true" />
-            <span
+          <div
+            className={`${styles.stamp} ${styles.stampPrimary}`}
+            onClick={isOpen ? () => handlePressedChange(false) : undefined}
+          >
+            <div className={styles.stampBase} aria-hidden="true" />
+            <div
               className={styles.stampFrame}
               style={{ backgroundColor: primaryStamp.backdropColor }}
             >
@@ -94,19 +96,24 @@ export function ArchiveFolderStage({
                 alt={primaryStamp.alt}
                 className={styles.stampImage}
               />
-            </span>
-          </span>
+            </div>
+          </div>
 
-          <span className={styles.folderFront}>
-            <span className={styles.labelPrimary}>
-              {FOLIO_COPY.primaryTitle}
-            </span>
-            <span className={styles.labelSecondary}>{FOLIO_COPY.subtitle}</span>
-            <span className={styles.hairline} aria-hidden="true" />
-            <span className={styles.hairline} aria-hidden="true" />
-          </span>
-        </span>
-      </Toggle>
+          <div className={styles.folderFront}>
+            <div className={styles.labelPrimary}>{FOLIO_COPY.primaryTitle}</div>
+            <div className={styles.labelSecondary}>{FOLIO_COPY.subtitle}</div>
+            <div className={styles.hairline} aria-hidden="true" />
+            <div className={styles.hairline} aria-hidden="true" />
+          </div>
+        </div>
+      </div>
+
+      <Toggle
+        pressed={isOpen}
+        onPressedChange={handlePressedChange}
+        aria-label={FOLIO_COPY.toggleAriaLabel}
+        className={styles.folderHitArea}
+      />
     </div>
   );
 }
