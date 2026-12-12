@@ -159,6 +159,8 @@
   cursor: pointer;
   z-index: 60;
   appearance: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .folderHitArea:focus-visible {
@@ -200,18 +202,17 @@
   border-radius: calc(28px * var(--folio-scale));
   color: var(--folio-ink);
   z-index: 40;
+  transform: rotateY(0deg);
   transform-origin: left center;
   pointer-events: none;
-  transition:
-    transform var(--folio-duration) var(--folio-ease),
-    opacity var(--folio-duration) ease;
+  transition: transform var(--folio-duration) var(--folio-ease);
 }
 
 .folderFrontSurface {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: color-mix(
+  background-color: color-mix(
     in oklab,
     var(--folio-front-tint) var(--folio-front-opacity),
     transparent
@@ -219,15 +220,7 @@
   backdrop-filter: var(--folio-backdrop);
   box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.2);
   border: 1px solid rgb(255 255 255 / 0.15);
-  transition: background 0.5s ease;
-}
-
-.folderSlot[data-open] .folderFrontSurface {
-  background: linear-gradient(
-    115deg,
-    color-mix(in oklab, var(--folio-front-tint) 94%, white 6%),
-    color-mix(in oklab, var(--folio-front-tint) 90%, transparent)
-  );
+  transition: background-color 0.5s ease;
 }
 
 .folderFrontContent {
@@ -249,17 +242,19 @@
   height: calc(240px * var(--folio-scale));
   margin-left: calc(-88px * var(--folio-scale));
   margin-top: calc(-120px * var(--folio-scale));
-  z-index: 5;
+  z-index: 10;
   pointer-events: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transform: translate(0, 0) rotate(0deg);
   filter: drop-shadow(0 4px 12px rgb(0 0 0 / 0.08));
   transition:
     transform var(--folio-duration) var(--folio-ease),
-    opacity var(--folio-duration) ease,
     filter var(--folio-duration) ease;
 }
 
 .stampPrimary {
-  z-index: 6;
+  z-index: 20;
 }
 
 .folderSlot[data-open] .stamp {
@@ -329,7 +324,6 @@
 
 .folderSlot[data-open] .folderFront {
   transform: rotateY(var(--folio-open-rotate));
-  z-index: 2;
 }
 
 .folderSlot[data-open] .stampPrimary {
@@ -338,8 +332,6 @@
       calc(-40px * var(--folio-scale))
     )
     rotate(2deg);
-  z-index: 50;
-  opacity: 1;
   filter: drop-shadow(15px 15px 30px rgb(0 0 0 / 0.14));
 }
 
@@ -349,8 +341,6 @@
       calc(40px * var(--folio-scale))
     )
     rotate(-2deg);
-  z-index: 45;
-  opacity: 1;
   filter: drop-shadow(10px 10px 20px rgb(0 0 0 / 0.1));
 }
 
@@ -395,6 +385,8 @@
   border-radius: 9999px;
   border: 2px solid hsl(var(--background));
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   box-shadow: 0 4px 10px rgb(0 0 0 / 0.12);
   transition: transform 0.2s var(--folio-ease);
 }
