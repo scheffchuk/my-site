@@ -28,6 +28,8 @@ export function buildFolioCssVars(knobs: FolioKnobValues): CSSProperties {
     "--folio-front-opacity": `${Math.round(knobs.coverOpacity * 100)}%`,
     "--folio-peek-angle": `${knobs.peekAngle}deg`,
     "--folio-open-angle": `${knobs.openAngle}deg`,
+    "--folio-peek-rotate": `${-knobs.peekAngle}deg`,
+    "--folio-open-rotate": `${-knobs.openAngle}deg`,
     "--folio-spread": String(knobs.stampSpread),
   } as CSSProperties;
 }

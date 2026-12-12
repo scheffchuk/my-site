@@ -1,7 +1,3 @@
-import {
-  PRIMARY_STAMP_SVG_URI,
-  SECONDARY_STAMP_SVG_URI,
-} from "./stamp-artwork";
 import type {
   ArchiveStampAsset,
   FolioFinishOption,
@@ -20,16 +16,16 @@ export const DEFAULT_ARCHIVE_STAMPS: readonly [
   ArchiveStampAsset,
 ] = [
   {
-    id: "field-notes",
-    alt: "Botanical finch archival stamp",
-    src: SECONDARY_STAMP_SVG_URI,
-    backdropColor: "#f5f1e6",
+    id: "autumn-ginkgo",
+    alt: "Minimalist Japanese washi postage stamp with golden ginkgo leaves and autumn kanji",
+    src: "/prototypes/archive-folder/stamp-autumn-ginkgo.jpg",
+    backdropColor: "#f2ecde",
   },
   {
-    id: "crane-wave",
-    alt: "Woodblock crane over waves archival stamp",
-    src: PRIMARY_STAMP_SVG_URI,
-    backdropColor: "#4c93a8",
+    id: "tokyo-bay",
+    alt: "Mid-century Japanese woodblock postage stamp of Mount Fuji, lighthouse, and Tokyo Bay waves",
+    src: "/prototypes/archive-folder/stamp-tokyo-bay.jpg",
+    backdropColor: "#2e7690",
   },
 ];
 

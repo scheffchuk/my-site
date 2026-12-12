@@ -1,4 +1,5 @@
 .stage {
+  --folio-scale: 1;
   --folio-duration: 0.7s;
   --folio-ease: var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
   --folio-blur: 20px;
@@ -6,6 +7,8 @@
   --folio-front-opacity: 75%;
   --folio-peek-angle: 25deg;
   --folio-open-angle: 60deg;
+  --folio-peek-rotate: -25deg;
+  --folio-open-rotate: -60deg;
   --folio-spread: 1;
 
   --folio-back: color-mix(
@@ -125,44 +128,49 @@
   --folio-ring: color-mix(in oklab, hsl(var(--destructive)) 88%, white);
 }
 
-.viewportScaler {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.folderSlot {
+  position: relative;
+  left: 0;
+  width: calc(320px * var(--folio-scale));
+  height: calc(400px * var(--folio-scale));
   margin-bottom: 100px;
-  transition: transform var(--folio-duration) var(--folio-ease);
+  flex-shrink: 0;
+  user-select: none;
+  transition: left var(--folio-duration) var(--folio-ease);
 }
 
-.folderTrigger {
+.folderContainer {
   position: relative;
-  display: block;
-  width: 320px;
-  height: 400px;
+  width: 100%;
+  height: 100%;
+  perspective: 1200px;
+  perspective-origin: 50% 50%;
+}
+
+.folderHitArea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   padding: 0;
   border: 0;
+  border-radius: calc(28px * var(--folio-scale));
   background: transparent;
-  perspective: 1200px;
   cursor: pointer;
-  user-select: none;
-  flex-shrink: 0;
-  text-align: left;
+  z-index: 60;
   appearance: none;
 }
 
-.folderTrigger:focus-visible {
-  outline: none;
-}
-
-.folderTrigger:focus-visible .folderBack {
+.folderHitArea:focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 6px;
 }
 
 .folderAssembly {
   position: relative;
-  display: block;
   width: 100%;
   height: 100%;
+  -webkit-transform-style: preserve-3d;
   transform-style: preserve-3d;
   transition: transform var(--folio-duration) var(--folio-ease);
 }
@@ -170,8 +178,7 @@
 .folderBack {
   position: absolute;
   inset: 0;
-  display: block;
-  border-radius: 28px;
+  border-radius: calc(28px * var(--folio-scale));
   background: var(--folio-back);
   box-shadow: 0 10px 40px rgb(0 0 0 / 0.1);
   z-index: 1;
@@ -192,8 +199,8 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  padding: 30px;
-  border-radius: 28px;
+  padding: calc(30px * var(--folio-scale));
+  border-radius: calc(28px * var(--folio-scale));
   background: color-mix(
     in oklab,
     var(--folio-front-tint) var(--folio-front-opacity),
@@ -217,11 +224,10 @@
   position: absolute;
   top: 50%;
   left: 50%;
-  display: block;
-  width: 176px;
-  height: 240px;
-  margin-left: -88px;
-  margin-top: -120px;
+  width: calc(176px * var(--folio-scale));
+  height: calc(240px * var(--folio-scale));
+  margin-left: calc(-88px * var(--folio-scale));
+  margin-top: calc(-120px * var(--folio-scale));
   z-index: 5;
   pointer-events: none;
   filter: drop-shadow(0 4px 12px rgb(0 0 0 / 0.08));
@@ -231,17 +237,30 @@
     filter var(--folio-duration) ease;
 }
 
+.folderSlot[data-open] .stamp {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
 .stampBase {
   position: absolute;
-  inset: -6px;
-  display: block;
+  inset: calc(-6px * var(--folio-scale));
   background: #ffffff;
-  -webkit-mask-image: radial-gradient(circle, transparent 5px, black 5.5px);
-  -webkit-mask-size: 16px 16px;
+  -webkit-mask-image: radial-gradient(
+    circle,
+    transparent calc(5px * var(--folio-scale)),
+    black calc(5.5px * var(--folio-scale))
+  );
+  -webkit-mask-size: calc(16px * var(--folio-scale))
+    calc(16px * var(--folio-scale));
   -webkit-mask-position: center;
   -webkit-mask-repeat: repeat;
-  mask-image: radial-gradient(circle, transparent 5px, black 5.5px);
-  mask-size: 16px 16px;
+  mask-image: radial-gradient(
+    circle,
+    transparent calc(5px * var(--folio-scale)),
+    black calc(5.5px * var(--folio-scale))
+  );
+  mask-size: calc(16px * var(--folio-scale)) calc(16px * var(--folio-scale));
   mask-position: center;
   mask-repeat: repeat;
   z-index: 1;
@@ -249,8 +268,7 @@
 
 .stampFrame {
   position: absolute;
-  inset: 2px;
-  display: block;
+  inset: calc(2px * var(--folio-scale));
   overflow: hidden;
   z-index: 2;
 }
@@ -263,60 +281,73 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .folderTrigger:not([data-pressed]):hover .folderFront {
-    transform: rotateY(calc(-1 * var(--folio-peek-angle)));
+  .folderSlot:not([data-open]):hover .folderFront {
+    transform: rotateY(var(--folio-peek-rotate));
   }
 
-  .folderTrigger:not([data-pressed]):hover .stampPrimary {
-    transform: translate(calc(100px * var(--folio-spread)), -10px) rotate(6deg);
+  .folderSlot:not([data-open]):hover .stampPrimary {
+    transform: translate(
+        calc(100px * var(--folio-spread) * var(--folio-scale)),
+        calc(-10px * var(--folio-scale))
+      )
+      rotate(6deg);
   }
 
-  .folderTrigger:not([data-pressed]):hover .stampSecondary {
-    transform: translate(calc(70px * var(--folio-spread)), -30px) rotate(-3deg);
+  .folderSlot:not([data-open]):hover .stampSecondary {
+    transform: translate(
+        calc(70px * var(--folio-spread) * var(--folio-scale)),
+        calc(-30px * var(--folio-scale))
+      )
+      rotate(-3deg);
   }
 }
 
-.folderTrigger[data-pressed] .folderFront {
-  transform: rotateY(calc(-1 * var(--folio-open-angle)));
+.folderSlot[data-open] .folderFront {
+  transform: rotateY(var(--folio-open-rotate));
   z-index: 1;
 }
 
-.folderTrigger[data-pressed] .stampPrimary {
-  transform: translate(calc(280px * var(--folio-spread)), -40px) rotate(2deg);
+.folderSlot[data-open] .stampPrimary {
+  transform: translate(
+      calc(280px * var(--folio-spread) * var(--folio-scale)),
+      calc(-40px * var(--folio-scale))
+    )
+    rotate(2deg);
   z-index: 50;
   opacity: 1;
   filter: drop-shadow(15px 15px 30px rgb(0 0 0 / 0.14));
 }
 
-.folderTrigger[data-pressed] .stampSecondary {
-  transform: translate(calc(120px * var(--folio-spread)), 40px) rotate(-2deg);
+.folderSlot[data-open] .stampSecondary {
+  transform: translate(
+      calc(120px * var(--folio-spread) * var(--folio-scale)),
+      calc(40px * var(--folio-scale))
+    )
+    rotate(-2deg);
   z-index: 45;
   opacity: 1;
   filter: drop-shadow(10px 10px 20px rgb(0 0 0 / 0.1));
 }
 
 .labelPrimary {
-  display: block;
-  font-size: 24px;
+  font-size: calc(24px * var(--folio-scale));
   line-height: 1.25;
   font-weight: 500;
-  margin-bottom: 4px;
+  margin-bottom: calc(4px * var(--folio-scale));
   letter-spacing: 0.5px;
 }
 
 .labelSecondary {
-  display: block;
-  font-size: 14px;
+  font-size: calc(14px * var(--folio-scale));
   line-height: 1.35;
   opacity: 0.7;
-  margin-bottom: 24px;
+  margin-bottom: calc(24px * var(--folio-scale));
 }
 
 .hairline {
-  display: block;
   height: 1px;
   width: 100%;
-  margin-top: 8px;
+  margin-top: calc(8px * var(--folio-scale));
   background: rgb(255 255 255 / 0.3);
   opacity: 0.5;
 }
@@ -381,29 +412,36 @@
 }
 
 @media (max-width: 767px) {
-  .viewportScaler {
-    margin-bottom: 56px;
+  .stage {
+    --folio-scale: 0.64;
   }
 
-  .viewportScaler[data-open="true"] {
-    transform: translateX(-64px) scale(0.62);
+  .folderContainer {
+    perspective: 768px;
+  }
+
+  .folderSlot {
+    margin-bottom: 64px;
+  }
+
+  .folderSlot[data-open] {
+    left: calc(-107px * var(--folio-scale));
   }
 }
 
-@media (max-width: 420px) {
-  .viewportScaler {
-    transform: scale(0.86);
-    margin-bottom: 40px;
+@media (max-width: 380px) {
+  .stage {
+    --folio-scale: 0.6;
   }
 
-  .viewportScaler[data-open="true"] {
-    transform: translateX(-56px) scale(0.56);
+  .folderContainer {
+    perspective: 720px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .stage,
-  .viewportScaler,
+  .folderSlot,
   .folderAssembly,
   .folderBack,
   .folderFront,
