@@ -1,7 +1,7 @@
 "use client";
 
 import { Toggle } from "@ui-sdk/react/toggle";
-import { type PointerEvent, useState } from "react";
+import { type CSSProperties, type PointerEvent, useState } from "react";
 import styles from "./archive-folder.module.css";
 import { FOLIO_COPY } from "./data";
 import { computePointerTilt } from "./folder-motion";
@@ -15,6 +15,10 @@ interface ArchiveFolderStageProps {
 }
 
 const NEUTRAL_TILT: FolioTilt = { rotateX: 0, rotateY: 0 };
+
+const GLASS_SURFACE_STYLE: CSSProperties = {
+  WebkitBackdropFilter: "var(--folio-backdrop)",
+};
 
 export function ArchiveFolderStage({
   isOpen,
@@ -58,7 +62,6 @@ export function ArchiveFolderStage({
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
     >
-      {/* Keep perspective on a plain div; WebKit <button> boxes flatten preserve-3d. */}
       <div className={styles.folderContainer}>
         <div className={styles.folderAssembly} style={assemblyStyle}>
           <div className={styles.folderBack} aria-hidden="true" />
@@ -99,11 +102,21 @@ export function ArchiveFolderStage({
             </div>
           </div>
 
+          {/* Separate rotating 3D plane from backdrop-filter surface for WebKit. */}
           <div className={styles.folderFront}>
-            <div className={styles.labelPrimary}>{FOLIO_COPY.primaryTitle}</div>
-            <div className={styles.labelSecondary}>{FOLIO_COPY.subtitle}</div>
-            <div className={styles.hairline} aria-hidden="true" />
-            <div className={styles.hairline} aria-hidden="true" />
+            <div
+              className={styles.folderFrontSurface}
+              style={GLASS_SURFACE_STYLE}
+              aria-hidden="true"
+            />
+            <div className={styles.folderFrontContent}>
+              <div className={styles.labelPrimary}>
+                {FOLIO_COPY.primaryTitle}
+              </div>
+              <div className={styles.labelSecondary}>{FOLIO_COPY.subtitle}</div>
+              <div className={styles.hairline} aria-hidden="true" />
+              <div className={styles.hairline} aria-hidden="true" />
+            </div>
           </div>
         </div>
       </div>
