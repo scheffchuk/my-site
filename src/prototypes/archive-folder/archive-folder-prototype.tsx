@@ -2,11 +2,16 @@
 
 import "dialkit/styles.css";
 import { DialRoot, useDialKitController } from "dialkit";
+import { MotionConfig } from "motion/react";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
 import styles from "./archive-folder.module.css";
 import { ArchiveFolderStage } from "./archive-folder-stage";
-import { DEFAULT_ARCHIVE_STAMPS, DEFAULT_FOLIO_KNOBS } from "./data";
+import {
+  DEFAULT_ARCHIVE_STAMPS,
+  DEFAULT_FOLIO_KNOBS,
+  DEFAULT_FOLIO_SPRING,
+} from "./data";
 import { FinishSwatchGroup } from "./finish-swatch-group";
 import { buildFolioCssVars, createRandomFolioKnobs } from "./folder-motion";
 import type { ArchiveStampAsset, FolioFinishId } from "./types";
@@ -35,7 +40,7 @@ export default function ArchiveFolderPrototype({
   const controller = useDialKitController(
     "Archive Folder",
     {
-      duration: [DEFAULT_FOLIO_KNOBS.duration, 0.2, 1.4, 0.05],
+      motion: DEFAULT_FOLIO_SPRING,
       frostedBlur: [DEFAULT_FOLIO_KNOBS.frostedBlur, 0, 36, 1],
       coverOpacity: [DEFAULT_FOLIO_KNOBS.coverOpacity, 0.35, 0.95, 0.01],
       peekAngle: [DEFAULT_FOLIO_KNOBS.peekAngle, 0, 45, 1],
@@ -47,7 +52,10 @@ export default function ArchiveFolderPrototype({
       reset: { type: "action", label: "Reset" },
     },
     {
-      persist: { key: "skill-hunter:archive-folder", storage: "localStorage" },
+      persist: {
+        key: "skill-hunter:archive-folder:motion",
+        storage: "localStorage",
+      },
       onAction: (action) => {
         if (action === "toggleOpen") {
           setIsOpen((open) => !open);
@@ -62,24 +70,26 @@ export default function ArchiveFolderPrototype({
   const knobs = controller.values;
 
   return (
-    <div
-      className={styles.stage}
-      data-finish={finish}
-      style={buildFolioCssVars(knobs)}
-    >
-      <ArchiveFolderStage
-        isOpen={isOpen}
-        onOpenChange={setIsOpen}
-        tiltStrength={knobs.tiltStrength}
-        stamps={stamps}
-      />
-      <FinishSwatchGroup finish={finish} onFinishChange={setFinish} />
-      <DialRoot
-        productionEnabled
-        position="bottom-right"
-        defaultOpen={false}
-        theme={isDark ? "dark" : "light"}
-      />
-    </div>
+    <MotionConfig reducedMotion="user">
+      <div
+        className={styles.stage}
+        data-finish={finish}
+        style={buildFolioCssVars(knobs)}
+      >
+        <ArchiveFolderStage
+          isOpen={isOpen}
+          onOpenChange={setIsOpen}
+          knobs={knobs}
+          stamps={stamps}
+        />
+        <FinishSwatchGroup finish={finish} onFinishChange={setFinish} />
+        <DialRoot
+          productionEnabled
+          position="bottom-right"
+          defaultOpen={false}
+          theme={isDark ? "dark" : "light"}
+        />
+      </div>
+    </MotionConfig>
   );
 }

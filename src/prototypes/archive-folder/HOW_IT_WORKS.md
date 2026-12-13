@@ -2,7 +2,7 @@
 
 ## What It Does
 
-Interactive 3D frosted archive folio holding two scalloped postage stamps that peek out on fine-pointer hover, respond to pointer-driven 3D tilt, and fan outward when opened. Includes three theme-aware finish swatches and a DialKit control panel for tuning glass blur, hinge angles, timing, and fan spread.
+Interactive 3D frosted archive folio built with Motion (`motion/react`) holding two scalloped postage stamps that peek out on fine-pointer hover, track pointer-driven 3D spring tilt with zero React re-renders, and fan outward with staggered spring physics when opened. Includes three theme-aware finish swatches with a `layoutId` gliding selection ring and a DialKit control panel with a live spring/easing curve editor.
 
 ## Architecture
 
@@ -10,30 +10,38 @@ Interactive 3D frosted archive folio holding two scalloped postage stamps that p
 [Pointer / Keyboard / DialKit]
             │
             ▼
-  ArchiveFolderPrototype (client state: isOpen, finish, DialKit knobs -> CSS vars)
+  ArchiveFolderPrototype (MotionConfig + client state: isOpen, finish, DialKit knobs)
             │
-            ├──▶ ArchiveFolderStage (@ui-sdk/react Toggle + preserve-3d folio)
-            │         ├── folderBack (solid matte rear cover)
-            │         ├── stampSecondary & stampPrimary (inline SVG scalloped silhouettes)
-            │         │        ▲
-            │         │   public/prototypes/archive-folder/stamp-*.jpg (swappable assets)
-            │         └── folderFront (backdrop-filter frosted hinged cover)
+            ├──▶ ArchiveFolderStage (@ui-sdk/react Toggle + motion/react springs)
+            │         ├── folderSlot (motion.div: responsive open shift)
+            │         └── folderAssembly (motion.div: useMotionValue + useSpring 3D tilt)
+            │                   ├── folderBack (solid matte rear cover)
+            │                   ├── stampSecondary & stampPrimary (motion.div + SVG silhouettes)
+            │                   │        ▲
+            │                   │   public/prototypes/archive-folder/stamp-*.jpg (swappable assets)
+            │                   └── folderFront (motion.div hinged frosted cover)
             │
-            ├──▶ FinishSwatchGroup (@ui-sdk/react RadioGroup: accent / vermilion / obsidian)
-            └──▶ DialRoot (bottom-right, persisted to localStorage)
+            ├──▶ FinishSwatchGroup (@ui-sdk/react RadioGroup + motion.button + layoutId ring)
+            └──▶ DialRoot (bottom-right, live spring/easing control, persisted to localStorage)
 ```
 
 ## Frontend / API
 
 - **Client-only rendering**: zero backend routes; stamp artwork is served as optimized static JPEGs from `public/prototypes/archive-folder/stamp-*.jpg` and exposed via `DEFAULT_ARCHIVE_STAMPS` / `stamps` prop for one-line asset swapping.
-- **State**: `isOpen` (controlled `Toggle`), `finish` (`"obsidian" | "accent" | "vermilion"`, controlled `RadioGroup`), pointer `tilt` (`rotateX`/`rotateY`, reset on open or leave), and persisted `DialKit` knobs mapped to CSS custom properties (`--folio-duration`, `--folio-blur`, `--folio-front-opacity`, `--folio-peek-angle`, `--folio-open-angle`, `--folio-spread`).
-- **Keyboard & Accessibility**: `Enter`/`Space` toggles the folio open or closed via `@ui-sdk/react/toggle`; arrow keys cycle finishes inside the `@ui-sdk/react/radio` `RadioGroup` with a single tab stop; `prefers-reduced-motion: reduce` disables 3D tilt and sweeps.
-- **Responsive**: renders at full `320×400` scale on desktop (`>= 768px`) and scales geometry + perspective proportionally via `--folio-scale` (`0.64` below `768px`, `0.6` below `380px`) with a GPU-composited `translate3d` shift when open. `.folderAssembly` keeps flat stacking (`transform-style: flat`) with direct `perspective` (`1200px` / `768px` / `720px`) while `.folderFront` stays above the stamps in an invariant `z-index` stack (`folderBack: 1`, `stampSecondary: 10`, `stampPrimary: 20`, `folderFront: 40`) and decouples its rotating plane from `.folderFrontSurface`'s `backdrop-filter` and `background-color`, so iOS Safari preserves true 3D cover foreshortening with zero mid-transition z-index popping or surface opacity flashes. Stamp perforations are rendered as an exact vector SVG path (`stamp-silhouette.ts`) with static `drop-shadow` filters so only `transform` animates and repeating CSS mask tiles cannot shift phase mid-transition in WebKit.
+- **Motion & State**:
+  - `isOpen` (controlled `Toggle`), `finish` (`"obsidian" | "accent" | "vermilion"`, controlled `RadioGroup`), and fine-pointer `isHovered` / `hoveredStamp` drive `computeFolioTargets` for cover `rotateY`, stamp `x`/`y`/`rotate`/`scale`, and mobile `slotX`.
+  - Pointer tilt writes directly to `useMotionValue(0)` + `useSpring(..., TILT_SPRING)` on `.folderAssembly` (`rotateX`/`rotateY`), avoiding React re-renders on `pointermove` and smoothly springing back to neutral on leave or open.
+  - Opening staggers cover (`0ms`) → primary stamp (`35ms`) → secondary stamp (`70ms`); closing tucks stamps immediately (`0ms`) while the cover follows (`35ms`).
+  - DialKit exposes a native `TransitionConfig` spring/easing editor (`motion`) alongside `frostedBlur`, `coverOpacity`, `peekAngle`, `openAngle`, `tiltStrength`, and `stampSpread`, persisted under `skill-hunter:archive-folder:motion`.
+  - `FinishSwatchGroup` animates hover/tap scale via `motion.button` and glides the active selection border across swatches via `motion.span` `layoutId="archive-folder-swatch-ring"`.
+- **Keyboard & Accessibility**: `Enter`/`Space` toggles the folio open or closed via `@ui-sdk/react/toggle`; arrow keys cycle finishes inside `@ui-sdk/react/radio` `RadioGroup` with a single tab stop; `<MotionConfig reducedMotion="user">` and `useReducedMotion()` disable 3D tilt and collapse spring sweeps to `0.01s`.
+- **Responsive**: renders at full `320×400` scale on desktop (`>= 768px`) and tracks `--folio-scale` (`0.64` below `768px`, `0.6` below `380px`) via `matchMedia` so Motion pixel targets and CSS geometry stay synchronized. `.folderAssembly` keeps flat stacking (`transform-style: flat`) with direct `perspective` (`1200px` / `768px` / `720px`) while `.folderFront` stays above the stamps in an invariant `z-index` stack (`folderBack: 1`, `stampSecondary: 10`, `stampPrimary: 20`, `folderFront: 40`) and decouples its rotating plane from `.folderFrontSurface`'s `backdrop-filter` and `background-color` for WebKit stability. Stamp perforations are rendered as an exact vector SVG path (`stamp-silhouette.ts`) with static `drop-shadow` filters.
 
 ## Key Dependencies
 
+- `motion` (`motion/react`: `motion`, `MotionConfig`, `useMotionValue`, `useSpring`, `useReducedMotion`)
 - `@ui-sdk/react/toggle` and `@ui-sdk/react/radio` (accessible toggle and radio group primitives)
-- `dialkit` (`DialRoot`, `useDialKitController` for live parameter tuning, randomize, reset, and persistence)
+- `dialkit` (`DialRoot`, `useDialKitController` with native `SpringConfig`/`TransitionConfig` control, randomize, reset, and persistence)
 - `next-themes` (`useTheme` to synchronize the DialKit panel with light/dark Appearance)
 
 ## Component Tree
@@ -41,32 +49,36 @@ Interactive 3D frosted archive folio holding two scalloped postage stamps that p
 ```
 PrototypePage (RSC: src/app/[locale]/(skill-hunter)/skill-hunter/[slug]/page.tsx)
 └── ArchiveFolderPrototype (client: src/prototypes/archive-folder/archive-folder-prototype.tsx)
-    ├── ArchiveFolderStage (archive-folder-stage.tsx)
-    │   └── Toggle (@ui-sdk/react/toggle)
-    │       ├── folderBack
-    │       ├── stampSecondary (SVG scalloped silhouette + artwork)
-    │       ├── stampPrimary (SVG scalloped silhouette + artwork)
-    │       └── folderFront (frosted cover + title + hairlines)
-    ├── FinishSwatchGroup (finish-swatch-group.tsx)
-    │   └── RadioGroup / Radio (@ui-sdk/react/radio)
-    └── DialRoot (dialkit)
+    └── MotionConfig (motion/react)
+        ├── ArchiveFolderStage (archive-folder-stage.tsx)
+        │   ├── motion.div.folderSlot
+        │   │   ├── motion.div.folderAssembly (useSpring tilt)
+        │   │   │   ├── folderBack
+        │   │   │   ├── motion.div.stampSecondary (SVG scalloped silhouette + artwork)
+        │   │   │   ├── motion.div.stampPrimary (SVG scalloped silhouette + artwork)
+        │   │   │   └── motion.div.folderFront (frosted cover + title + hairlines)
+        │   │   └── Toggle (@ui-sdk/react/toggle)
+        ├── FinishSwatchGroup (finish-swatch-group.tsx)
+        │   └── RadioGroup / Radio (render=motion.button + layoutId swatchRing)
+        └── DialRoot (dialkit)
 ```
 
 ## Error Handling
 
-- Pointer tilt math guards against zero-sized bounding rects and disables itself on non-mouse pointers or when `prefers-reduced-motion: reduce` is active.
+- Pointer tilt math guards against zero-sized bounding rects and disables itself on non-mouse pointers, when `tiltStrength <= 0`, or when `prefers-reduced-motion: reduce` is active.
+- `toMotionTransition` normalizes both DialKit `spring` (visual duration/bounce or stiffness/damping/mass) and `easing` (`type: "tween"`) configs safely into Motion `Transition` objects.
 - `DialKit` persistence errors are isolated inside the library; finish changes validate against the known `FolioFinishId` union.
 
 ## File Structure
 
 - `src/prototypes/archive-folder/metadata.ts` — English prototype metadata
-- `src/prototypes/archive-folder/types.ts` — finish, stamp, knob, and tilt types
-- `src/prototypes/archive-folder/data.ts` — swappable `DEFAULT_ARCHIVE_STAMPS`, copy, finishes, default knobs
+- `src/prototypes/archive-folder/types.ts` — finish, stamp, knob, target, and tilt types
+- `src/prototypes/archive-folder/data.ts` — swappable `DEFAULT_ARCHIVE_STAMPS`, copy, finishes, default spring & knobs
 - `public/prototypes/archive-folder/stamp-tokyo-bay.jpg`, `stamp-autumn-ginkgo.jpg` — original vintage Japanese stamp illustrations
-- `src/prototypes/archive-folder/folder-motion.ts` — pure pointer tilt, CSS variable builder, random preset generator
+- `src/prototypes/archive-folder/folder-motion.ts` — pure pointer tilt, DialKit-to-Motion transition adapter, state target math, CSS variable builder, random preset generator
 - `src/prototypes/archive-folder/stamp-silhouette.ts` — exact SVG path generator for scalloped stamp perforations
-- `src/prototypes/archive-folder/archive-folder.module.css` — 3D transforms, frosted blur, SVG stamp layout, site-token finishes, mobile scaling
-- `src/prototypes/archive-folder/archive-folder-stage.tsx` — interactive 3D folio trigger and layers
-- `src/prototypes/archive-folder/finish-swatch-group.tsx` — 3-finish swatch radio group
-- `src/prototypes/archive-folder/archive-folder-prototype.tsx` — thin entry component wiring state and DialKit
+- `src/prototypes/archive-folder/archive-folder.module.css` — 3D perspective, frosted blur, SVG stamp layout, site-token finishes, swatch ring, mobile scaling
+- `src/prototypes/archive-folder/archive-folder-stage.tsx` — Motion-driven 3D folio layers, spring pointer tilt, and accessible trigger
+- `src/prototypes/archive-folder/finish-swatch-group.tsx` — 3-finish swatch radio group with Motion spring feedback and `layoutId` selection ring
+- `src/prototypes/archive-folder/archive-folder-prototype.tsx` — thin entry component wiring `MotionConfig`, state, and DialKit
 - `src/prototypes/archive-folder/HOW_IT_WORKS.md` — this document
