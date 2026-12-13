@@ -1,7 +1,27 @@
+import type { TransitionConfig } from "dialkit";
+import type { Transition } from "motion/react";
 import type { CSSProperties } from "react";
-import type { FolioKnobValues, FolioTilt } from "./types";
+import type { FolioKnobValues, FolioTargets, FolioTilt } from "./types";
 
 const BASE_TILT_DIVISOR = 20;
+
+export const TILT_SPRING = {
+  stiffness: 260,
+  damping: 26,
+  mass: 0.6,
+} as const;
+
+export const SWATCH_SPRING: Transition = {
+  type: "spring",
+  visualDuration: 0.28,
+  bounce: 0.2,
+};
+
+export const STAMP_HOVER_SPRING: Transition = {
+  type: "spring",
+  visualDuration: 0.25,
+  bounce: 0.2,
+};
 
 export function computePointerTilt(
   clientX: number,
@@ -20,17 +40,105 @@ export function computePointerTilt(
   };
 }
 
-export function buildFolioCssVars(knobs: FolioKnobValues): CSSProperties {
+export function toMotionTransition(
+  config: TransitionConfig,
+  reduceMotion: boolean,
+  delay = 0,
+): Transition {
+  if (reduceMotion) {
+    return { duration: 0.01 };
+  }
+  if (config.type === "easing") {
+    return {
+      type: "tween",
+      duration: config.duration,
+      ease: config.ease,
+      delay,
+    };
+  }
+  if (
+    config.stiffness !== undefined ||
+    config.damping !== undefined ||
+    config.mass !== undefined
+  ) {
+    return {
+      type: "spring",
+      stiffness: config.stiffness,
+      damping: config.damping,
+      mass: config.mass,
+      delay,
+    };
+  }
   return {
-    "--folio-duration": `${knobs.duration}s`,
+    type: "spring",
+    visualDuration: config.visualDuration ?? 0.55,
+    bounce: config.bounce ?? 0.18,
+    delay,
+  };
+}
+
+export function computeFolioTargets({
+  isOpen,
+  isHovered,
+  scale,
+  knobs,
+}: {
+  isOpen: boolean;
+  isHovered: boolean;
+  scale: number;
+  knobs: Pick<FolioKnobValues, "peekAngle" | "openAngle" | "stampSpread">;
+}): FolioTargets {
+  const spreadScale = knobs.stampSpread * scale;
+
+  if (isOpen) {
+    return {
+      slotX: scale < 1 ? -107 * scale : 0,
+      coverRotateY: -knobs.openAngle,
+      primaryStamp: {
+        x: 280 * spreadScale,
+        y: -40 * scale,
+        rotate: 2,
+      },
+      secondaryStamp: {
+        x: 120 * spreadScale,
+        y: 40 * scale,
+        rotate: -2,
+      },
+    };
+  }
+
+  if (isHovered) {
+    return {
+      slotX: 0,
+      coverRotateY: -knobs.peekAngle,
+      primaryStamp: {
+        x: 100 * spreadScale,
+        y: -10 * scale,
+        rotate: 6,
+      },
+      secondaryStamp: {
+        x: 70 * spreadScale,
+        y: -30 * scale,
+        rotate: -3,
+      },
+    };
+  }
+
+  return {
+    slotX: 0,
+    coverRotateY: 0,
+    primaryStamp: { x: 0, y: 0, rotate: 0 },
+    secondaryStamp: { x: 0, y: 0, rotate: 0 },
+  };
+}
+
+export function buildFolioCssVars(
+  knobs: Pick<FolioKnobValues, "frostedBlur" | "coverOpacity">,
+): CSSProperties {
+  return {
     "--folio-blur": `${knobs.frostedBlur}px`,
     "--folio-backdrop": `blur(${knobs.frostedBlur}px)`,
     "--folio-front-opacity": `${Math.round(knobs.coverOpacity * 100)}%`,
-    "--folio-peek-angle": `${knobs.peekAngle}deg`,
-    "--folio-open-angle": `${knobs.openAngle}deg`,
-    "--folio-peek-rotate": `${-knobs.peekAngle}deg`,
-    "--folio-open-rotate": `${-knobs.openAngle}deg`,
-    "--folio-spread": String(knobs.stampSpread),
   } as CSSProperties;
 }
 
@@ -42,7 +150,11 @@ function randomStep(min: number, max: number, step: number): number {
 
 export function createRandomFolioKnobs(): FolioKnobValues {
   return {
-    duration: randomStep(0.35, 1.15, 0.05),
+    motion: {
+      type: "spring",
+      visualDuration: randomStep(0.3, 0.85, 0.05),
+      bounce: randomStep(0.05, 0.35, 0.05),
+    },
     frostedBlur: randomStep(8, 32, 1),
     coverOpacity: randomStep(0.55, 0.88, 0.01),
     peekAngle: randomStep(15, 38, 1),

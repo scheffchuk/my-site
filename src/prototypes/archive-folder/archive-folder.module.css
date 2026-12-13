@@ -1,15 +1,8 @@
 .stage {
   --folio-scale: 1;
-  --folio-duration: 0.7s;
-  --folio-ease: var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
   --folio-blur: 20px;
   --folio-backdrop: blur(20px);
   --folio-front-opacity: 75%;
-  --folio-peek-angle: 25deg;
-  --folio-open-angle: 60deg;
-  --folio-peek-rotate: -25deg;
-  --folio-open-rotate: -60deg;
-  --folio-spread: 1;
 
   --folio-back: color-mix(
     in oklab,
@@ -135,8 +128,6 @@
   margin-bottom: 100px;
   flex-shrink: 0;
   user-select: none;
-  transform: translate3d(0, 0, 0);
-  transition: transform var(--folio-duration) var(--folio-ease);
 }
 
 .folderContainer {
@@ -175,7 +166,6 @@
   height: 100%;
   perspective: 1200px;
   perspective-origin: 50% 50%;
-  transition: transform var(--folio-duration) var(--folio-ease);
 }
 
 .folderBack {
@@ -202,10 +192,8 @@
   border-radius: calc(28px * var(--folio-scale));
   color: var(--folio-ink);
   z-index: 40;
-  transform: rotateY(0deg);
   transform-origin: left center;
   pointer-events: none;
-  transition: transform var(--folio-duration) var(--folio-ease);
 }
 
 .folderFrontSurface {
@@ -246,9 +234,7 @@
   pointer-events: none;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  transform: translate(0, 0) rotate(0deg);
   filter: drop-shadow(10px 10px 20px rgb(0 0 0 / 0.1));
-  transition: transform var(--folio-duration) var(--folio-ease);
 }
 
 .stampPrimary {
@@ -284,48 +270,6 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .folderSlot:not([data-open]):hover .folderFront {
-    transform: rotateY(var(--folio-peek-rotate));
-  }
-
-  .folderSlot:not([data-open]):hover .stampPrimary {
-    transform: translate(
-        calc(100px * var(--folio-spread) * var(--folio-scale)),
-        calc(-10px * var(--folio-scale))
-      )
-      rotate(6deg);
-  }
-
-  .folderSlot:not([data-open]):hover .stampSecondary {
-    transform: translate(
-        calc(70px * var(--folio-spread) * var(--folio-scale)),
-        calc(-30px * var(--folio-scale))
-      )
-      rotate(-3deg);
-  }
-}
-
-.folderSlot[data-open] .folderFront {
-  transform: rotateY(var(--folio-open-rotate));
-}
-
-.folderSlot[data-open] .stampPrimary {
-  transform: translate(
-      calc(280px * var(--folio-spread) * var(--folio-scale)),
-      calc(-40px * var(--folio-scale))
-    )
-    rotate(2deg);
-}
-
-.folderSlot[data-open] .stampSecondary {
-  transform: translate(
-      calc(120px * var(--folio-spread) * var(--folio-scale)),
-      calc(40px * var(--folio-scale))
-    )
-    rotate(-2deg);
 }
 
 .labelPrimary {
@@ -372,7 +316,6 @@
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   box-shadow: 0 4px 10px rgb(0 0 0 / 0.12);
-  transition: transform 0.2s var(--folio-ease);
 }
 
 :global(.dark) .swatch {
@@ -384,20 +327,17 @@
   box-shadow: 0 4px 14px rgb(0 0 0 / 0.45);
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .swatch:hover {
-    transform: scale(1.1);
-  }
-}
-
 .swatch:focus-visible {
   outline: 2px solid hsl(var(--ring));
-  outline-offset: 4px;
+  outline-offset: 6px;
 }
 
-.swatch[data-checked] {
-  outline: 2px solid var(--folio-ring);
-  outline-offset: 2px;
+.swatchRing {
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  border: 2px solid var(--folio-ring);
+  pointer-events: none;
 }
 
 .swatch[data-finish="accent"] {
@@ -425,10 +365,6 @@
   .folderSlot {
     margin-bottom: 64px;
   }
-
-  .folderSlot[data-open] {
-    transform: translate3d(calc(-107px * var(--folio-scale)), 0, 0);
-  }
 }
 
 @media (max-width: 380px) {
@@ -444,13 +380,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .stage,
-  .folderSlot,
-  .folderAssembly,
   .folderBack,
-  .folderFront,
-  .folderFrontSurface,
-  .stamp,
-  .swatch {
+  .folderFrontSurface {
     transition-duration: 0.01ms !important;
   }
 }

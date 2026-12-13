@@ -1,77 +1,224 @@
 "use client";
 
 import { Toggle } from "@ui-sdk/react/toggle";
-import { type CSSProperties, type PointerEvent, useState } from "react";
+import {
+  motion,
+  useMotionValue,
+  useReducedMotion,
+  useSpring,
+} from "motion/react";
+import {
+  type CSSProperties,
+  type PointerEvent,
+  useEffect,
+  useState,
+} from "react";
 import styles from "./archive-folder.module.css";
 import { FOLIO_COPY } from "./data";
-import { computePointerTilt } from "./folder-motion";
+import {
+  computeFolioTargets,
+  computePointerTilt,
+  STAMP_HOVER_SPRING,
+  TILT_SPRING,
+  toMotionTransition,
+} from "./folder-motion";
 import {
   STAMP_SILHOUETTE_PATH,
   STAMP_SILHOUETTE_VIEWBOX,
 } from "./stamp-silhouette";
-import type { ArchiveStampAsset, FolioTilt } from "./types";
+import type { ArchiveStampAsset, FolioKnobValues } from "./types";
 
 interface ArchiveFolderStageProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
-  tiltStrength: number;
+  knobs: FolioKnobValues;
   stamps: readonly [ArchiveStampAsset, ArchiveStampAsset];
 }
-
-const NEUTRAL_TILT: FolioTilt = { rotateX: 0, rotateY: 0 };
 
 const GLASS_SURFACE_STYLE: CSSProperties = {
   WebkitBackdropFilter: "var(--folio-backdrop)",
 };
 
+function useFolioScale(): number {
+  const [scale, setScale] = useState(1);
+
+  useEffect(() => {
+    const mobileQuery = window.matchMedia("(max-width: 767px)");
+    const compactQuery = window.matchMedia("(max-width: 380px)");
+
+    const update = () => {
+      if (compactQuery.matches) {
+        setScale(0.6);
+      } else if (mobileQuery.matches) {
+        setScale(0.64);
+      } else {
+        setScale(1);
+      }
+    };
+
+    update();
+    mobileQuery.addEventListener("change", update);
+    compactQuery.addEventListener("change", update);
+    return () => {
+      mobileQuery.removeEventListener("change", update);
+      compactQuery.removeEventListener("change", update);
+    };
+  }, []);
+
+  return scale;
+}
+
 export function ArchiveFolderStage({
   isOpen,
   onOpenChange,
-  tiltStrength,
+  knobs,
   stamps,
 }: ArchiveFolderStageProps) {
-  const [tilt, setTilt] = useState<FolioTilt>(NEUTRAL_TILT);
+  const reduceMotion = useReducedMotion() ?? false;
+  const scale = useFolioScale();
+  const [isHovered, setIsHovered] = useState(false);
+  const [hoveredStamp, setHoveredStamp] = useState<
+    "primary" | "secondary" | null
+  >(null);
   const [secondaryStamp, primaryStamp] = stamps;
 
-  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+  const rawRotateX = useMotionValue(0);
+  const rawRotateY = useMotionValue(0);
+  const tiltX = useSpring(rawRotateX, TILT_SPRING);
+  const tiltY = useSpring(rawRotateY, TILT_SPRING);
+
+  useEffect(() => {
+    if (isOpen || reduceMotion || knobs.tiltStrength <= 0) {
+      rawRotateX.set(0);
+      rawRotateY.set(0);
+    }
+    if (isOpen) {
+      setIsHovered(false);
+    } else {
+      setHoveredStamp(null);
+    }
+  }, [isOpen, reduceMotion, knobs.tiltStrength, rawRotateX, rawRotateY]);
+
+  const handlePointerEnter = (event: PointerEvent<HTMLDivElement>) => {
     if (isOpen || event.pointerType !== "mouse") return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    setIsHovered(true);
+  };
+
+  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (isOpen || event.pointerType !== "mouse" || reduceMotion) return;
     const rect = event.currentTarget.getBoundingClientRect();
-    setTilt(
-      computePointerTilt(event.clientX, event.clientY, rect, tiltStrength),
+    const next = computePointerTilt(
+      event.clientX,
+      event.clientY,
+      rect,
+      knobs.tiltStrength,
     );
+    rawRotateX.set(next.rotateX);
+    rawRotateY.set(next.rotateY);
   };
 
   const handlePointerLeave = () => {
-    if (!isOpen) setTilt(NEUTRAL_TILT);
+    setIsHovered(false);
+    setHoveredStamp(null);
+    rawRotateX.set(0);
+    rawRotateY.set(0);
   };
 
   const handlePressedChange = (pressed: boolean) => {
-    if (pressed) setTilt(NEUTRAL_TILT);
+    if (pressed) {
+      setIsHovered(false);
+      rawRotateX.set(0);
+      rawRotateY.set(0);
+    } else {
+      setHoveredStamp(null);
+    }
     onOpenChange(pressed);
   };
 
-  const hasTilt = tilt.rotateX !== 0 || tilt.rotateY !== 0;
-  const assemblyStyle =
-    !isOpen && hasTilt
-      ? {
-          transform: `rotateX(${tilt.rotateX.toFixed(2)}deg) rotateY(${tilt.rotateY.toFixed(2)}deg)`,
-        }
-      : undefined;
+  const targets = computeFolioTargets({
+    isOpen,
+    isHovered,
+    scale,
+    knobs,
+  });
+
+  const slotTransition = toMotionTransition(knobs.motion, reduceMotion, 0);
+  const coverDelay = isOpen ? 0 : isHovered ? 0 : 0.035;
+  const primaryDelay = isOpen ? 0.035 : isHovered ? 0.02 : 0;
+  const secondaryDelay = isOpen ? 0.07 : isHovered ? 0.04 : 0;
+
+  const coverTransition = toMotionTransition(
+    knobs.motion,
+    reduceMotion,
+    coverDelay,
+  );
+  const primaryTransition =
+    isOpen && hoveredStamp === "primary"
+      ? STAMP_HOVER_SPRING
+      : toMotionTransition(knobs.motion, reduceMotion, primaryDelay);
+  const secondaryTransition =
+    isOpen && hoveredStamp === "secondary"
+      ? STAMP_HOVER_SPRING
+      : toMotionTransition(knobs.motion, reduceMotion, secondaryDelay);
+
+  const liftOffset = reduceMotion ? 0 : 6 * scale;
+  const primaryAnimate = {
+    x: targets.primaryStamp.x,
+    y:
+      targets.primaryStamp.y -
+      (isOpen && hoveredStamp === "primary" ? liftOffset : 0),
+    rotate: targets.primaryStamp.rotate,
+    scale: isOpen && hoveredStamp === "primary" && !reduceMotion ? 1.03 : 1,
+  };
+  const secondaryAnimate = {
+    x: targets.secondaryStamp.x,
+    y:
+      targets.secondaryStamp.y -
+      (isOpen && hoveredStamp === "secondary" ? liftOffset : 0),
+    rotate: targets.secondaryStamp.rotate,
+    scale: isOpen && hoveredStamp === "secondary" && !reduceMotion ? 1.03 : 1,
+  };
 
   return (
-    <div
+    <motion.div
       className={styles.folderSlot}
       data-open={isOpen ? "true" : undefined}
+      initial={false}
+      animate={{ x: targets.slotX }}
+      transition={slotTransition}
+      onPointerEnter={handlePointerEnter}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
     >
       <div className={styles.folderContainer}>
-        <div className={styles.folderAssembly} style={assemblyStyle}>
+        <motion.div
+          className={styles.folderAssembly}
+          style={
+            reduceMotion
+              ? undefined
+              : {
+                  rotateX: tiltX,
+                  rotateY: tiltY,
+                }
+          }
+        >
           <div className={styles.folderBack} aria-hidden="true" />
 
-          <div
-            className={`${styles.stamp} ${styles.stampSecondary}`}
+          <motion.div
+            className={styles.stamp}
+            initial={false}
+            animate={secondaryAnimate}
+            transition={secondaryTransition}
+            onPointerEnter={(event) => {
+              if (isOpen && event.pointerType === "mouse") {
+                setHoveredStamp("secondary");
+              }
+            }}
+            onPointerLeave={() => {
+              setHoveredStamp((current) =>
+                current === "secondary" ? null : current,
+              );
+            }}
             onClick={isOpen ? () => handlePressedChange(false) : undefined}
           >
             <svg
@@ -94,10 +241,23 @@ export function ArchiveFolderStage({
                 className={styles.stampImage}
               />
             </div>
-          </div>
+          </motion.div>
 
-          <div
+          <motion.div
             className={`${styles.stamp} ${styles.stampPrimary}`}
+            initial={false}
+            animate={primaryAnimate}
+            transition={primaryTransition}
+            onPointerEnter={(event) => {
+              if (isOpen && event.pointerType === "mouse") {
+                setHoveredStamp("primary");
+              }
+            }}
+            onPointerLeave={() => {
+              setHoveredStamp((current) =>
+                current === "primary" ? null : current,
+              );
+            }}
             onClick={isOpen ? () => handlePressedChange(false) : undefined}
           >
             <svg
@@ -120,10 +280,15 @@ export function ArchiveFolderStage({
                 className={styles.stampImage}
               />
             </div>
-          </div>
+          </motion.div>
 
           {/* Separate rotating 3D plane from backdrop-filter surface for WebKit. */}
-          <div className={styles.folderFront}>
+          <motion.div
+            className={styles.folderFront}
+            initial={false}
+            animate={{ rotateY: targets.coverRotateY }}
+            transition={coverTransition}
+          >
             <div
               className={styles.folderFrontSurface}
               style={GLASS_SURFACE_STYLE}
@@ -137,8 +302,8 @@ export function ArchiveFolderStage({
               <div className={styles.hairline} aria-hidden="true" />
               <div className={styles.hairline} aria-hidden="true" />
             </div>
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       </div>
 
       <Toggle
@@ -147,6 +312,6 @@ export function ArchiveFolderStage({
         aria-label={FOLIO_COPY.toggleAriaLabel}
         className={styles.folderHitArea}
       />
-    </div>
+    </motion.div>
   );
 }

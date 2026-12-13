@@ -1,3 +1,4 @@
+import type { SpringConfig } from "dialkit";
 import type {
   ArchiveStampAsset,
   FolioFinishOption,
@@ -35,8 +36,14 @@ export const FOLIO_FINISHES: readonly FolioFinishOption[] = [
   { id: "obsidian", label: "Obsidian finish" },
 ];
 
+export const DEFAULT_FOLIO_SPRING: SpringConfig = {
+  type: "spring",
+  visualDuration: 0.55,
+  bounce: 0.18,
+};
+
 export const DEFAULT_FOLIO_KNOBS: FolioKnobValues = {
-  duration: 0.7,
+  motion: DEFAULT_FOLIO_SPRING,
   frostedBlur: 20,
   coverOpacity: 0.75,
   peekAngle: 25,

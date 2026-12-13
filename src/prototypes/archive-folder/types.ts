@@ -1,3 +1,5 @@
+import type { TransitionConfig } from "dialkit";
+
 export type FolioFinishId = "obsidian" | "accent" | "vermilion";
 
 export interface ArchiveStampAsset {
@@ -13,7 +15,7 @@ export interface FolioFinishOption {
 }
 
 export interface FolioKnobValues {
-  duration: number;
+  motion: TransitionConfig;
   frostedBlur: number;
   coverOpacity: number;
   peekAngle: number;
@@ -25,4 +27,17 @@ export interface FolioKnobValues {
 export interface FolioTilt {
   rotateX: number;
   rotateY: number;
+}
+
+export interface StampTransformTarget {
+  x: number;
+  y: number;
+  rotate: number;
+}
+
+export interface FolioTargets {
+  slotX: number;
+  coverRotateY: number;
+  primaryStamp: StampTransformTarget;
+  secondaryStamp: StampTransformTarget;
 }
