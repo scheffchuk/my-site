@@ -4,7 +4,7 @@ import "dialkit/styles.css";
 import { DialRoot, useDialKitController } from "dialkit";
 import { MotionConfig } from "motion/react";
 import { useTheme } from "next-themes";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import styles from "./archive-folder.module.css";
 import { ArchiveFolderStage } from "./archive-folder-stage";
 import {
@@ -20,6 +20,16 @@ interface ArchiveFolderPrototypeProps {
   stamps?: readonly [ArchiveStampAsset, ArchiveStampAsset];
 }
 
+function isInsideDialKit(target: EventTarget | null): boolean {
+  const element =
+    target instanceof Element
+      ? target
+      : target instanceof Node
+        ? target.parentElement
+        : null;
+  return Boolean(element?.closest('.dialkit-root, [class*="dialkit-"]'));
+}
+
 export default function ArchiveFolderPrototype({
   stamps = DEFAULT_ARCHIVE_STAMPS,
 }: ArchiveFolderPrototypeProps) {
@@ -27,6 +37,7 @@ export default function ArchiveFolderPrototype({
   const [isDark, setIsDark] = useState(resolvedTheme === "dark");
   const [isOpen, setIsOpen] = useState(false);
   const [finish, setFinish] = useState<FolioFinishId>("obsidian");
+  const pointerDownOnBackdropRef = useRef(false);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -68,6 +79,42 @@ export default function ArchiveFolderPrototype({
     },
   );
   const knobs = controller.values;
+  const { getOpen: isDialKitOpen, setOpen: setDialKitOpen } = controller;
+
+  useEffect(() => {
+    let pointerDownOutside = false;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      pointerDownOutside =
+        isDialKitOpen() === true && !isInsideDialKit(event.target);
+    };
+
+    const handlePointerUp = (event: PointerEvent) => {
+      if (isInsideDialKit(event.target)) {
+        pointerDownOutside = false;
+      }
+    };
+
+    const handleClick = (event: MouseEvent) => {
+      const shouldClose =
+        pointerDownOutside &&
+        isDialKitOpen() === true &&
+        !isInsideDialKit(event.target);
+      pointerDownOutside = false;
+      if (shouldClose) {
+        setDialKitOpen(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    document.addEventListener("pointerup", handlePointerUp, true);
+    document.addEventListener("click", handleClick, true);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown, true);
+      document.removeEventListener("pointerup", handlePointerUp, true);
+      document.removeEventListener("click", handleClick, true);
+    };
+  }, [isDialKitOpen, setDialKitOpen]);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -75,6 +122,26 @@ export default function ArchiveFolderPrototype({
         className={styles.stage}
         data-finish={finish}
         style={buildFolioCssVars(knobs)}
+        onPointerDown={(event) => {
+          pointerDownOnBackdropRef.current =
+            isOpen && event.target === event.currentTarget;
+        }}
+        onPointerUp={(event) => {
+          if (event.target !== event.currentTarget) {
+            pointerDownOnBackdropRef.current = false;
+          }
+        }}
+        onClick={(event) => {
+          const startedOnBackdrop = pointerDownOnBackdropRef.current;
+          pointerDownOnBackdropRef.current = false;
+          if (
+            startedOnBackdrop &&
+            isOpen &&
+            event.target === event.currentTarget
+          ) {
+            setIsOpen(false);
+          }
+        }}
       >
         <ArchiveFolderStage
           isOpen={isOpen}
