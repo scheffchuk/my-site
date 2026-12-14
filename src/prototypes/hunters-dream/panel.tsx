@@ -1,4 +1,5 @@
 import { Button } from "@ui-sdk/react/button";
+import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { X, Download, Play } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
@@ -25,6 +26,9 @@ const controls = [
 export default function Panel({
   s,
   stats,
+  bodyMotion,
+  reduced,
+  setBodyMotion,
   report,
   running,
   configure,
@@ -34,6 +38,9 @@ export default function Panel({
 }: {
   s: Settings;
   stats: Metrics;
+  bodyMotion: boolean;
+  reduced: boolean;
+  setBodyMotion: (enabled: boolean) => void;
   report: Report | null;
   running: boolean;
   configure: (next: Settings) => void;
@@ -127,6 +134,19 @@ export default function Panel({
           </a>
         </div>
       )}
+      <fieldset className={css.walking} disabled={running}>
+        <label>
+          {t("bodyMotion")}
+          <Switch
+            aria-label={t("bodyMotion")}
+            disabled={reduced}
+            checked={!reduced && bodyMotion}
+            onCheckedChange={setBodyMotion}
+          >
+            <SwitchThumb />
+          </Switch>
+        </label>
+      </fieldset>
       <fieldset disabled={running}>
         <label>
           {t("compare")} · V

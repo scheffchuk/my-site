@@ -1,28 +1,38 @@
-from scene import rays, solid, data, np
+import gzip
+
+from scene import rays, solid, data, np, parts
 from scipy.ndimage import minimum_filter, maximum_filter
 from PIL import Image
 
-s = rays(
-    lambda p: (
-        p["obj"] == "0_s00rp25_fb00_0x5305152a_id0351"
-        or p["mat"]
-        in [
-            "Island Muddy",
-            "Stone Patch",
-            "Stone Patch (Grassy)",
-            "Stone Path Small",
-            "Stone Path Main",
-            "Stone Path Small Rocks",
-            "Stairs House",
-            "House Flooring",
-            "Rocks",
-            "Rocks Small",
-            "House Carpet",
-            "House Paper (Floor)",
-            "Stone Wall",
-            "Large Tree Roots",
-        ]
-    )
+# Codes shared with the walking controller. Zero is reserved for blocked cells.
+surfaces = {
+    "Stone Patch": 1,
+    "Stone Path Small": 1,
+    "Stone Path Main": 1,
+    "Rocks": 1,
+    "Stone Wall": 1,
+    "Island Muddy": 2,
+    "Stone Patch (Grassy)": 3,
+    "House Flooring": 4,
+    "Large Tree Roots": 4,
+    "House Carpet": 5,
+    "House Paper (Floor)": 5,
+    "Stairs House": 6,
+    "Stone Path Small Rocks": 7,
+    "Rocks Small": 7,
+}
+
+
+def surface(p):
+    if p["obj"] == "0_s00rp25_fb00_0x5305152a_id0351":
+        return 3
+    return surfaces.get(p["mat"], 0)
+
+
+s = rays(surface)
+face_types = np.repeat(
+    np.array([surface(p) for p in parts if surface(p)], dtype=np.uint8),
+    [p["faces"] for p in parts if surface(p)],
 )
 ob = rays(lambda p: solid(p) and p["faces"] > 0)
 n = 1024
@@ -36,6 +46,7 @@ h = 60 - s.run(
     origin, dir, query="DISTANCE", dists=np.full(x.size, 60, np.float32)
 ).reshape(n, n)
 h[h < 24] = 0
+hits = s.run(origin, dir, query="INTERSECT").reshape(n, n)
 print("down", h.min(), h.max())
 origin[:, 1] = h.ravel() + 0.45
 blocked = (
@@ -67,8 +78,10 @@ for cam in data["cameras"]:
 np.save("h", h)
 np.save("nav", nav)
 Image.fromarray(np.uint8(np.clip((nav - 25) * 12, 0, 255))).save("nav.png")
-import gzip
-
 open("ground.bin", "wb").write(
     gzip.compress(np.rint(nav * 1000).astype("<u2").tobytes(), 6)
 )
+assert (hits[~blocked] >= 0).all()
+materials = np.zeros_like(nav, dtype=np.uint8)
+materials[~blocked] = face_types[hits[~blocked]]
+open("surface.bin", "wb").write(gzip.compress(materials.tobytes(), 9, mtime=0))

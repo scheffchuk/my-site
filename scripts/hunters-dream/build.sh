@@ -25,7 +25,8 @@ ln -s "$tmp/output/radiance.bin" mapped/radiance.bin
 cd mapped
 for phase in bake-gate nav lighting lod; do "$python" "$here/$phase.py"; done
 for part in horizon garden foliage flowers workshop; do "$python" "$here/pack.py" "$part"; done
-cp ./*.glb ground.bin lod.bin "$tmp/output/"
+cp ./*.glb ground.bin surface.bin lod.bin "$tmp/output/"
+cp -r "$root/public/prototypes/hunters-dream/bodycam" "$tmp/output/"
 "$python" "$here/verify.py" "$tmp/output"
 destination="${DREAM_OUTPUT:-$root/public/prototypes/hunters-dream}"
 mkdir -p "$destination"

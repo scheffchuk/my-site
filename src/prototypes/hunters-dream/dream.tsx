@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Button } from "@ui-sdk/react/button";
 import {
   ArrowLeft,
@@ -14,11 +14,19 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
-import { makeWorld } from "./world";
+import { controlCode, makeWorld } from "./world";
 import Panel from "./panel";
 import { defaults, empty } from "./graphics";
 import type { Report } from "./benchmark";
 import css from "./dream.module.css";
+const preferenceKey = "skill-hunter:hunters-dream:body-motion";
+function readBodyMotion() {
+  try {
+    return localStorage.getItem(preferenceKey) !== "false";
+  } catch {
+    return true;
+  }
+}
 const views = ["workshop", "garden", "field", "overlook"] as const;
 export default function Dream() {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -30,24 +38,54 @@ export default function Dream() {
   const [hidden, hide] = useState(false);
   const [full, fullscreen] = useState(false);
   const [panel, show] = useState(false);
+  const [bodyMotion, setBodyMotion] = useState(readBodyMotion);
+  const [reduced, setReduced] = useState(false);
   const [settings, configure] = useState(() => defaults());
   const [stats, measure] = useState(empty);
   const [report, save] = useState<Report | null>(null);
   const [unavailable, disable] = useState(false);
   const [running, run] = useState(false);
   const t = useTranslations("Dream");
+
+  function steer(e: PointerEvent<HTMLDivElement>) {
+    const el = e.currentTarget,
+      world = game.current;
+    if (!world || !el.hasPointerCapture(e.pointerId)) return;
+    const b = el.getBoundingClientRect();
+    const x = e.clientX - b.left - b.width / 2;
+    const y = e.clientY - b.top - b.height / 2;
+    const distance = Math.hypot(x, y);
+    const speed =
+      distance > 66 ? 1.1 : Math.min(1, Math.max(0, (distance - 5) / 27));
+    world.stick.set(x, y).setLength(speed);
+    world.request();
+    el.style.setProperty(
+      "--offset",
+      `translate(${world.stick.x * 30}px,${world.stick.y * 30}px)`,
+    );
+  }
+
   useEffect(() => {
     const hideControls = (e: KeyboardEvent) => {
       if (root.current?.dataset.testing === "true") return;
+      const code = controlCode(e);
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-      if (e.code === "KeyG") {
+      if (
+        ["Escape", "KeyG", "KeyH"].includes(code) &&
+        document.pointerLockElement === el
+      ) {
+        document.exitPointerLock();
+        hide(false);
+        if (code !== "KeyG") return;
+      }
+      if (code === "KeyG") {
         hide(false);
         show((v) => !v);
         return;
       }
       if (e.target instanceof HTMLElement && e.target.closest("aside")) return;
-      if (e.code === "Escape") show(false);
-      if (e.code === "KeyH") hide((on) => !on);
+      if (code === "Escape") show(false);
+      if (code === "KeyH") hide((on) => !on);
     };
     const change = () => fullscreen(Boolean(document.fullscreenElement));
     const fail = () => progress(-1);
@@ -79,15 +117,26 @@ export default function Dream() {
       configure,
     );
     game.current = world;
+    const preference = matchMedia("(prefers-reduced-motion: reduce)");
+    const updatePreference = () => setReduced(preference.matches);
+    updatePreference();
+    preference.addEventListener("change", updatePreference);
     document.addEventListener("fullscreenchange", change);
     window.addEventListener("keydown", hideControls);
     return () => {
+      preference.removeEventListener("change", updatePreference);
       window.removeEventListener("keydown", hideControls);
       document.removeEventListener("fullscreenchange", change);
       world.dispose();
       game.current = null;
     };
   }, []);
+  useEffect(() => {
+    game.current?.setBodyMotion(bodyMotion);
+    try {
+      localStorage.setItem(preferenceKey, String(bodyMotion));
+    } catch {}
+  }, [bodyMotion]);
   return (
     <div
       ref={root}
@@ -96,7 +145,10 @@ export default function Dream() {
       className={`dark ${css.stage}`}
     >
       <canvas
-        onDoubleClick={() => !running && hide((on) => !on)}
+        onDoubleClick={() =>
+          !running && !document.pointerLockElement && hide((on) => !on)
+        }
+        onPointerDown={() => show(false)}
         tabIndex={0}
         aria-label={t("explore")}
         ref={canvas}
@@ -162,6 +214,9 @@ export default function Dream() {
           {panel && (
             <Panel
               s={settings}
+              bodyMotion={bodyMotion}
+              reduced={reduced}
+              setBodyMotion={setBodyMotion}
               stats={stats}
               report={report}
               running={running}
@@ -215,26 +270,11 @@ export default function Dream() {
           </div>
           <div
             className={css.stick}
-            onPointerDown={(e) =>
-              e.currentTarget.setPointerCapture(e.pointerId)
-            }
-            onPointerMove={(e) => {
-              const el = e.currentTarget;
-              if (!el.hasPointerCapture(e.pointerId)) return;
-              const b = el.getBoundingClientRect();
-              const w = game.current!;
-              w.stick
-                .set(
-                  (e.clientX - b.left - b.width / 2) / 32,
-                  (e.clientY - b.top - b.height / 2) / 32,
-                )
-                .clampLength(0, 1);
-              w.request();
-              el.style.setProperty(
-                "--offset",
-                `translate(${w.stick.x * 31}px,${w.stick.y * 31}px)`,
-              );
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              steer(e);
             }}
+            onPointerMove={steer}
             onLostPointerCapture={(e) => {
               game.current?.stick.set(0, 0);
               e.currentTarget.style.removeProperty("--offset");

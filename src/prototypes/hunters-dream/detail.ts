@@ -317,6 +317,9 @@ export function detailManager(
   }
   return {
     add,
+    trackTextures(maps: T.Texture[]) {
+      for (const map of maps) defaults.add(map);
+    },
     prepare,
     update,
     warmup,

@@ -10,7 +10,15 @@ import { defaults, type Settings, type Metrics } from "./graphics";
 import { loadRadiance } from "./radiance";
 import { frameQueue, gpuTimer } from "./gpu-timing";
 import { Tour, type Report, type Shot } from "./benchmark";
+import { Ground, Walker, trailheads, walkingFov } from "./walking";
+import { walkingBody } from "./body";
 const parts = ["horizon", "workshop", "garden", "foliage", "flowers"];
+export function controlCode(e: KeyboardEvent) {
+  if (e.code) return e.code;
+  if (/^[a-z]$/i.test(e.key)) return "Key" + e.key.toUpperCase();
+  if (/^[1-4]$/.test(e.key)) return "Digit" + e.key;
+  return e.key === "Shift" ? "ShiftLeft" : e.key;
+}
 function dispose(root: T.Object3D) {
   const maps = new Set<T.Texture>();
   const mats = new Set<T.Material>();
@@ -26,6 +34,8 @@ function dispose(root: T.Object3D) {
     } else if (mat instanceof T.MeshStandardMaterial) {
       if (mat.map) maps.add(mat.map);
       if (mat.normalMap) maps.add(mat.normalMap);
+      if (mat.roughnessMap) maps.add(mat.roughnessMap);
+      if (mat.metalnessMap) maps.add(mat.metalnessMap);
     }
     mat.dispose();
   }
@@ -68,9 +78,14 @@ export function makeWorld(
   let gateProgress = 0;
   const camera = new T.PerspectiveCamera(60, 1, 0.055, 4200);
   camera.rotation.order = "YXZ";
+  camera.layers.enable(2);
+  let body: ReturnType<typeof walkingBody> | undefined;
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const events = new AbortController();
   const { signal } = events;
+  const ground = new Ground();
+  const walker = new Walker(ground);
+  let bodyMotion = true;
   const light = lighting();
   const detail = detailManager(renderer, light, signal, request);
   const fx = effects(renderer, scene, light);
@@ -126,9 +141,7 @@ export function makeWorld(
     probeDraw = { calls: 0, triangles: 0 };
   async function benchmark(gpu = false) {
     if (!ready || tour || initializing || document.hidden) return;
-    keys.clear();
-    stick.set(0, 0);
-    pointer = null;
+    pauseControls();
     const attempt = ++generation;
     const cancelled = () => signal.aborted || generation !== attempt;
     initializing = true;
@@ -163,9 +176,7 @@ export function makeWorld(
       up: camera.up.clone(),
       gate: gateProgress,
     };
-    keys.clear();
-    stick.set(0, 0);
-    pointer = null;
+    pauseControls();
     gateProgress = 0;
     for (const h of hinges) h.rotation.y = 0;
     tour = new Tour();
@@ -209,11 +220,9 @@ export function makeWorld(
     resize();
   }
   const keys = new Set<string>();
-  const move = new T.Vector2(),
-    origin = new T.Vector2();
+  const move = new T.Vector2();
   const stick = new T.Vector2();
   let views: Shot[] = [];
-  let ground = new Uint16Array(0);
   let flying = false,
     active = 1,
     ready = false;
@@ -221,17 +230,22 @@ export function makeWorld(
     frame = 0,
     yaw = 0,
     pitch = 0,
-    roll = 0,
-    foot = 0;
+    roll = 0;
   let previous = -Infinity,
     interacting = false;
-  // Each cell holds the floor height in millimeters. Zero marks blocked ground.
-  function height(x: number, z: number) {
-    const i = Math.round((x + 38) * 10),
-      j = Math.round((z + 60) * 10);
-    return i < 0 || j < 0 || i >= 1024 || j >= 1024
-      ? 0
-      : ground[j * 1024 + i] / 1000;
+
+  function setBodyMotion(enabled: boolean) {
+    bodyMotion = enabled;
+    request();
+  }
+
+  function pauseControls() {
+    keys.clear();
+    stick.set(0, 0);
+    pointer = null;
+    walker.stop();
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    canvas.removeAttribute("data-moving");
   }
   function resize() {
     const w = canvas.clientWidth,
@@ -246,9 +260,11 @@ export function makeWorld(
     camera.aspect = w / h;
     const lens = views[active]?.lens ?? 20;
     // Blender uses a 36 mm sensor. Widen the vertical framing on portrait screens.
-    camera.fov = T.MathUtils.radToDeg(
-      2 * Math.atan(18 / lens / Math.max(0.62, camera.aspect)),
-    );
+    camera.fov = flying
+      ? T.MathUtils.radToDeg(
+          2 * Math.atan(18 / lens / Math.max(0.62, camera.aspect)),
+        )
+      : walkingFov(camera.aspect);
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(
       Math.min(
@@ -266,47 +282,47 @@ export function makeWorld(
     if (!views.length || tour || initializing) return;
     fx.resetHistory();
     active = (n + 4) % 4;
-    const shot = views[active];
-    camera.position.fromArray(shot.pos);
-    camera.up.fromArray(shot.up);
-    camera.lookAt(
-      camera.position.clone().add(new T.Vector3().fromArray(shot.dir)),
-    );
-    yaw = camera.rotation.y;
-    pitch = camera.rotation.x;
-    roll = camera.rotation.z;
-    foot = height(camera.position.x, camera.position.z);
-    flying = active === 3 || !foot;
+    const start = trailheads[active];
+    flying = !start || !walker.place(start.x, start.z, start.yaw, start.pitch);
+    if (flying) {
+      const shot = views[active];
+      camera.position.fromArray(shot.pos);
+      camera.up.fromArray(shot.up);
+      camera.lookAt(
+        camera.position.clone().add(new T.Vector3().fromArray(shot.dir)),
+      );
+      yaw = camera.rotation.y;
+      pitch = camera.rotation.x;
+      roll = camera.rotation.z;
+    } else {
+      camera.up.set(0, 1, 0);
+      yaw = start.yaw;
+      pitch = start.pitch;
+      roll = 0;
+      walker.update(camera, 0, move.set(0, 0), yaw, pitch, false, false, false);
+    }
     mode(flying);
     select(active);
     resize();
   }
+
   function toggle() {
-    if (tour || initializing) return;
+    if (!ready || tour || initializing) return;
     const p = camera.position;
     if (flying) {
-      let best = Infinity,
-        px = p.x,
-        pz = p.z;
-      for (let i = -16; i <= 16; i++)
-        for (let j = -16; j <= 16; j++) {
-          const h = height(p.x + i * 0.1, p.z + j * 0.1);
-          if (h && i * i + j * j < best) {
-            foot = h;
-            best = i * i + j * j;
-            px = p.x + i * 0.1;
-            pz = p.z + j * 0.1;
-          }
-        }
-      if (!Number.isFinite(best)) {
+      if (!walker.place(p.x, p.z, yaw, pitch)) {
         setView(1);
         return;
       }
-      p.set(px, foot + 1.57, pz);
+      camera.up.set(0, 1, 0);
+    } else {
+      walker.stop();
     }
+    roll = 0;
     flying = !flying;
+    fx.resetHistory();
     mode(flying);
-    request();
+    resize();
   }
   function request() {
     if (!frame && ready && !signal.aborted && !document.hidden)
@@ -337,6 +353,8 @@ export function makeWorld(
           bloom: 0,
         }
       : current();
+    const animated = !s.original && s.animate && !reducedMotion.matches;
+    const motion = bodyMotion && !reducedMotion.matches;
     let low = false;
     if (tour) {
       const previousShot = tour.section;
@@ -345,7 +363,7 @@ export function makeWorld(
           now,
           camera,
           views,
-          height,
+          (x, z) => ground.height(x, z),
           probe ? probeDraw : renderer.info.render,
         )
       ) {
@@ -374,42 +392,37 @@ export function makeWorld(
         .set(axis("KeyD", "KeyA"), axis("KeyS", "KeyW"))
         .add(stick)
         .clampLength(0, 1);
-      const moving = keys.size > 0 || stick.lengthSq() > 0 || pointer !== null;
+      const turning = axis("ArrowLeft", "ArrowRight");
+      const looking = axis("ArrowUp", "ArrowDown");
+      const moving =
+        move.lengthSq() > 0 ||
+        turning ||
+        looking ||
+        pointer !== null ||
+        (flying && axis("KeyE", "KeyQ")) ||
+        (!flying && walker.speed > 0.001);
       if (moving) previous = now;
-      low = moving || now - previous < 230;
+      low = now - previous < 650;
       if (interacting !== low) {
         interacting = low;
         if (settings.original) resize();
       }
-      yaw += dt * axis("ArrowLeft", "ArrowRight") * 1.5;
-      pitch = T.MathUtils.clamp(
-        pitch + dt * axis("ArrowUp", "ArrowDown") * 1.4,
-        -1.52,
-        1.52,
-      );
-      if (moving) roll *= Math.exp(-dt * 10);
-      camera.rotation.set(pitch, yaw, roll);
-      const distance =
-        dt * (keys.has("ShiftLeft") || keys.has("ShiftRight") ? 6 : 2.65);
-      move.multiplyScalar(distance);
+      canvas.toggleAttribute("data-moving", move.lengthSq() > 0);
+      yaw += dt * turning * 1.5;
+      pitch = T.MathUtils.clamp(pitch + dt * looking * 1.4, -1.52, 1.52);
+      const sprint =
+        keys.has("ShiftLeft") ||
+        keys.has("ShiftRight") ||
+        stick.lengthSq() > 1.05;
       if (flying) {
-        camera.translateX(move.x);
-        camera.translateZ(move.y);
+        if (moving) roll *= Math.exp(-dt * 10);
+        camera.rotation.set(pitch, yaw, roll);
+        const distance = dt * (sprint ? 6 : 2.65);
+        camera.translateX(move.x * distance);
+        camera.translateZ(move.y * distance);
         camera.position.y += distance * axis("KeyE", "KeyQ");
-      } else if (move.lengthSq()) {
-        move.rotateAround(origin, -yaw);
-        const p = camera.position;
-        const steps = Math.ceil(move.length() / 0.07);
-        for (let i = 0; i < steps; i++) {
-          for (const a of ["x", "z"] as const) {
-            const prev = p[a];
-            p[a] += (a === "x" ? move.x : move.y) / steps;
-            const h = height(p.x, p.z);
-            if (!h || Math.abs(h - foot) > 0.42) p[a] = prev;
-            else foot = h;
-          }
-        }
-        p.y = T.MathUtils.damp(p.y, foot + 1.57, 17, dt);
+      } else {
+        walker.update(camera, dt, move, yaw, pitch, sprint, motion, animated);
       }
     }
     // Start early enough to clear the path at running speed, from either side.
@@ -424,7 +437,11 @@ export function makeWorld(
       for (const hinge of hinges)
         hinge.rotation.y = swing * hinge.userData.openAngle;
     }
-    const animated = !s.original && s.animate && !reducedMotion.matches;
+    if (body) {
+      if (tour || flying || s.original || s.pass !== "beauty")
+        body.root.visible = false;
+      else body.pose(walker, camera);
+    }
     updateLights(light, s, elapsed, animated);
     detail.update(camera, s, now, !!tour || initializing);
     air.update(s);
@@ -440,7 +457,7 @@ export function makeWorld(
       }
     } else {
       if (tour) timer.start(tour.sampling ? tour.section : "");
-      fx.draw(camera, s, dt);
+      fx.draw(camera, s, dt, !tour && !flying ? walker : null, motion);
       timer.end();
       queue.submit();
     }
@@ -509,15 +526,31 @@ export function makeWorld(
   }
   let pointer: number | null = null,
     x = 0,
-    y = 0;
+    y = 0,
+    drag = 0;
+  function look(dx: number, dy: number, scale: number) {
+    yaw -= dx * scale;
+    pitch = T.MathUtils.clamp(pitch - dy * scale, -1.52, 1.52);
+    previous = performance.now();
+    request();
+  }
   canvas.addEventListener(
     "pointerdown",
     (e) => {
-      if (pointer !== null || tour || initializing) return;
+      if (
+        !ready ||
+        pointer !== null ||
+        tour ||
+        initializing ||
+        e.button !== 0 ||
+        document.pointerLockElement
+      )
+        return;
       canvas.setPointerCapture(e.pointerId);
       pointer = e.pointerId;
       x = e.clientX;
       y = e.clientY;
+      drag = 0;
       request();
     },
     { signal },
@@ -526,12 +559,33 @@ export function makeWorld(
     "pointermove",
     (e) => {
       if (pointer !== e.pointerId) return;
-      const scale = 2.14 / canvas.clientHeight;
-      yaw -= (e.clientX - x) * scale;
-      pitch -= (e.clientY - y) * scale;
+      const dx = e.clientX - x,
+        dy = e.clientY - y;
+      drag += Math.hypot(dx, dy);
+      look(
+        dx,
+        dy,
+        e.pointerType === "touch"
+          ? 1.95 / Math.min(canvas.clientWidth, canvas.clientHeight)
+          : 2.14 / canvas.clientHeight,
+      );
       x = e.clientX;
       y = e.clientY;
-      request();
+    },
+    { signal },
+  );
+  canvas.addEventListener(
+    "pointerup",
+    async (e) => {
+      if (pointer !== e.pointerId) return;
+      pointer = null;
+      if (e.pointerType !== "mouse" || drag > 5 || !canvas.requestPointerLock)
+        return;
+      try {
+        await canvas.requestPointerLock();
+      } catch {
+        // Some embedded browsers and an immediate re-lock after Escape allow drag only.
+      }
     },
     { signal },
   );
@@ -543,46 +597,61 @@ export function makeWorld(
     },
     { signal },
   );
+  document.addEventListener(
+    "pointerlockchange",
+    () => {
+      const locked = document.pointerLockElement === canvas;
+      if (!locked && canvas.hasAttribute("data-locked")) pauseControls();
+      canvas.toggleAttribute("data-locked", locked);
+      request();
+    },
+    { signal },
+  );
+  document.addEventListener(
+    "mousemove",
+    (e) => {
+      if (document.pointerLockElement === canvas && !tour && !initializing)
+        look(e.movementX, e.movementY, 0.0022);
+    },
+    { signal },
+  );
   window.addEventListener(
     "keydown",
     (e) => {
+      const code = controlCode(e);
       if (e.ctrlKey || e.altKey || e.metaKey || !ready) return;
       if (tour || initializing) {
-        if (e.code === "Escape") finish(null);
+        if (code === "Escape") finish(null);
         return;
       }
       if (e.target instanceof HTMLElement && e.target.closest("aside")) return;
       if (!e.repeat) {
-        if (e.code === "KeyV")
+        if (code === "KeyV")
           configure({ ...settings, original: !settings.original });
-        if (/^Digit[1-4]$/.test(e.code)) setView(Number(e.code.slice(-1)) - 1);
-        if (e.code === "KeyR") setView(active);
-        if (e.code === "KeyF") toggle();
+        if (/^Digit[1-4]$/.test(code)) setView(Number(code.slice(-1)) - 1);
+        if (code === "KeyR") setView(active);
+        if (code === "KeyF") toggle();
       }
-      if (/^(Arrow|Key[WASDEQ]|Shift)/.test(e.code)) {
+      if (/^(Arrow|Key[WASDEQ]|Shift)/.test(code)) {
         e.preventDefault();
-        keys.add(e.code);
+        keys.add(code);
         request();
       }
     },
     { signal },
   );
-  window.addEventListener("keyup", (e) => keys.delete(e.code), { signal });
-  window.addEventListener(
-    "blur",
-    () => {
-      keys.clear();
-      stick.set(0, 0);
-      pointer = null;
-    },
-    { signal },
-  );
+  window.addEventListener("keyup", (e) => keys.delete(controlCode(e)), {
+    signal,
+  });
+  window.addEventListener("blur", pauseControls, { signal });
   document.addEventListener(
     "visibilitychange",
     () => {
       last = metricsAt = 0;
-      if (document.hidden) finish(null);
-      else request();
+      if (document.hidden) {
+        pauseControls();
+        finish(null);
+      } else request();
     },
     { signal },
   );
@@ -596,6 +665,31 @@ export function makeWorld(
   canvas.addEventListener("webglcontextlost", fail, { signal });
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
+  async function loadBody() {
+    const response = await fetch(base + "bodycam/boot.glb", { signal });
+    if (!response.ok) return;
+    const model = await loader.parseAsync(await response.arrayBuffer(), base);
+    const boot = model.scene.children[0];
+    if (
+      !(boot instanceof T.Mesh) ||
+      !(boot.material instanceof T.MeshStandardMaterial)
+    ) {
+      dispose(model.scene);
+      return;
+    }
+    const outfit = walkingBody(boot, light);
+    if (signal.aborted) return outfit.dispose();
+    try {
+      fx.warmBody(outfit.root);
+    } catch (error) {
+      outfit.dispose();
+      throw error;
+    }
+    body = outfit;
+    detail.trackTextures(outfit.maps);
+    scene.add(outfit.root);
+    request();
+  }
   async function load() {
     const [floor, field, tile] = await Promise.all(
       ["ground.bin", "radiance.bin", "grain.bin"].map((name) =>
@@ -603,10 +697,19 @@ export function makeWorld(
       ),
     );
     if (signal.aborted) return;
-    ground = new Uint16Array(floor);
+    ground.heights = new Uint16Array(floor);
+    void unpack("surface.bin", signal)
+      .then((data) => {
+        if (!signal.aborted && data.byteLength === ground.heights.length)
+          ground.surfaces = new Uint8Array(data);
+      })
+      .catch(() => {});
     const textures = loadRadiance(field, tile);
     light.radiance.value = textures.radiance;
     light.grainMap.value = textures.relief;
+    void loadBody().catch((error) => {
+      if (!signal.aborted) console.warn("Walking outfit unavailable", error);
+    });
     // Limit simultaneous image decoding and mesh decompression on smaller GPUs.
     let loaded = 0;
     async function loadPart(part: string) {
@@ -655,12 +758,14 @@ export function makeWorld(
   });
   function destroy() {
     if (signal.aborted) return;
+    pauseControls();
     events.abort();
     cancelAnimationFrame(frame);
     observer.disconnect();
     probe?.dispose();
     queue.dispose();
     timer.reset();
+    body?.dispose();
     air.dispose();
     fx.dispose();
     light.radiance.value?.dispose();
@@ -674,6 +779,7 @@ export function makeWorld(
     setView,
     toggle,
     stick,
+    setBodyMotion,
     request,
     configure,
     benchmark,

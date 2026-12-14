@@ -51,6 +51,23 @@ a = (
 )
 
 
+surfaces = np.frombuffer(
+    gzip.decompress((root / "surface.bin").read_bytes()), "u1"
+).reshape(a.shape)
+assert np.array_equal(surfaces == 0, a == 0)
+assert set(np.unique(surfaces)) == set(range(8))
+for x, z, surface in [
+    (-15.5, 4.2, 1),  # garden paving
+    (-5, 27.1, 2),  # gate approach
+    (48.8, 15.7, 3),  # flower field
+    (1.75, -9.6, 4),  # threshold
+    (1, -15, 5),  # workshop rug
+    (1, -3, 6),  # staircase
+]:
+    assert surfaces[round(z * 10) + 600, round(x * 10) + 380] == surface
+print("Seven walking surfaces aligned with the collision grid")
+
+
 def connected(x1, z1, x2, z2, xmin=-38, xmax=63, zmin=-60, zmax=42):
     b = a.copy()
     b[: 600 + 10 * zmin, :] = 0

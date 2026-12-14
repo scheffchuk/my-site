@@ -3,6 +3,17 @@ import type { Settings } from "./graphics";
 import { temporalResolve } from "./temporal";
 import { fieldShader } from "./radiance";
 import type { Lighting } from "./surfaces";
+import type { Walker } from "./walking";
+
+function inWorkshop(p: T.Vector3) {
+  return (
+    Math.abs(p.x - 1.3) < 4.45 &&
+    p.z < -8.7 &&
+    p.z > -28 &&
+    p.y > 43 &&
+    p.y < 51
+  );
+}
 
 // Cache directional depth on a local and island-wide grid. Refresh near depth
 // only after a camera move, or when the gate reaches its open pose.
@@ -77,6 +88,7 @@ export function effects(
     depthTexture: new T.DepthTexture(1, 1),
   });
   const temporal = temporalResolve(target);
+  let bodyReady = false;
   const quadScene = new T.Scene(),
     ortho = new T.OrthographicCamera(-1, 1, 1, -1, 0, 2);
   const rays = { value: new T.Matrix3() };
@@ -165,12 +177,19 @@ export function effects(
       shafts,
       variant: light.variant,
       contact: { value: 0 },
+      eye,
+      soleLeft: { value: new T.Vector3() },
+      soleRight: { value: new T.Vector3() },
+      heading: { value: new T.Vector2() },
+      feetVisible: { value: false },
       spatial: { value: true },
       frame: { value: target.texture },
       glow: { value: glow.texture },
       pixel: { value: new T.Vector2() },
       bloom: { value: 0 },
       exposure: { value: 1 },
+      lens: { value: new T.Vector2() },
+      shutter: { value: new T.Vector2() },
       burn: { value: 0 },
       clock: light.clock,
     },
@@ -178,7 +197,20 @@ export function effects(
     fragmentShader: `
    uniform sampler2D frame,depth,glow;
    uniform float contact,shafts;
-   uniform bool spatial;
+   uniform bool spatial,feetVisible;
+   uniform vec3 eye,soleLeft,soleRight;
+   uniform vec2 heading;
+   // Reconstruct the receiving surface so the shadows wrap around the
+   // cobbles and break at each stair. Fade contact as the heel lifts.
+   float footprint(vec3 p,vec3 sole) {
+     vec3 d=p-sole;
+     vec2 offset=vec2(dot(d.xz,vec2(heading.y,-heading.x)),dot(d.xz,heading)+.066);
+     vec2 r=offset*vec2(8.1,4.6);
+     float spread=dot(r,r);
+     float contact=exp2(-1.32*spread-45.*d.y*d.y);
+     float penumbra=exp2(-.36*spread-12.*d.y*d.y);
+     return (.72*contact+.27*penumbra)*(1.-smoothstep(.01,.07,d.y));
+   }
    uniform int variant;
    varying vec3 ray;
    float distanceAt(vec2 uv){return .055/max(.000013,1.-texture2D(depth,uv).r);}
@@ -186,12 +218,17 @@ export function effects(
      float stepZ=center-distanceAt(uv);
      return smoothstep(.012,.12,stepZ)*(1.-smoothstep(.13,.58,stepZ));
    }
-   uniform vec2 pixel;
+   uniform vec2 pixel,lens,shutter;
+   uniform mat3 rays;
    uniform float bloom,exposure,clock,burn;
    varying vec2 coord;
    float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
    void main(){
-    vec2 p=coord;
+    // Round the outer field of a wide action lens. Apply the same remap to
+    // color, glow and depth after temporal reprojection, keeping all taps in frame.
+    vec2 ndc=2.*coord-1.;
+    float radius=dot(ndc*ndc,lens);
+    vec2 p=coord+.065*ndc*(radius-lens.x-lens.y);
     vec3 c=texture2D(frame,p).rgb;
     if(burn>0.&&c.r>c.b*1.75){
       p.x+=sin(p.y*170.+clock*4.)*pixel.x*1.8*smoothstep(.12,.6,c.r);
@@ -206,6 +243,17 @@ export function effects(
       vec3 residual=c-.25*(a+b+e+f);
       c+=clamp(residual,-c*.36,c*.36)*(.36*(1.-edge));
       c=mix(c,along*.5,.43*edge);
+    }
+    if(dot(shutter,shutter)>0.){
+      vec3 trail=texture2D(frame,p-shutter).rgb+texture2D(frame,p+shutter).rgb;
+      c=mix(c,trail*.5,.46);
+    }
+    if(feetVisible){
+      float depthZ=distanceAt(p);
+      if(depthZ<2.3){
+        vec3 point=eye+(rays*vec3(2.*p-1.,-1.))*depthZ;
+        c*=(1.-footprint(point,soleLeft))*(1.-footprint(point,soleRight));
+      }
     }
     if(contact>.5){
       float z=distanceAt(p);
@@ -224,13 +272,14 @@ export function effects(
      vec4 soft=(texture2D(glow,p+diag)+texture2D(glow,p-diag)+
        texture2D(glow,p+other)+texture2D(glow,p-other))*.25;
      c+=bloom*1.24*soft.rgb;
-     float mu=max(0.,dot(normalize(ray),normalize(vec3(-.10,.52,-1.))));
+     vec3 direction=rays*vec3(2.*p-1.,-1.);
+     float mu=max(0.,dot(normalize(direction),normalize(vec3(-.10,.52,-1.))));
      float phase=.035+.11*pow(mu,8.)+.22*pow(mu,72.);
      vec3 tint=variant==1?vec3(1.,.14,.085):variant==2?vec3(1.,.67,.36):vec3(.52,.74,1.);
      float visibility=min(soft.a,distanceAt(p)*.029);
      c+=shafts*visibility*phase*tint;
     }
-    c*=exposure*(1.-.52*dot(p-.5,p-.5));
+    c*=exposure*(1.-.52*dot(p-.5,p-.5)-.23*radius*radius);
     // A gentle toe holds the blacks. Compress the shoulder by peak channel
     // so hot lanterns keep their amber hue until they reach the white point.
     c*=1.26*(c+.013)/(c+.019);
@@ -258,9 +307,20 @@ export function effects(
     renderer.setRenderTarget(output);
     renderer.render(quadScene, ortho);
   }
-  function draw(camera: T.PerspectiveCamera, s: Settings, dt: number) {
+  let lastYaw = 0,
+    lastPitch = 0,
+    tracking = false;
+  function draw(
+    camera: T.PerspectiveCamera,
+    s: Settings,
+    dt: number,
+    walker: Walker | null,
+    motion: boolean,
+  ) {
+    const walking = walker !== null;
     renderer.info.reset();
     features.hdr = features.temporal = features.volumetric = false;
+    if (s.original || s.pass !== "beauty") tracking = false;
     if (s.original) {
       renderer.setRenderTarget(null);
       renderer.render(scene, camera);
@@ -291,14 +351,38 @@ export function effects(
       }
       lastSky = light.variant.value;
     }
-    const p = camera.position;
-    const inside =
-      Math.abs(p.x - 1.3) < 4.45 &&
-      p.z < -8.7 &&
-      p.z > -28 &&
-      p.y > 43 &&
-      p.y < 51;
+    const inside = inWorkshop(camera.position);
     const u = program.uniforms;
+    const aspect2 = camera.aspect ** 2;
+    u.lens.value
+      .set(aspect2, 1)
+      .multiplyScalar(walking ? 1 / (aspect2 + 1) : 0);
+    const shutter = u.shutter.value as T.Vector2;
+    const { x: pitch, y: yaw } = camera.rotation;
+    u.feetVisible.value =
+      bodyReady &&
+      walking &&
+      pitch - T.MathUtils.degToRad(camera.fov * 0.5) < -1;
+    if (walker && u.feetVisible.value) {
+      u.soleLeft.value.copy(walker.soles[0].position);
+      u.soleRight.value.copy(walker.soles[1].position);
+      u.heading.value.set(Math.sin(yaw), Math.cos(yaw));
+    }
+    shutter.set(0, 0);
+    if (walking && motion && tracking) {
+      // Short exposure on quick pans only. Keep the centre sharp on each step.
+      const rate = 1 / dt;
+      const dx = Math.sin(yaw - lastYaw) * Math.cos(pitch) * rate;
+      const dy = (lastPitch - pitch) * rate;
+      const gain = T.MathUtils.smoothstep(Math.hypot(dx, dy), 0.38, 1.65);
+      shutter
+        .set(dx / camera.aspect, dy)
+        .multiplyScalar(0.0017 * gain)
+        .clampLength(0, 0.003);
+    }
+    tracking = walking && motion && s.pass === "beauty";
+    lastPitch = pitch;
+    lastYaw = yaw;
     u.contact.value = +(size > 0);
     const captureKey = s.sky + (inside ? "room" : "garden");
     if (s.pass === "beauty" && size > 0 && s.reflection >= 0.7) {
@@ -321,7 +405,8 @@ export function effects(
     const accumulate = hdr && s.temporal && light.wind.value > 0;
     if (
       s.pass !== "beauty" ||
-      (!accumulate &&
+      (!walking &&
+        !accumulate &&
         !shafts.value &&
         !s.bloom &&
         s.sky !== "fire" &&
@@ -337,7 +422,7 @@ export function effects(
     u.pixel.value.set(1 / resolution.x, 1 / resolution.y);
     u.bloom.value = s.bloom;
     u.burn.value = Number(s.sky === "fire");
-    u.spatial.value = !accumulate;
+    u.spatial.value = !accumulate && !(walking && s.preset === "performance");
     features.hdr = hdr;
     features.temporal = accumulate;
     features.volumetric = shafts.value > 0;
@@ -365,8 +450,26 @@ export function effects(
   return {
     draw,
     features,
-    resetHistory: temporal.reset,
+    warmBody(root: T.Group) {
+      // Draw once to the scene's linear target while loading. A compile alone
+      // leaves the boot maps and vertex buffers to upload on the first glance down.
+      const preview = new T.PerspectiveCamera(60, 1, 0.055, 10);
+      preview.position.z = 3;
+      preview.layers.set(2);
+      renderer.setRenderTarget(target);
+      try {
+        renderer.render(root, preview);
+        bodyReady = true;
+      } finally {
+        renderer.setRenderTarget(null);
+      }
+    },
+    resetHistory() {
+      tracking = false;
+      temporal.reset();
+    },
     invalidate(refreshProbe = false) {
+      tracking = false;
       temporal.reset();
       if (refreshProbe) captured = "";
       anchor.x = Infinity;
