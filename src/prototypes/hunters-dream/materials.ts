@@ -1,21 +1,42 @@
 import * as T from "three";
-import { sampleSky } from "./moon";
+import { projectMoon, sampleSky } from "./moon";
 
 const vertexShader = `
+uniform int kind;
 varying vec3 world, surface, lighting;
 varying vec2 coord;
 varying float ambient;
+${projectMoon}
+#ifdef FLOWER_INSTANCED
+attribute vec4 instanceBake;
+attribute vec2 instanceSlope;
+#else
+#include <batching_pars_vertex>
+#endif
 vec3 flame(vec3 pos, float intensity) {
  vec3 ray=pos-world;
  float d=dot(ray,ray);
  return vec3(1.,.51,.18)*max(0.,(intensity/(d+.35)-.13))*(.34+.66*max(0.,dot(surface,normalize(ray))));
 }
 void main(){
- vec4 p=modelMatrix*vec4(position,1.);
+ #ifdef FLOWER_INSTANCED
+  mat4 basis=modelMatrix*instanceMatrix;
+  vec4 p=basis*vec4(position,1.);
+  vec3 baseOrigin=(basis*vec4(0.,0.,0.,1.)).xyz;
+  p.y+=instanceSlope.x*(p.x-baseOrigin.x)+instanceSlope.y*(p.z-baseOrigin.z);
+  ambient=instanceBake.r;
+ #else
+  #include <batching_vertex>
+  mat4 basis=modelMatrix;
+  #ifdef USE_BATCHING
+   basis=modelMatrix*batchingMatrix;
+  #endif
+  vec4 p=basis*vec4(position,1.);
+  ambient=color.r;
+ #endif
  world=p.xyz;
  coord=uv;
- surface=normalize(mat3(modelMatrix)*normal);
- ambient=color.r;
+ surface=normalize(mat3(basis)*normal);
  lighting=vec3(0.);
  if(world.y<60.){
  lighting=flame(vec3(-17.385,38.39,8.905),4.)+flame(vec3(-9.97,38.39,-11.09),9.)+flame(vec3(-7.88,39.67,-3.01),10.)+flame(vec3(30.09,38.62,-14.67),6.);
@@ -23,7 +44,7 @@ void main(){
  lighting+=flame(vec3(1.06,45.5,-24.22),18.)+flame(vec3(3.82,44.58,-21.49),7.)+flame(vec3(-.76,44.54,-16.44),9.)+flame(vec3(4.8,45.6,-13.73),14.)+flame(vec3(-5.1,45.98,-25.7),7.);
  }
  }
- gl_Position=projectionMatrix*viewMatrix*p;
+ gl_Position=kind==2?projectMoon(p,uv,vec2(0.)):projectionMatrix*viewMatrix*p;
 }`;
 
 const fragmentShader = `
@@ -53,7 +74,7 @@ void main(){
  vec3 mist=vec3(.07,.09,.115);
  float alpha=1.;
  if(kind==1) c=c*.60+vec3(.001,.002,.004);
- else if(kind==2){c=pow(c,vec3(.64))*1.32+vec3(.05,.05,.04);alpha=texel.a;}
+ else if(kind==2){c=pow(max(c,vec3(0.)),vec3(.88))*1.06+vec3(.02,.02,.015);alpha=texel.a;}
  else if(kind==3){c=mix(c,vec3(dot(c,vec3(.28,.58,.14))),.56)*.48;alpha=texel.a*.85;}
  else if(kind==4) c=c*.31;
  else if(kind==5) c=mix(c*.18,mist,.05*(1.-exp(-dist*.001)));

@@ -1,13 +1,27 @@
 import * as T from "three";
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { bindFinishes } from "./radiance";
+import {
+  attachBatchLods,
+  batchSectors,
+  setBatchOffscreenCasters,
+  type BatchedSector,
+  type BatchGroup,
+  type SectorInput,
+} from "./batching";
+import { cachedFetch } from "./cache";
+import {
+  attachMeshSwayWeights,
+  expandFlowerInstances,
+  type FlowerChunk,
+} from "./flowers";
+import { bindFinishesAsync } from "./radiance";
 import { enhanced, type Lighting } from "./surfaces";
 import type { Settings } from "./graphics";
 
 export const base = "/prototypes/hunters-dream/";
 export async function unpack(name: string, signal: AbortSignal) {
-  const r = await fetch(base + name, { signal });
+  const r = await cachedFetch(base + name, signal);
   if (!r.ok || !r.body) throw Error(name);
   return new Response(
     r.body.pipeThrough(new DecompressionStream("gzip")),
@@ -43,14 +57,22 @@ export function detailManager(
 ) {
   const decoder = new KTX2Loader()
     .setTranscoderPath(base + "basis/")
-    .setWorkerLimit(2)
+    .setWorkerLimit(3)
     .detectSupport(renderer);
   const surfaces = new Map<T.ShaderMaterial, T.ShaderMaterial>();
   const sectors = new Map<string, Sector>();
+  const batches: BatchGroup[] = [];
+  const batchedSectors = new Map<string, BatchedSector>();
+  const flowerChunks: FlowerChunk[] = [];
   const upgrades = new Map<number, Upgrade>();
   const defaults = new Set<T.Texture>();
-  let finishMaps: T.DataTexture[] = [];
+  const pendingLods = new Map<string, { count: number; bytes: Uint8Array }>();
+  let finishMaps: T.Texture[] = [];
   let prepared = false,
+    indexReady = false,
+    lodsReady = false,
+    finishesReady = false,
+    streamingPaused = false,
     index: Index = {},
     busy = 0,
     last = -Infinity,
@@ -59,64 +81,177 @@ export function detailManager(
   const frustum = new T.Frustum(),
     pv = new T.Matrix4(),
     room = new T.Box3(new T.Vector3(-4, 43, -28), new T.Vector3(6, 51, -8));
-  function add(root: T.Group) {
+  function registerUpgrades(mats: Iterable<T.ShaderMaterial>) {
+    for (const material of mats) {
+      for (const key of ["c", "n"] as const) {
+        const id = index[material.name]?.[key];
+        if (id === undefined) continue;
+        const uniform = material.uniforms[key === "c" ? "albedo" : "relief"];
+        if (!uniform.value) continue;
+        let job = upgrades.get(id);
+        if (!job)
+          upgrades.set(
+            id,
+            (job = {
+              bindings: [],
+              distance: Infinity,
+              failed: false,
+            }),
+          );
+        if (!job.bindings.some((b) => b.uniform === uniform)) {
+          job.bindings.push({ uniform, preview: uniform.value });
+        }
+      }
+    }
+  }
+  function bindExistingFinishes(mats: Iterable<T.ShaderMaterial>) {
+    if (!finishMaps.length) return;
+    const byName = new Map<
+      string,
+      { map: T.Texture; center: number; depth: number }
+    >();
+    for (const map of finishMaps) {
+      const meta = map.userData.finishMeta as
+        { names: string[]; center: number; depth: number } | undefined;
+      if (!meta) continue;
+      for (const name of meta.names)
+        byName.set(name, { map, center: meta.center, depth: meta.depth });
+    }
+    for (const material of mats) {
+      const mask = byName.get(material.name);
+      if (!mask) continue;
+      material.uniforms.finishMap.value = mask.map;
+      material.uniforms.finishMean.value = mask.center;
+      material.uniforms.heightScale.value = mask.depth;
+    }
+  }
+  function applyPendingLods(newGroups: BatchGroup[], newSectorNames: string[]) {
+    if (!pendingLods.size) return;
+    const batchLods = new Map<string, Uint16Array | Uint32Array>();
+    const names = new Set<string>(newSectorNames);
+    for (const group of newGroups) {
+      for (const sector of group.sectors) names.add(sector.name);
+    }
+    for (const key of names) {
+      const entry = pendingLods.get(key);
+      if (!entry) continue;
+      pendingLods.delete(key);
+      const sector = sectors.get(key);
+      const batched = batchedSectors.get(key);
+      if (!sector && !batched) continue;
+      const stride = sector
+        ? sector.full?.array.BYTES_PER_ELEMENT === 4
+          ? 4
+          : 2
+        : batched!.indexStride;
+      const dest = new Uint8Array(entry.count * stride);
+      MeshoptDecoder.decodeIndexBuffer(dest, entry.count, stride, entry.bytes);
+      const decoded =
+        stride === 4
+          ? new Uint32Array(dest.buffer)
+          : new Uint16Array(dest.buffer);
+      if (sector) sector.low = new T.BufferAttribute(decoded, 1);
+      else batchLods.set(key, decoded);
+    }
+    if (batchLods.size) attachBatchLods(newGroups, batchLods);
+  }
+  function ensureEnhanced(old: T.ShaderMaterial) {
+    let next = surfaces.get(old);
+    if (!next) {
+      next = enhanced(old, light);
+      surfaces.set(old, next);
+      for (const channel of ["albedo", "relief"]) {
+        const map = old.uniforms[channel].value;
+        if (map) defaults.add(map);
+      }
+    }
+    return next;
+  }
+  function add(root: T.Group, flowerInstances?: ArrayBuffer | null) {
     root.updateMatrixWorld(true);
+    const addedMats = new Set<T.ShaderMaterial>();
+    const trackEnhanced = (old: T.ShaderMaterial) => {
+      const had = surfaces.has(old);
+      const next = ensureEnhanced(old);
+      if (!had) addedMats.add(next);
+      return next;
+    };
+    if (flowerInstances) {
+      const chunks = expandFlowerInstances(
+        root,
+        flowerInstances,
+        trackEnhanced,
+      );
+      for (const chunk of chunks) flowerChunks.push(chunk);
+    }
+    const candidates: SectorInput[] = [];
+    const newSectorNames: string[] = [];
+    const registerUnbatched = (item: SectorInput, fixed: boolean) => {
+      newSectorNames.push(item.mesh.name);
+      sectors.set(item.mesh.name, {
+        mesh: item.mesh,
+        old: item.old,
+        next: item.next,
+        bounds: item.bounds,
+        full: item.mesh.geometry.index,
+        plants: item.plants,
+        inside: item.inside,
+        fixed,
+      });
+    };
     root.traverse((mesh) => {
       if (
         !(mesh instanceof T.Mesh) ||
+        mesh instanceof T.InstancedMesh ||
         !(mesh.material instanceof T.ShaderMaterial)
       )
         return;
       const old = mesh.material;
-      let next = surfaces.get(old);
-      if (!next) {
-        next = enhanced(old, light);
-        surfaces.set(old, next);
-        for (const channel of ["albedo", "relief"]) {
-          const map = old.uniforms[channel].value;
-          if (map) defaults.add(map);
-        }
-      }
+      const next = trackEnhanced(old);
       const bounds = new T.Box3().setFromObject(mesh);
       const plants = [6, 8].includes(next.uniforms.kind.value);
-      if (plants) bounds.expandByScalar(0.08);
-      sectors.set(mesh.name, {
+      if (plants) {
+        const scaleY =
+          Math.abs(mesh.matrixWorld.elements[5]) || Math.abs(mesh.scale.y) || 1;
+        attachMeshSwayWeights(mesh.geometry, scaleY, old.name);
+        bounds.expandByScalar(0.08);
+      }
+      const item: SectorInput = {
         mesh,
         old,
         next,
         bounds,
-        full: mesh.geometry.index,
         plants,
         inside: room.containsBox(bounds),
-        fixed: mesh.name.startsWith("main_"),
-      });
+      };
+      const skipBatch =
+        old.name === "Tree Branches" ||
+        old.name === "Tree Leaves" ||
+        old.name === "Large Tree";
+      if (mesh.name.startsWith("main_") && !old.transparent && !skipBatch)
+        candidates.push(item);
+      else registerUnbatched(item, mesh.name.startsWith("main_"));
     });
+    const { groups, unbatched } = batchSectors(root, candidates);
+    for (const item of unbatched) registerUnbatched(item, true);
+    for (const group of groups) {
+      batches.push(group);
+      for (const sector of group.sectors)
+        batchedSectors.set(sector.name, sector);
+    }
+    if (indexReady) registerUpgrades(addedMats);
+    if (finishesReady) bindExistingFinishes(addedMats);
+    if (lodsReady) applyPendingLods(groups, newSectorNames);
+    if (prepared) last = -Infinity;
   }
   async function prepare() {
     try {
-      const r = await fetch(base + "detail/index.json", { signal });
+      const r = await cachedFetch(base + "detail/index.json", signal);
       if (!r.ok) throw Error("index");
       index = await r.json();
       if (disposed) return;
-      for (const material of surfaces.values()) {
-        for (const key of ["c", "n"] as const) {
-          const id = index[material.name]?.[key];
-          if (id === undefined) continue;
-          const uniform = material.uniforms[key === "c" ? "albedo" : "relief"];
-          if (!uniform.value) continue;
-          let job = upgrades.get(id);
-          if (!job)
-            upgrades.set(
-              id,
-              (job = {
-                bindings: [],
-                distance: Infinity,
-                failed: false,
-              }),
-            );
-          job.bindings.push({ uniform, preview: uniform.value });
-        }
-      }
+      indexReady = true;
+      registerUpgrades(surfaces.values());
     } catch {
       if (!disposed) failed = true;
     }
@@ -125,14 +260,21 @@ export function detailManager(
       await MeshoptDecoder.ready;
       if (disposed) return;
       const data = new DataView(buffer);
+      const batchLods = new Map<string, Uint16Array | Uint32Array>();
       for (let pos = 0; pos < buffer.byteLength;) {
         const id = data.getUint32(pos, true),
           count = data.getUint32(pos + 4, true),
           size = data.getUint32(pos + 8, true);
-        const sector = sectors.get("main_" + id);
+        const key = "main_" + id;
+        const sector = sectors.get(key);
+        const batched = batchedSectors.get(key);
         pos += 12;
-        if (sector) {
-          const stride = sector.full?.array.BYTES_PER_ELEMENT === 4 ? 4 : 2;
+        if (sector || batched) {
+          const stride = sector
+            ? sector.full?.array.BYTES_PER_ELEMENT === 4
+              ? 4
+              : 2
+            : batched!.indexStride;
           const dest = new Uint8Array(count * stride);
           MeshoptDecoder.decodeIndexBuffer(
             dest,
@@ -140,15 +282,22 @@ export function detailManager(
             stride,
             new Uint8Array(buffer, pos, size),
           );
-          sector.low = new T.BufferAttribute(
+          const decoded =
             stride === 4
               ? new Uint32Array(dest.buffer)
-              : new Uint16Array(dest.buffer),
-            1,
-          );
+              : new Uint16Array(dest.buffer);
+          if (sector) sector.low = new T.BufferAttribute(decoded, 1);
+          else batchLods.set(key, decoded);
+        } else {
+          pendingLods.set(key, {
+            count,
+            bytes: new Uint8Array(buffer.slice(pos, pos + size)),
+          });
         }
         pos += size;
       }
+      attachBatchLods(batches, batchLods);
+      lodsReady = true;
     } catch (e) {
       if (!disposed) {
         failed = true;
@@ -158,7 +307,17 @@ export function detailManager(
     try {
       const buffer = await unpack("finish.bin", signal);
       if (disposed) return;
-      finishMaps = bindFinishes(buffer, surfaces.values());
+      const decoded = await bindFinishesAsync(buffer, surfaces.values());
+      if (disposed) {
+        for (const t of decoded) {
+          t.dispose();
+          t.image?.close?.();
+        }
+        return;
+      }
+      finishMaps = decoded;
+      finishesReady = true;
+      bindExistingFinishes(surfaces.values());
     } catch {
       if (!disposed) failed = true;
     }
@@ -167,8 +326,17 @@ export function detailManager(
   function stream(id: number, job: Upgrade) {
     if (job.pending) return job.pending;
     busy++;
-    job.pending = decoder
-      .loadAsync(base + "detail/" + id + ".ktx2")
+    job.pending = cachedFetch(base + "detail/" + id + ".ktx2", signal)
+      .then((r) => {
+        if (!r.ok) throw Error(`detail/${id}.ktx2`);
+        return r.arrayBuffer();
+      })
+      .then(
+        (buffer) =>
+          new Promise<T.CompressedTexture>((resolve, reject) => {
+            decoder.parse(buffer, resolve, reject);
+          }),
+      )
       .then((map) => {
         if (disposed) {
           map.dispose();
@@ -259,6 +427,63 @@ export function detailManager(
         if (job) job.distance = Math.min(job.distance, dist);
       }
     }
+    for (const group of batches) {
+      const { batch, old, next, plants } = group;
+      batch.material = s.original ? old : next;
+      let anyVisible = false;
+      let nearest = Infinity;
+      const materialJobs =
+        tick && index[next.name] ? Object.values(index[next.name]) : null;
+      for (const sector of group.sectors) {
+        const dist = sector.bounds.distanceToPoint(camera.position);
+        const inView = frustum.intersectsBox(sector.bounds);
+        const visible =
+          s.original ||
+          (inView &&
+            !(sector.inside && inner > 17) &&
+            (!plants || dist < s.foliage * 3.1 + 18));
+        sector.visible = visible;
+        batch.setVisibleAt(sector.instanceId, visible);
+        if (!visible) continue;
+        anyVisible = true;
+        if (dist < nearest) nearest = dist;
+        const geoId =
+          sector.lowGeoId !== null &&
+          !s.original &&
+          dist > s.foliage * (plants ? 0.68 : 1)
+            ? sector.lowGeoId
+            : sector.fullGeoId;
+        if (batch.getGeometryIdAt(sector.instanceId) !== geoId) {
+          batch.setGeometryIdAt(sector.instanceId, geoId);
+          batch.setVisibleAt(sector.instanceId, false);
+          batch.setVisibleAt(sector.instanceId, true);
+        }
+        if (materialJobs && inView) {
+          for (const id of materialJobs) {
+            const job = upgrades.get(id);
+            if (job) job.distance = Math.min(job.distance, dist);
+          }
+        }
+      }
+      group.anyVisible = anyVisible;
+      batch.visible = anyVisible;
+      batch.renderOrder = s.original
+        ? 0
+        : Math.floor(nearest / 5) + Number(plants);
+    }
+    for (const chunk of flowerChunks) {
+      const dist = chunk.bounds.distanceToPoint(camera.position);
+      const inView = frustum.intersectsBox(chunk.bounds);
+      const visible = s.original || (inView && dist < s.foliage * 3.1 + 18);
+      chunk.mesh.visible = visible;
+      chunk.mesh.layers.set(inView || s.original ? 0 : 1);
+      chunk.mesh.material = s.original ? chunk.old : chunk.next;
+      chunk.mesh.renderOrder = s.original ? 0 : Math.floor(dist / 5) + 1;
+      chunk.mesh.count =
+        !s.original && dist > s.foliage * 0.68
+          ? Math.max(1, Math.round(chunk.maxCount * 0.34))
+          : chunk.maxCount;
+    }
     if (!tick) return;
     last = now;
     requested = false;
@@ -270,13 +495,14 @@ export function detailManager(
           b.uniform.value = s.detail ? job.texture : b.preview;
       } else if (
         !testing &&
+        !streamingPaused &&
         s.detail &&
         !s.original &&
-        job.distance < Math.min(38, s.foliage) &&
+        job.distance < Math.min(52, Math.max(36, s.foliage * 2)) &&
         !job.failed
       ) {
         requested = true;
-        if (!job.pending && busy < 2) stream(id, job);
+        if (!job.pending && busy < 3) stream(id, job);
       }
     }
   }
@@ -285,7 +511,12 @@ export function detailManager(
         (light.radiance.value?.image.data?.byteLength ?? 0) +
         ((light.grainMap.value?.image.data?.byteLength ?? 0) * 4) / 3,
       count = 0;
-    for (const t of finishMaps) bytes += (t.image.data.byteLength * 4) / 3;
+    for (const t of finishMaps) {
+      const len =
+        t.image?.data?.byteLength ??
+        (t.image?.width ?? 0) * (t.image?.height ?? 0) * 4;
+      bytes += (len * 4) / 3;
+    }
     for (const t of defaults)
       bytes += (t.image.width * t.image.height * 4 * 4) / 3;
     for (const j of upgrades.values())
@@ -311,8 +542,23 @@ export function detailManager(
         s.mesh.geometry.setIndex(s.full);
       }
     }
+    for (const group of batches) {
+      group.batch.material = group.old;
+      group.batch.dispose();
+    }
+    const instancedMats = new Set<T.ShaderMaterial>();
+    for (const chunk of flowerChunks) {
+      chunk.mesh.material = chunk.old;
+      chunk.mesh.dispose();
+      instancedMats.add(chunk.old);
+      instancedMats.add(chunk.next);
+    }
+    for (const m of instancedMats) m.dispose();
     for (const m of surfaces.values()) m.dispose();
-    for (const t of finishMaps) t.dispose();
+    for (const t of finishMaps) {
+      t.dispose();
+      t.image?.close?.();
+    }
     for (const job of upgrades.values()) job.texture?.dispose();
   }
   return {
@@ -324,14 +570,25 @@ export function detailManager(
     update,
     warmup,
     stats,
+    setStreamingPaused(paused: boolean) {
+      streamingPaused = paused;
+      if (!paused) last = -Infinity;
+    },
+    setOffscreenCasters(active: boolean, skipCutout = false) {
+      setBatchOffscreenCasters(batches, active, skipCutout);
+    },
     resources(detail: boolean) {
       return {
         finishMaps: detail ? finishMaps.length : 0,
         heightMaps: detail
-          ? finishMaps.filter((map) => map.format === T.RGFormat).length
+          ? finishMaps.filter(
+              (map) => map.userData.hasHeight || map.format === T.RGFormat,
+            ).length
           : 0,
         lightCells: (light.radiance.value?.image.data.byteLength ?? 0) / 4,
         fallback: failed,
+        batchedSectors: batchedSectors.size,
+        batchGroups: batches.length,
       };
     },
     dispose,

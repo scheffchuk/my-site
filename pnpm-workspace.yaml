@@ -8,3 +8,7 @@ allowBuilds:
   sharp: true
   unrs-resolver: true
   webgpu: false
+
+overrides:
+  '@types/react': 19.2.18
+  '@types/react-dom': 19.2.1

@@ -5,7 +5,7 @@ export const presets = [
   "cinematic",
   "custom",
 ] as const;
-export const skies = ["moon", "blood", "dawn", "fire"] as const;
+export const skies = ["moon", "blood", "dawn"] as const;
 export const passes = [
   "beauty",
   "albedo",
@@ -26,6 +26,7 @@ export type Settings = {
   shadows: number;
   fog: number;
   bloom: number;
+  ao: number;
   reflection: number;
   moon: number;
   lamps: number;
@@ -33,13 +34,13 @@ export type Settings = {
   scale: number;
 };
 export const profiles = {
-  performance: [0, 0.4, 0, 0.15, 10],
-  balanced: [0, 0.78, 0.24, 0.5, 17],
-  high: [1024, 1, 0.35, 0.8, 29],
-  cinematic: [2048, 1, 0.45, 1, 60],
+  performance: [0, 0.4, 0, 0, 0.15, 10],
+  balanced: [0, 0.78, 0.24, 0.55, 0.5, 17],
+  high: [1024, 1, 0.35, 0.8, 0.8, 29],
+  cinematic: [2048, 1, 0.45, 1, 1, 60],
 };
 export function defaults(preset: keyof typeof profiles = "balanced"): Settings {
-  const [shadows, fog, bloom, reflection, foliage] = profiles[preset];
+  const [shadows, fog, bloom, ao, reflection, foliage] = profiles[preset];
   return {
     preset,
     sky: "moon",
@@ -52,6 +53,7 @@ export function defaults(preset: keyof typeof profiles = "balanced"): Settings {
     shadows,
     fog,
     bloom,
+    ao,
     reflection,
     foliage,
     scale: 1,

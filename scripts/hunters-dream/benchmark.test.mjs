@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -92,6 +92,18 @@ test("the report checker rejects failed draws even with regular frame timing", (
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const filename = join(directory, "run.json");
   const check = fileURLToPath(new URL("./check-report.mjs", import.meta.url));
+  const detailIndex = JSON.parse(
+    readFileSync(
+      new URL(
+        "../../public/prototypes/hunters-dream/detail/index.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const expectedDetailMaps = new Set(
+    Object.values(detailIndex).flatMap((ch) => Object.values(ch)),
+  ).size;
   function verify(webglError) {
     const report = tour.report(
       "test",
@@ -100,7 +112,7 @@ test("the report checker rejects failed draws even with regular frame timing", (
       1920,
       1080,
       2000,
-      186,
+      expectedDetailMaps,
       {
         finishMaps: 106,
         heightMaps: 10,

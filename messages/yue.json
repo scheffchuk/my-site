@@ -189,7 +189,6 @@
     "moon": "月夜之夢",
     "blood": "血月",
     "dawn": "日出",
-    "fire": "燃燒 · 實驗",
     "beauty": "最終畫面",
     "albedo": "基本色",
     "normals": "法線",
@@ -201,6 +200,7 @@
     "moonlight": "月光",
     "lamps": "燈籠",
     "fog": "霧氣",
+    "ao": "環境光遮蔽",
     "bloom": "泛光",
     "reflection": "反射",
     "foliage": "細節距離 (m)",
@@ -208,6 +208,8 @@
     "gate": "大門",
     "gpu": "WebGPU 測試 · 1080p",
     "invalidTest": "WebGL 繪製畫面嗰陣出錯，今次測試結果無效。",
-    "gpuError": "用唔到 WebGPU"
+    "gpuError": "用唔到 WebGPU",
+    "mute": "靜音",
+    "unmute": "開啟聲音"
   }
 }

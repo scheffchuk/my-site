@@ -1,7 +1,7 @@
 import * as T from "three";
 import type { Settings } from "./graphics";
 import { temporalResolve } from "./temporal";
-import { fieldShader } from "./radiance";
+import { fieldShader, workshopMoonShader } from "./radiance";
 import type { Lighting } from "./surfaces";
 import type { Walker } from "./walking";
 
@@ -21,6 +21,7 @@ export function effects(
   renderer: T.WebGLRenderer,
   scene: T.Scene,
   light: Lighting,
+  setOffscreenCasters?: (active: boolean, skipCutout?: boolean) => void,
 ) {
   const depth = new T.MeshDepthMaterial({ side: T.DoubleSide });
   depth.colorWrite = false;
@@ -61,10 +62,12 @@ export function effects(
         skip.push(obj);
     });
     for (const m of skip) m.visible = false;
+    setOffscreenCasters?.(true, true);
     scene.overrideMaterial = depth;
     renderer.setRenderTarget(grid);
     renderer.render(scene, sun);
     scene.overrideMaterial = null;
+    setOffscreenCasters?.(false, true);
     for (const m of skip) m.visible = true;
     renderer.setRenderTarget(null);
   }
@@ -103,6 +106,193 @@ export function effects(
       ray=rays*vec3(position.xy,-1.);
       gl_Position=vec4(position.xy,0.,1.);
     }`;
+  // Half-resolution horizon-based ambient occlusion (GTAO) sampled from the
+  // existing scene depth texture, paired with normalized depth for bilateral upsampling.
+  const aoTarget = new T.WebGLRenderTarget(1, 1, {
+    depthBuffer: false,
+    minFilter: T.LinearFilter,
+    magFilter: T.LinearFilter,
+  });
+  const aoPass = new T.ShaderMaterial({
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      depth: { value: target.depthTexture },
+      projScale: { value: new T.Vector2(1, 1) },
+      aoPixel: { value: new T.Vector2() },
+    },
+    vertexShader: `
+      varying vec2 coord;
+      void main(){ coord=uv; gl_Position=vec4(position.xy,0.,1.); }
+    `,
+    fragmentShader: `
+      uniform sampler2D depth;
+      uniform vec2 projScale, aoPixel;
+      varying vec2 coord;
+      float linearDepth(vec2 uv){
+        float d=texture2D(depth,uv).r;
+        return .055/max(.000013,1.-d*(1.-.055/4200.));
+      }
+      vec3 viewPos(vec2 uv){
+        float z=linearDepth(uv);
+        return vec3((2.*uv-1.)*projScale*z,-z);
+      }
+      void main(){
+        vec3 pC=viewPos(coord);
+        float z=-pC.z;
+        if(z>34.){
+          gl_FragColor=vec4(1.,1.,0.,1.);
+          return;
+        }
+        vec3 pR=viewPos(coord+vec2(aoPixel.x,0.));
+        vec3 pL=viewPos(coord-vec2(aoPixel.x,0.));
+        vec3 pU=viewPos(coord+vec2(0.,aoPixel.y));
+        vec3 pD=viewPos(coord-vec2(0.,aoPixel.y));
+        vec3 dX=abs(pR.z-pC.z)<abs(pL.z-pC.z)?(pR-pC):(pC-pL);
+        vec3 dY=abs(pU.z-pC.z)<abs(pD.z-pC.z)?(pU-pC):(pC-pD);
+        vec3 N=normalize(cross(dX,dY));
+        vec3 V=normalize(-pC);
+        float radius=.72;
+        float screenR=clamp(.5*radius/(projScale.y*z),2.5*aoPixel.y,.082);
+        vec2 aspectScale=vec2(projScale.y/max(.001,projScale.x),1.);
+        float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+        float occ=0.;
+        for(int s=0;s<3;s++){
+          float phi=(float(s)+ign)*1.04719755;
+          vec2 dir=vec2(cos(phi),sin(phi))*aspectScale;
+          float h1=-1., h2=-1.;
+          for(int k=1;k<=3;k++){
+            float t=(float(k)-.35+.35*fract(ign*3.7+float(s)*.31))/3.;
+            vec2 off=dir*screenR*t*t;
+            vec3 v1=viewPos(clamp(coord+off,aoPixel,1.-aoPixel))-pC;
+            float l1=length(v1);
+            if(l1>.004&&l1<radius){
+              float f1=1.-smoothstep(.42*radius,radius,l1);
+              float c1=dot(v1/l1,V);
+              h1=max(h1,mix(-1.,c1,f1));
+            }
+            vec3 v2=viewPos(clamp(coord-off,aoPixel,1.-aoPixel))-pC;
+            float l2=length(v2);
+            if(l2>.004&&l2<radius){
+              float f2=1.-smoothstep(.42*radius,radius,l2);
+              float c2=dot(v2/l2,V);
+              h2=max(h2,mix(-1.,c2,f2));
+            }
+          }
+          // Horizon elevation clamped against the reconstructed tangent plane.
+          vec3 sliceDir=normalize(vec3(dir.x*projScale.x,dir.y*projScale.y,0.));
+          vec3 orthoDir=normalize(sliceDir-V*dot(sliceDir,V));
+          vec3 axisN=normalize(cross(V,orthoDir));
+          vec3 projN=N-axisN*dot(N,axisN);
+          float projLen=length(projN);
+          float cosN=clamp(dot(projN,V)/max(.0001,projLen),-1.,1.);
+          float nAngle=sign(dot(projN,orthoDir))*acos(cosN);
+          float a1=max(-acos(clamp(h2,-1.,1.)),max(nAngle-1.5707963,-1.5707963));
+          float a2=min(acos(clamp(h1,-1.,1.)),min(nAngle+1.5707963,1.5707963));
+          float vis=.25*(
+            (-cos(2.*a1-nAngle)+cosN+2.*a1*sin(nAngle))+
+            (-cos(2.*a2-nAngle)+cosN+2.*a2*sin(nAngle))
+          );
+          occ+=clamp(vis*projLen,0.,1.);
+        }
+        float ao=mix(clamp(occ/3.,0.,1.),1.,smoothstep(24.,34.,z));
+        gl_FragColor=vec4(ao,clamp(z/36.,0.,1.),0.,1.);
+      }
+    `,
+  });
+  const mistTarget = new T.WebGLRenderTarget(1, 1, { depthBuffer: false });
+  const emptyGround = new T.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  emptyGround.needsUpdate = true;
+  const mistPass = new T.ShaderMaterial({
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      depth: { value: target.depthTexture },
+      eye,
+      rays,
+      groundMap: { value: emptyGround },
+      radiance: light.radiance,
+      turbulence: light.grainMap,
+      clock: light.clock,
+      mist: light.mist,
+    },
+    vertexShader,
+    fragmentShader: `
+      ${fieldShader}
+      varying vec2 coord;
+      varying vec3 ray;
+      uniform vec3 eye;
+      uniform float clock,mist;
+      uniform sampler2D depth,groundMap,turbulence;
+      void main() {
+        float rawDepth = texture2D(depth, coord).r;
+        float z = .055 / max(.000013, 1. - rawDepth);
+        float rayLen = length(ray);
+        vec3 dir = ray / max(.0001, rayLen);
+        float maxDist = min(z * rayLen, 62.);
+        float startDist = min(.55, maxDist);
+        float span = max(0., maxDist - startDist);
+        if (span <= .05 || mist <= .01) {
+          gl_FragColor = vec4(0., 0., 0., clamp(z / 48., 0., 1.));
+          return;
+        }
+        float dt = span / 16.;
+        float jitter = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711, .005837))));
+        vec3 p = eye + dir * (startDist + dt * jitter);
+        float groundOpt = 0.;
+        float voidOpt = 0.;
+        float warmAccum = 0.;
+        for (int i = 0; i < 16; ++i) {
+          // Exclude Workshop interior cleanly with a soft transition at the doorway.
+          float inRoom =
+            smoothstep(-5.8, -4.4, p.x) * (1. - smoothstep(5.8, 7.2, p.x)) *
+            smoothstep(-30.5, -29.0, p.z) * (1. - smoothstep(-9.2, -7.8, p.z)) *
+            smoothstep(42.2, 43.2, p.y) * (1. - smoothstep(51.5, 53.0, p.y));
+          float outdoor = 1. - inRoom;
+          vec2 guv = (p.xz + vec2(38., 60.)) / 102.4;
+          float inBounds =
+            step(0., guv.x) * step(guv.x, 1.) * step(0., guv.y) * step(guv.y, 1.);
+          vec4 gm = texture2D(groundMap, clamp(guv, .002, .998));
+          float groundY = 24. + gm.r * 28.;
+          float island = gm.g * inBounds;
+          float hollow = gm.b;
+          // 1) Silky knee-high ground mist hugging hollows, flower beds, and stairs.
+          if (island > .02 && outdoor > .01) {
+            float h = p.y - groundY;
+            if (h > -.45 && h < 3.2) {
+              float vert = exp(-max(0., h) * 1.32) * smoothstep(-.4, .06, h);
+              vec2 d1 = p.xz * .034 + vec2(clock * .024, -clock * .013);
+              vec2 d2 = p.xz * .076 + vec2(-clock * .016, clock * .019);
+              float n1 = textureLod(turbulence, d1, 3.0).a;
+              float n2 = textureLod(turbulence, d2, 2.0).a;
+              float flow = smoothstep(.14, .86, n1 * .68 + n2 * .32);
+              float dens = island * outdoor * vert * (.34 + .66 * flow) * (.58 + 1.62 * hollow);
+              groundOpt += dens * dt * .225;
+              if (dens > .02) {
+                vec3 warmVec = lightAt(p).gba;
+                warmAccum += dens * dt * .225 * clamp(length(warmVec) * .9, 0., 1.);
+              }
+            }
+          }
+          // 2) Iconic pale-silver cloud sea rising from the abyss beyond the fence.
+          float outsideIsland = 1. - island;
+          if (outsideIsland > .05 && p.y < 44.5 && outdoor > .01) {
+            float sea = (1. - smoothstep(29., 44., p.y)) * outsideIsland * outdoor;
+            vec2 dv = p.xz * .016 + vec2(clock * .009, -clock * .006);
+            float nv = textureLod(turbulence, dv, 3.5).a;
+            voidOpt += sea * (.65 + .55 * nv) * dt * .092;
+          }
+          p += dir * dt;
+        }
+        // Subtle extra distance fade for very near pixels so feet stay crystal clear.
+        float nearFade = smoothstep(.7, 2.4, maxDist);
+        float groundAlpha = clamp((1. - exp(-groundOpt * mist * nearFade)) * .84, 0., .78);
+        float voidAlpha = clamp((1. - exp(-voidOpt * mist)) * .90, 0., .88);
+        float warmFrac = groundOpt > .001 ? clamp(warmAccum / groundOpt, 0., 1.) : 0.;
+        gl_FragColor = vec4(groundAlpha, voidAlpha, warmFrac, clamp(z / 48., 0., 1.));
+      }
+    `,
+  });
   // Blur highlights before compositing. Directly adding offset copies of
   // the full-resolution image leaves multiple outlines around the moon.
   const glow = new T.WebGLRenderTarget(1, 1, { depthBuffer: false });
@@ -124,6 +314,7 @@ export function effects(
     vertexShader,
     fragmentShader: `
       ${fieldShader}
+      ${workshopMoonShader}
       varying vec2 coord;
       varying vec3 ray;
       uniform vec3 eye;
@@ -141,12 +332,15 @@ export function effects(
         float optical=0.;
         for(int i=0;i<12;++i){
           float density=1.-smoothstep(37.,54.,p.y);
-          if(mist>.91){
+          float wisps=1.;
+          if(mist>.5){
             vec2 drift=vec2(.022,-.013)*clock;
-            float wisps=textureLod(turbulence,(p.xz+drift)*.028,3.).a;
-            density*=1.+(wisps-.5)*1.55;
+            float n=textureLod(turbulence,(p.xz+drift)*.028,3.).a;
+            wisps=1.+(n-.5)*(mist>.91?1.55:.85);
+            if(mist>.91) density*=wisps;
           }
-          optical+=lightAt(p).r*density;
+          float win=workshopMoon(p);
+          optical+=lightAt(p).r*density+win*1.55*wisps;
           p+=stepRay;
         }
         return optical*span/(12.*46.);
@@ -176,7 +370,12 @@ export function effects(
       rays,
       shafts,
       variant: light.variant,
-      contact: { value: 0 },
+      aoMap: { value: aoTarget.texture },
+      aoStrength: { value: 0 },
+      mistMap: { value: mistTarget.texture },
+      mistStrength: { value: 0 },
+      moonPower: light.moonPower,
+      heat: light.heat,
       eye,
       soleLeft: { value: new T.Vector3() },
       soleRight: { value: new T.Vector3() },
@@ -190,13 +389,11 @@ export function effects(
       exposure: { value: 1 },
       lens: { value: new T.Vector2() },
       shutter: { value: new T.Vector2() },
-      burn: { value: 0 },
-      clock: light.clock,
     },
     vertexShader,
     fragmentShader: `
-   uniform sampler2D frame,depth,glow;
-   uniform float contact,shafts;
+   uniform sampler2D frame,depth,glow,aoMap,mistMap;
+   uniform float aoStrength,mistStrength,moonPower,heat,shafts;
    uniform bool spatial,feetVisible;
    uniform vec3 eye,soleLeft,soleRight;
    uniform vec2 heading;
@@ -212,16 +409,39 @@ export function effects(
      return (.72*contact+.27*penumbra)*(1.-smoothstep(.01,.07,d.y));
    }
    uniform int variant;
-   varying vec3 ray;
-   float distanceAt(vec2 uv){return .055/max(.000013,1.-texture2D(depth,uv).r);}
-   float darkening(vec2 uv,float center){
-     float stepZ=center-distanceAt(uv);
-     return smoothstep(.012,.12,stepZ)*(1.-smoothstep(.13,.58,stepZ));
-   }
    uniform vec2 pixel,lens,shutter;
    uniform mat3 rays;
-   uniform float bloom,exposure,clock,burn;
+   uniform float bloom,exposure;
+   varying vec3 ray;
    varying vec2 coord;
+   float distanceAt(vec2 uv){return .055/max(.000013,1.-texture2D(depth,uv).r);}
+   float sampleAo(vec2 uv,float centerZ){
+     float cDepth=clamp(centerZ/36.,0.,1.);
+     vec2 s=pixel*2.;
+     vec2 offsets[5]=vec2[5](vec2(0.),vec2(s.x,s.y),vec2(-s.x,s.y),vec2(s.x,-s.y),vec2(-s.x,-s.y));
+     float sum=0., wSum=0.;
+     for(int i=0;i<5;i++){
+       vec2 tap=texture2D(aoMap,uv+offsets[i]).rg;
+       float w=exp(-abs(tap.y-cDepth)*26.)*(i==0?1.6:1.);
+       sum+=tap.x*w;
+       wSum+=w;
+     }
+     return sum/max(.0001,wSum);
+   }
+   vec3 sampleMist(vec2 uv,float centerZ){
+     float cDepth=clamp(centerZ/48.,0.,1.);
+     vec2 s=pixel*2.2;
+     vec2 offsets[5]=vec2[5](vec2(0.),vec2(s.x,s.y),vec2(-s.x,s.y),vec2(s.x,-s.y),vec2(-s.x,-s.y));
+     vec3 sum=vec3(0.);
+     float wSum=0.;
+     for(int i=0;i<5;i++){
+       vec4 tap=texture2D(mistMap,uv+offsets[i]);
+       float w=exp(-abs(tap.a-cDepth)*22.)*(i==0?1.6:1.);
+       sum+=tap.rgb*w;
+       wSum+=w;
+     }
+     return sum/max(.0001,wSum);
+   }
    float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
    void main(){
     // Round the outer field of a wide action lens. Apply the same remap to
@@ -230,10 +450,6 @@ export function effects(
     float radius=dot(ndc*ndc,lens);
     vec2 p=coord+.065*ndc*(radius-lens.x-lens.y);
     vec3 c=texture2D(frame,p).rgb;
-    if(burn>0.&&c.r>c.b*1.75){
-      p.x+=sin(p.y*170.+clock*4.)*pixel.x*1.8*smoothstep(.12,.6,c.r);
-      c=texture2D(frame,p).rgb;
-    }
     if(spatial){
       vec2 h=vec2(pixel.x,0.),v=vec2(0.,pixel.y);
       vec3 a=texture2D(frame,p+h).rgb,b=texture2D(frame,p-h).rgb,e=texture2D(frame,p+v).rgb,f=texture2D(frame,p-v).rgb;
@@ -255,17 +471,26 @@ export function effects(
         c*=(1.-footprint(point,soleLeft))*(1.-footprint(point,soleRight));
       }
     }
-    if(contact>.5){
+    if(aoStrength>0.){
       float z=distanceAt(p);
-      if(z<27.){
-       vec2 delta=pixel*clamp(55./z,2.,18.);
-       float occlusion=0.;
-       for(int i=0;i<8;i++){
-        float angle=float(i)*2.4;
-        occlusion+=darkening(p+vec2(sin(angle),cos(angle))*delta*(.2+.1*float(i)),z);
-       }
-       c*=1.-.045*occlusion;
+      if(z<34.){
+        float ao=sampleAo(p,z);
+        c*=mix(1.,pow(ao,1.15),aoStrength*.62);
       }
+    }
+    if(mistStrength>.01){
+      float z=distanceAt(p);
+      vec3 m=sampleMist(p,z);
+      vec3 groundTint=variant==1?vec3(.15,.05,.048)
+        :variant==2?vec3(.25,.17,.12)
+        :vec3(.096,.115,.138);
+      vec3 seaTint=variant==1?vec3(.30,.085,.075)
+        :variant==2?vec3(.42,.31,.21)
+        :vec3(.24,.28,.33);
+      float lit=.58+.46*moonPower;
+      vec3 warmLantern=vec3(.16,.075,.025)*m.b*heat;
+      c=mix(c,seaTint*lit,m.g);
+      c=mix(c,groundTint*lit+warmLantern,m.r);
     }
     if(bloom>0.||shafts>0.){
      vec2 diag=3.5*pixel,other=vec2(diag.x,-diag.y);
@@ -298,7 +523,12 @@ export function effects(
   quad.frustumCulled = false;
   quadScene.add(quad);
   const resolution = new T.Vector2();
-  const features = { hdr: false, temporal: false, volumetric: false };
+  const features = {
+    hdr: false,
+    temporal: false,
+    volumetric: false,
+    ao: false,
+  };
   function pass(
     material: T.ShaderMaterial,
     output: T.WebGLRenderTarget | null,
@@ -319,7 +549,11 @@ export function effects(
   ) {
     const walking = walker !== null;
     renderer.info.reset();
-    features.hdr = features.temporal = features.volumetric = false;
+    features.hdr =
+      features.temporal =
+      features.volumetric =
+      features.ao =
+        false;
     if (s.original || s.pass !== "beauty") tracking = false;
     if (s.original) {
       renderer.setRenderTarget(null);
@@ -357,6 +591,7 @@ export function effects(
     u.lens.value
       .set(aspect2, 1)
       .multiplyScalar(walking ? 1 / (aspect2 + 1) : 0);
+    light.lens.value.copy(u.lens.value);
     const shutter = u.shutter.value as T.Vector2;
     const { x: pitch, y: yaw } = camera.rotation;
     u.feetVisible.value =
@@ -383,14 +618,19 @@ export function effects(
     tracking = walking && motion && s.pass === "beauty";
     lastPitch = pitch;
     lastYaw = yaw;
-    u.contact.value = +(size > 0);
+    u.aoStrength.value = s.ao;
+    u.mistStrength.value = s.fog;
     const captureKey = s.sky + (inside ? "room" : "garden");
     if (s.pass === "beauty" && size > 0 && s.reflection >= 0.7) {
       if (captured !== captureKey) {
         light.hasProbe.value = 0;
         light.probeMap.value = null;
+        light.lens.value.set(0, 0);
+        setOffscreenCasters?.(true, false);
         probe.position.fromArray(inside ? [1, 45, -18] : [-11, 40, 4]);
         probe.update(renderer, scene);
+        setOffscreenCasters?.(false, false);
+        light.lens.value.copy(u.lens.value);
         captured = captureKey;
       }
       light.probeMap.value = probeTarget.texture;
@@ -401,7 +641,9 @@ export function effects(
     u.exposure.value = light.wind.value
       ? T.MathUtils.damp(u.exposure.value, exposure, 1.75, dt)
       : exposure;
-    shafts.value = s.moon * s.fog * T.MathUtils.smoothstep(s.fog, 0.4, 0.7);
+    shafts.value = inside
+      ? s.moon * Math.max(0.38, s.fog)
+      : s.moon * s.fog * T.MathUtils.smoothstep(s.fog, 0.4, 0.7);
     const accumulate = hdr && s.temporal && light.wind.value > 0;
     if (
       s.pass !== "beauty" ||
@@ -409,7 +651,8 @@ export function effects(
         !accumulate &&
         !shafts.value &&
         !s.bloom &&
-        s.sky !== "fire" &&
+        !s.ao &&
+        s.fog <= 0.01 &&
         !inside &&
         !size)
     ) {
@@ -421,11 +664,11 @@ export function effects(
     target.setSize(resolution.x, resolution.y);
     u.pixel.value.set(1 / resolution.x, 1 / resolution.y);
     u.bloom.value = s.bloom;
-    u.burn.value = Number(s.sky === "fire");
     u.spatial.value = !accumulate && !(walking && s.preset === "performance");
     features.hdr = hdr;
     features.temporal = accumulate;
     features.volumetric = shafts.value > 0;
+    features.ao = s.ao > 0;
     if (accumulate) temporal.begin(camera);
     else temporal.reset();
     renderer.setRenderTarget(target);
@@ -440,6 +683,20 @@ export function effects(
       basis[i + 3] *= projection[5];
     }
     eye.value.copy(camera.position);
+    if (s.ao > 0) {
+      const aoW = Math.max(1, Math.ceil(resolution.x / 2));
+      const aoH = Math.max(1, Math.ceil(resolution.y / 2));
+      aoTarget.setSize(aoW, aoH);
+      aoPass.uniforms.projScale.value.set(projection[0], projection[5]);
+      aoPass.uniforms.aoPixel.value.set(1 / aoW, 1 / aoH);
+      pass(aoPass, aoTarget);
+    }
+    if (s.fog > 0.01) {
+      const mW = Math.max(1, Math.ceil(resolution.x / 2));
+      const mH = Math.max(1, Math.ceil(resolution.y / 2));
+      mistTarget.setSize(mW, mH);
+      pass(mistPass, mistTarget);
+    }
     highlights.uniforms.bloom.value = s.bloom;
     if (s.bloom > 0 || shafts.value > 0) {
       glow.setSize(Math.ceil(resolution.x / 4), Math.ceil(resolution.y / 4));
@@ -450,6 +707,11 @@ export function effects(
   return {
     draw,
     features,
+    setGroundMist(map: T.DataTexture) {
+      const prev = mistPass.uniforms.groundMap.value as T.DataTexture;
+      if (prev && prev !== emptyGround && prev !== map) prev.dispose();
+      mistPass.uniforms.groundMap.value = map;
+    },
     warmBody(root: T.Group) {
       // Draw once to the scene's linear target while loading. A compile alone
       // leaves the boot maps and vertex buffers to upload on the first glance down.
@@ -482,6 +744,13 @@ export function effects(
       probeTarget.dispose();
       target.dispose();
       temporal.dispose();
+      aoTarget.dispose();
+      aoPass.dispose();
+      const gm = mistPass.uniforms.groundMap.value as T.DataTexture;
+      if (gm && gm !== emptyGround) gm.dispose();
+      emptyGround.dispose();
+      mistTarget.dispose();
+      mistPass.dispose();
       glow.dispose();
       highlights.dispose();
       quad.geometry.dispose();

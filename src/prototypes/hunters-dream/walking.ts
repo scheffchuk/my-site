@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { StepEvent } from "./audio";
 
 const { clamp, damp, smoothstep } = T.MathUtils;
 const chest = 1.43;
@@ -178,6 +179,7 @@ export class Walker {
   private phase = 0.58;
   private previousSpeed = 0;
   speed = 0;
+  onStep?: (event: StepEvent) => void;
 
   get swing() {
     return Math.cos(this.phase * Math.PI - 0.19) * this.drive * this.armAxis;
@@ -302,13 +304,16 @@ export class Walker {
     if (Math.floor(this.phase) > step) {
       const foot = this.soles[step % 2];
       const material = this.ground.material(foot.position.x, foot.position.z);
-      const support = firmness[material || this.ground.material(p.x, p.z)] ?? 1;
-      this.compression =
-        30 *
-        Math.E *
-        support *
-        Math.min(1, this.speed / 1.1) *
-        (1 + 0.55 * rush);
+      const resolved = material || this.ground.material(p.x, p.z);
+      const support = firmness[resolved] ?? 1;
+      const intensity = Math.min(1, this.speed / 1.1);
+      this.compression = 30 * Math.E * support * intensity * (1 + 0.55 * rush);
+      this.onStep?.({
+        surface: resolved,
+        intensity,
+        run: rush,
+        side: foot.side,
+      });
     }
     const desired = this.ground.support(
       p.x + v.x * 0.07,

@@ -2,6 +2,19 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { distribution } from "../../src/prototypes/hunters-dream/benchmark.ts";
 
+const detailIndex = JSON.parse(
+  readFileSync(
+    new URL(
+      "../../public/prototypes/hunters-dream/detail/index.json",
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+);
+const expectedDetailMaps = new Set(
+  Object.values(detailIndex).flatMap((ch) => Object.values(ch)),
+).size;
+
 for (const filename of process.argv.slice(2)) {
   const run = JSON.parse(readFileSync(filename, "utf8"));
   assert.equal(run.version, 1);
@@ -15,7 +28,7 @@ for (const filename of process.argv.slice(2)) {
     const { finishMaps, heightMaps, lightCells, fallback } = run.rendering;
     assert.equal(fallback, false, "Some optional assets failed to load");
     assert.equal(lightCells, 240 * 80 * 200);
-    assert.equal(run.detailMaps, run.settings.detail ? 186 : 0);
+    assert.equal(run.detailMaps, run.settings.detail ? expectedDetailMaps : 0);
     assert.equal(finishMaps, run.settings.detail ? 106 : 0);
     assert.equal(heightMaps, run.settings.detail ? 10 : 0);
     console.log("Rendering", run.rendering);

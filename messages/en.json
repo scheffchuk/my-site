@@ -189,7 +189,6 @@
     "moon": "Moonlit Dream",
     "blood": "Blood Moon",
     "dawn": "Sunrise",
-    "fire": "Fire · experimental",
     "beauty": "Final image",
     "albedo": "Base color",
     "normals": "Normals",
@@ -201,6 +200,7 @@
     "moonlight": "Moonlight",
     "lamps": "Lanterns",
     "fog": "Mist",
+    "ao": "Ambient occlusion",
     "bloom": "Bloom",
     "reflection": "Reflections",
     "foliage": "Detail range (m)",
@@ -208,6 +208,8 @@
     "gate": "Gate",
     "gpu": "WebGPU test · 1080p",
     "invalidTest": "WebGL reported a rendering error. This benchmark is invalid.",
-    "gpuError": "WebGPU unavailable"
+    "gpuError": "WebGPU unavailable",
+    "mute": "Mute sound",
+    "unmute": "Enable sound"
   }
 }

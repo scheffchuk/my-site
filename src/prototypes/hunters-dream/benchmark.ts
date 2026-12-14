@@ -10,6 +10,9 @@ type Rendering = {
   hdr: boolean;
   temporal: boolean;
   volumetric: boolean;
+  ao?: boolean;
+  batchedSectors?: number;
+  batchGroups?: number;
 };
 const route = ["garden", "workshop", "field", "overlook", "gate"] as const;
 const warmup = 1200,

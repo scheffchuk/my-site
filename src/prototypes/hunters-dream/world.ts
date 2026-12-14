@@ -2,16 +2,19 @@ import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { applyDreamMaterials } from "./materials";
+import { cachedFetch } from "./cache";
 import { base, detailManager, unpack } from "./detail";
 import { lighting, updateLights } from "./surfaces";
 import { effects } from "./effects";
 import { atmosphere } from "./atmosphere";
 import { defaults, type Settings, type Metrics } from "./graphics";
-import { loadRadiance } from "./radiance";
+import { buildGroundMistMap, loadRadiance } from "./radiance";
 import { frameQueue, gpuTimer } from "./gpu-timing";
 import { Tour, type Report, type Shot } from "./benchmark";
 import { Ground, Walker, trailheads, walkingFov } from "./walking";
 import { walkingBody } from "./body";
+import { createDreamAudio } from "./audio";
+import { streamMusic } from "./music";
 const parts = ["horizon", "workshop", "garden", "foliage", "flowers"];
 export function controlCode(e: KeyboardEvent) {
   if (e.code) return e.code;
@@ -74,6 +77,9 @@ export function makeWorld(
   scene.background = new T.Color(0xb5bdc7);
   const hinges: T.Object3D[] = [];
   const gateCenter = new T.Vector3(2.54, 35.3, 27.54);
+  const workshopDoor = new T.Vector3(0.5, 44.5, -9.5);
+  let interiorLoaded = false;
+  let interiorPromise: Promise<void> | null = null;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let gateProgress = 0;
   const camera = new T.PerspectiveCamera(60, 1, 0.055, 4200);
@@ -85,10 +91,15 @@ export function makeWorld(
   const { signal } = events;
   const ground = new Ground();
   const walker = new Walker(ground);
+  const sound = createDreamAudio(
+    () => unpack("footsteps-v2.bin", signal),
+    (track) => streamMusic(track, base + "dream.m4a"),
+  );
+  walker.onStep = sound.step;
   let bodyMotion = true;
   const light = lighting();
   const detail = detailManager(renderer, light, signal, request);
-  const fx = effects(renderer, scene, light);
+  const fx = effects(renderer, scene, light, detail.setOffscreenCasters);
   const air = atmosphere(scene, light);
   let settings = defaults(
     matchMedia("(pointer: coarse)").matches ? "performance" : "balanced",
@@ -123,11 +134,15 @@ export function makeWorld(
   function current() {
     if (!stage || tour || settings.original) return settings;
     const s = { ...settings };
-    if (stage >= 1) s.fog = Math.min(s.fog, 0.4);
+    if (stage >= 1) {
+      s.fog = Math.min(s.fog, 0.4);
+      s.ao = Math.min(s.ao, 0.35);
+    }
     if (stage >= 2) {
       s.temporal = false;
       s.reflection = Math.min(s.reflection, 0.2);
       s.bloom = 0;
+      s.ao = 0;
     }
     if (stage >= 3) s.shadows = 0;
     if (stage >= 4) s.foliage = Math.min(10, s.foliage);
@@ -145,6 +160,8 @@ export function makeWorld(
     const attempt = ++generation;
     const cancelled = () => signal.aborted || generation !== attempt;
     initializing = true;
+    await ensureInterior();
+    if (cancelled()) return;
     if (!gpu && settings.detail && !settings.original) {
       await detail.warmup(cancelled);
       if (cancelled()) return;
@@ -244,6 +261,7 @@ export function makeWorld(
     stick.set(0, 0);
     pointer = null;
     walker.stop();
+    sound.resetMovement();
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     canvas.removeAttribute("data-moving");
   }
@@ -281,7 +299,9 @@ export function makeWorld(
   function setView(n: number) {
     if (!views.length || tour || initializing) return;
     fx.resetHistory();
+    sound.resetMovement();
     active = (n + 4) % 4;
+    if (active === 0) void ensureInterior();
     const start = trailheads[active];
     flying = !start || !walker.place(start.x, start.z, start.yaw, start.pitch);
     if (flying) {
@@ -319,6 +339,7 @@ export function makeWorld(
       walker.stop();
     }
     roll = 0;
+    sound.resetMovement();
     flying = !flying;
     fx.resetHistory();
     mode(flying);
@@ -422,7 +443,10 @@ export function makeWorld(
         camera.translateZ(move.y * distance);
         camera.position.y += distance * axis("KeyE", "KeyQ");
       } else {
+        const walking = walker.speed > 0;
         walker.update(camera, dt, move, yaw, pitch, sprint, motion, animated);
+        if (walking && walker.speed === 0 && move.lengthSq() === 0)
+          sound.settle();
       }
     }
     // Start early enough to clear the path at running speed, from either side.
@@ -431,12 +455,29 @@ export function makeWorld(
       gateProgress < 1 &&
       (gateProgress > 0 || camera.position.distanceTo(gateCenter) < 7)
     ) {
+      if (gateProgress === 0 && !tour) sound.gate();
       gateProgress = reducedMotion.matches ? 1 : Math.min(1, gateProgress + dt);
       const swing = T.MathUtils.smoothstep(gateProgress, 0, 1);
       if (gateProgress === 1) fx.invalidate();
       for (const hinge of hinges)
         hinge.rotation.y = swing * hinge.userData.openAngle;
     }
+    const camPos = camera.position;
+    if (
+      ready &&
+      !interiorLoaded &&
+      !interiorPromise &&
+      camPos.distanceTo(workshopDoor) < 18
+    ) {
+      void ensureInterior();
+    }
+    const insideRoom =
+      Math.abs(camPos.x - 1.3) < 4.45 &&
+      camPos.z < -8.7 &&
+      camPos.z > -28 &&
+      camPos.y > 43 &&
+      camPos.y < 51;
+    sound.update(insideRoom, ready && !tour && !document.hidden, elapsed);
     if (body) {
       if (tour || flying || s.original || s.pass !== "beauty")
         body.root.visible = false;
@@ -534,6 +575,20 @@ export function makeWorld(
     previous = performance.now();
     request();
   }
+  // A phone user can start walking on the stick without touching the canvas.
+  // Some mobile browsers first grant audio playback on touch release.
+  const stageElement = canvas.parentElement ?? canvas;
+  function unlockOnGesture(event: Event) {
+    if (!ready || tour || initializing) return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest("a,button,aside")
+    )
+      return;
+    sound.unlock();
+  }
+  stageElement.addEventListener("pointerdown", unlockOnGesture, { signal });
+  stageElement.addEventListener("touchend", unlockOnGesture, { signal });
   canvas.addEventListener(
     "pointerdown",
     (e) => {
@@ -626,6 +681,7 @@ export function makeWorld(
       }
       if (e.target instanceof HTMLElement && e.target.closest("aside")) return;
       if (!e.repeat) {
+        sound.unlock();
         if (code === "KeyV")
           configure({ ...settings, original: !settings.original });
         if (/^Digit[1-4]$/.test(code)) setView(Number(code.slice(-1)) - 1);
@@ -650,6 +706,7 @@ export function makeWorld(
       last = metricsAt = 0;
       if (document.hidden) {
         pauseControls();
+        sound.update(false, false, elapsed);
         finish(null);
       } else request();
     },
@@ -666,7 +723,7 @@ export function makeWorld(
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
   async function loadBody() {
-    const response = await fetch(base + "bodycam/boot.glb", { signal });
+    const response = await cachedFetch(base + "bodycam/boot.glb", signal);
     if (!response.ok) return;
     const model = await loader.parseAsync(await response.arrayBuffer(), base);
     const boot = model.scene.children[0];
@@ -690,6 +747,43 @@ export function makeWorld(
     scene.add(outfit.root);
     request();
   }
+  function ensureInterior() {
+    if (interiorLoaded) return Promise.resolve();
+    if (interiorPromise) return interiorPromise;
+    detail.setStreamingPaused(true);
+    interiorPromise = (async () => {
+      try {
+        const r = await cachedFetch(base + "workshop-interior.glb", signal);
+        if (!r.ok) {
+          interiorLoaded = true;
+          return;
+        }
+        const buffer = await r.arrayBuffer();
+        if (signal.aborted) return;
+        const gltf = await loader.parseAsync(buffer, base);
+        if (signal.aborted) {
+          dispose(gltf.scene);
+          return;
+        }
+        applyDreamMaterials(gltf.scene);
+        scene.add(gltf.scene);
+        detail.add(gltf.scene);
+        interiorLoaded = true;
+        detail.invalidate();
+        fx.invalidate(true);
+        metricsAt = 0;
+        request();
+      } catch (error) {
+        if (!signal.aborted) {
+          console.warn("Workshop interior load failed", error);
+        }
+        interiorPromise = null;
+      } finally {
+        detail.setStreamingPaused(false);
+      }
+    })();
+    return interiorPromise;
+  }
   async function load() {
     const [floor, field, tile] = await Promise.all(
       ["ground.bin", "radiance.bin", "grain.bin"].map((name) =>
@@ -698,6 +792,7 @@ export function makeWorld(
     );
     if (signal.aborted) return;
     ground.heights = new Uint16Array(floor);
+    fx.setGroundMist(buildGroundMistMap(ground.heights));
     void unpack("surface.bin", signal)
       .then((data) => {
         if (!signal.aborted && data.byteLength === ground.heights.length)
@@ -713,7 +808,16 @@ export function makeWorld(
     // Limit simultaneous image decoding and mesh decompression on smaller GPUs.
     let loaded = 0;
     async function loadPart(part: string) {
-      const r = await fetch(base + part + ".glb", { signal });
+      const instFile =
+        part === "flowers" || part === "foliage"
+          ? `${part}-instances.bin`
+          : null;
+      const [r, instData] = await Promise.all([
+        cachedFetch(base + part + ".glb", signal),
+        instFile
+          ? unpack(instFile, signal).catch(() => null)
+          : Promise.resolve(null),
+      ]);
       if (!r.ok) throw Error(part);
       const buffer = await r.arrayBuffer();
       if (signal.aborted) return;
@@ -728,7 +832,7 @@ export function makeWorld(
       }
       applyDreamMaterials(gltf.scene);
       scene.add(gltf.scene);
-      detail.add(gltf.scene);
+      detail.add(gltf.scene, instData);
       loaded++;
       if (loaded < 3) progress(loaded);
       if (loaded === 3) {
@@ -765,6 +869,7 @@ export function makeWorld(
     probe?.dispose();
     queue.dispose();
     timer.reset();
+    sound.dispose();
     body?.dispose();
     air.dispose();
     fx.dispose();
@@ -780,6 +885,7 @@ export function makeWorld(
     toggle,
     stick,
     setBodyMotion,
+    setSound: sound.setEnabled,
     request,
     configure,
     benchmark,

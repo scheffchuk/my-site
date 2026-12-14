@@ -18,6 +18,7 @@ const controls = [
   ["moon", 2, 0.05],
   ["lamps", 2, 0.05],
   ["fog", 1.5, 0.05],
+  ["ao", 1, 0.05],
   ["bloom", 1, 0.05],
   ["reflection", 1.5, 0.05],
   ["foliage", 65, 1],

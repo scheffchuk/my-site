@@ -3,14 +3,14 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Button } from "@ui-sdk/react/button";
 import {
   ArrowLeft,
-  ChevronLeft,
-  ChevronRight,
   Footprints,
   Feather,
   RotateCcw,
   Expand,
   Shrink,
   SlidersHorizontal,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
@@ -20,14 +20,14 @@ import { defaults, empty } from "./graphics";
 import type { Report } from "./benchmark";
 import css from "./dream.module.css";
 const preferenceKey = "skill-hunter:hunters-dream:body-motion";
-function readBodyMotion() {
+const soundKey = "skill-hunter:hunters-dream:sound";
+function readPreference(key: string) {
   try {
-    return localStorage.getItem(preferenceKey) !== "false";
+    return localStorage.getItem(key) !== "false";
   } catch {
     return true;
   }
 }
-const views = ["workshop", "garden", "field", "overlook"] as const;
 export default function Dream() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -38,7 +38,10 @@ export default function Dream() {
   const [hidden, hide] = useState(false);
   const [full, fullscreen] = useState(false);
   const [panel, show] = useState(false);
-  const [bodyMotion, setBodyMotion] = useState(readBodyMotion);
+  const [bodyMotion, setBodyMotion] = useState(() =>
+    readPreference(preferenceKey),
+  );
+  const [sound, setSound] = useState(() => readPreference(soundKey));
   const [reduced, setReduced] = useState(false);
   const [settings, configure] = useState(() => defaults());
   const [stats, measure] = useState(empty);
@@ -137,6 +140,12 @@ export default function Dream() {
       localStorage.setItem(preferenceKey, String(bodyMotion));
     } catch {}
   }, [bodyMotion]);
+  useEffect(() => {
+    game.current?.setSound(sound);
+    try {
+      localStorage.setItem(soundKey, String(sound));
+    } catch {}
+  }, [sound]);
   return (
     <div
       ref={root}
@@ -160,10 +169,13 @@ export default function Dream() {
         </Button>
       )}
       <div className={css.top}>
-        <Link href="/skill-hunter" aria-label="Skill Hunter">
+        <Link
+          href="/skill-hunter"
+          aria-label="Skill Hunter"
+          className={css.back}
+        >
           <ArrowLeft size={17} />
         </Link>
-        <h1>Hunter’s Dream</h1>
         {step === 6 && (
           <div className={css.controls}>
             <Button
@@ -173,6 +185,13 @@ export default function Dream() {
               onClick={() => show((v) => !v)}
             >
               <SlidersHorizontal />
+            </Button>
+            <Button
+              title={t(sound ? "mute" : "unmute")}
+              aria-label={t(sound ? "mute" : "unmute")}
+              onClick={() => setSound((on) => !on)}
+            >
+              {sound ? <Volume2 /> : <VolumeX />}
             </Button>
             <Button
               title={t(flying ? "walk" : "fly")}
@@ -234,39 +253,34 @@ export default function Dream() {
               }}
             />
           )}
-          <div className={css.nav}>
-            <Button
-              aria-label={t("prev")}
-              onClick={() => game.current?.setView(view - 1)}
-            >
-              <ChevronLeft />
-            </Button>
-            <span aria-live="polite">
-              <small>0{view + 1} / 04</small>
-              {t(views[view])}
-            </span>
-            <Button
-              aria-label={t("next")}
-              onClick={() => game.current?.setView(view + 1)}
-            >
-              <ChevronRight />
-            </Button>
-          </div>
           <div className={css.hints}>
-            <kbd>WASD</kbd>
-            {t("move")} <kbd>Shift</kbd>
-            {t("run")} <kbd>1–4</kbd>
-            {t("views")} <kbd>F</kbd>
-            {t(flying ? "walk" : "fly")}{" "}
+            <span>
+              <kbd>WASD</kbd>
+              {t("move")}
+            </span>
+            <span>
+              <kbd>Shift</kbd>
+              {t("run")}
+            </span>
+            <span>
+              <kbd>1–4</kbd>
+              {t("views")}
+            </span>
+            <span>
+              <kbd>F</kbd>
+              {t(flying ? "walk" : "fly")}
+            </span>
             {flying && (
-              <>
+              <span>
                 <kbd>Q E</kbd>
                 {t("height")}
-              </>
+              </span>
             )}
-            <kbd>H</kbd>
-            {t("hide")}
-            <span>{t("look")}</span>
+            <span>
+              <kbd>H</kbd>
+              {t("hide")}
+            </span>
+            <span className={css.lookHint}>{t("look")}</span>
           </div>
           <div
             className={css.stick}

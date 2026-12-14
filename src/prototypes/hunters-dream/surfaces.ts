@@ -1,6 +1,6 @@
 import * as T from "three";
-import { fieldShader } from "./radiance";
-import { sampleSky } from "./moon";
+import { fieldShader, workshopMoonShader } from "./radiance";
+import { projectMoon, sampleSky } from "./moon";
 import { passes, skies, type Settings } from "./graphics";
 
 export function lighting() {
@@ -24,6 +24,7 @@ export function lighting() {
     depthNear: { value: null as T.Texture | null },
     depthFar: { value: null as T.Texture | null },
     shadowSize: { value: 0 },
+    lens: { value: new T.Vector2() },
   };
 }
 export type Lighting = ReturnType<typeof lighting>;
@@ -46,26 +47,61 @@ export function updateLights(
 
 const vertex = /* glsl */ `
 uniform float clock,wind;
+uniform vec2 lens;
 const int kind=SURFACE_KIND;
 varying vec3 world,surface;
 varying vec4 bake;
 varying vec2 coord;
+${projectMoon}
+#if SURFACE_KIND == 6 || SURFACE_KIND == 8
+attribute float swayWeight;
+#endif
+#ifdef FLOWER_INSTANCED
+attribute vec4 instanceBake;
+attribute vec2 instanceSlope;
+#else
+#include <batching_pars_vertex>
+#endif
 void main(){
- vec4 p=modelMatrix*vec4(position,1.);
+ #ifdef FLOWER_INSTANCED
+  mat4 basis=modelMatrix*instanceMatrix;
+  vec4 p=basis*vec4(position,1.);
+  vec3 baseOrigin=(basis*vec4(0.,0.,0.,1.)).xyz;
+  p.y+=instanceSlope.x*(p.x-baseOrigin.x)+instanceSlope.y*(p.z-baseOrigin.z);
+  bake=instanceBake;
+ #else
+  #include <batching_vertex>
+  mat4 basis=modelMatrix;
+  #ifdef USE_BATCHING
+   basis=modelMatrix*batchingMatrix;
+  #endif
+  vec4 p=basis*vec4(position,1.);
+  bake=color;
+ #endif
  coord=uv;
- bake=color;
- surface=normalize(mat3(modelMatrix)*normal);
- if(kind==6||kind==8){
-  float sway=sin(dot(p.xz,vec2(.87,.46))+clock*1.27)+.45*sin(p.z*1.54-clock*1.6);
-  // Petal and stem UVs occupy unrelated parts of the texture atlas.
-  // Deform coincident vertices together to keep the flower heads attached.
-  p.xz+=wind*vec2(.031,.012)*sway*(.73+.23*sin(p.y*3.2+clock));
+ surface=normalize(mat3(basis)*normal);
+ #if SURFACE_KIND == 6 || SURFACE_KIND == 8
+ {
+  // Calm night breeze: short spatial waves break up lockstep motion so
+  // individual flower heads and leaf tips nod independently while roots and
+  // lower stems (swayWeight == 0) stay firmly planted.
+  float wave=sin(dot(p.xz,vec2(1.45,.95))+clock*1.05)+.55*sin(dot(p.xz,vec2(-1.1,1.65))+clock*1.45);
+  float detail=sin(dot(p.xz,vec2(3.7,-2.9))+p.y*2.6+clock*2.25);
+  vec2 bend=wind*swayWeight*(vec2(.011,.006)*wave+vec2(.0045,-.0035)*detail);
+  p.xz+=bend;
+  p.y-=.35*dot(bend,bend);
  }
+ #endif
  world=p.xyz;
- gl_Position=projectionMatrix*viewMatrix*p;
+ #if SURFACE_KIND == 2
+  gl_Position=projectMoon(p,uv,lens);
+ #else
+  gl_Position=projectionMatrix*viewMatrix*p;
+ #endif
 }`;
 const fragment = /* glsl */ `
 ${fieldShader}
+${workshopMoonShader}
 uniform samplerCube probeMap;
 uniform sampler2D grainMap,finishMap;
 uniform float finishMean,heightScale;
@@ -170,7 +206,10 @@ void main(){
  if(kind>0 && kind<=5){
   if(kind==1)c=c*.56*ice+night*(variant==2?.7:.018);
   if(kind==2){
-   c=pow(c,vec3(.63))*1.27*(variant==1?vec3(1.28,.105,.035):variant==2?vec3(1.6,1.,.4):vec3(1.));
+   // Preserve crisp lunar maria contrast and micro-crater relief without blowing
+   // out highlights under tone mapping and bloom.
+   vec3 tint=variant==1?vec3(1.32,.11,.038):variant==2?vec3(1.48,.96,.42):vec3(1.06,1.,.89);
+   c=pow(max(c,vec3(0.)),vec3(.95))*1.04*tint;
    alpha=texel.a;
   }
   if(kind==3){c=mix(c,vec3(dot(c,vec3(.28,.58,.14))),.51)*.44*ice+night*.14;alpha=texel.a*.82;}
@@ -186,7 +225,8 @@ void main(){
    n=bump(frame,uv,grain.xy*.46);
   #endif
   vec3 l=normalize(vec3(-.10,.52,-1.));
-  float shade=moonShadow(geometric);
+  float winMoon=workshopMoon(world);
+  float shade=max(moonShadow(geometric),winMoon*.92);
   float mask=0.;
   if(fine>.5 && finishMean>=0.){
     vec2 finishData=texture2D(finishMap,uv).rg;
@@ -230,24 +270,34 @@ void main(){
   bounce*=mix(1.,.58,interior);
   if(variant==2)bounce+=vec3(.32,.22,.16)*(1.-.9*interior);
   float pulse=.97+.045*sin(clock*7.+world.x)+.025*sin(clock*13.15+world.z*2.);
-  float flame=0.;
-  if(variant==3){
-    vec3 off=max(abs(world-vec3(1.,46.,-18.))-vec3(4.6,3.,10.),vec3(0.));
-    flame=2.4*exp(-.28*length(off))*(.93+.13*sin(clock*5.+world.z));
-    c*=1.-.32*smoothstep(.55,1.7,flame);
-  }
   // Magnitude stores attenuated power. The direction drives both diffuse
   // wrap and a view-dependent reflection, even on a large, flat polygon.
   vec4 field=lightAt(world+.16*geometric);
   vec3 local=field.gba;
   float m=length(local);
-  vec3 lamp=warm*c*(.51*bake.b*heat+flame);
+  vec3 lamp=warm*c*(.51*bake.b*heat);
   if(m>.0001){
     vec3 toward=local/m;
     float power=min(6.,1.45*m/max(.08,1.-m))*heat*pulse;
     float face=max(dot(toward,n),0.);
     float glint=pow(max(dot(n,normalize(toward+v)),0.),mix(96.,7.,rough*rough));
     lamp+=warm*power*(c*(.18+1.2*face)+gloss*glint*(1.1-rough)*.54);
+  }
+  // Workshop fireplace hearth firelight (centered inside the right-wall firebox).
+  if(interior>.01 && heat>.01){
+    vec3 hPos=vec3(4.56,44.18,-18.38);
+    vec3 hVec=hPos-world;
+    float hDist=length(hVec);
+    if(hDist<9.5){
+      vec3 hDir=hVec/max(.001,hDist);
+      float hPulse=.87+.11*sin(clock*6.3)+.065*sin(clock*11.7+1.4)+.045*cos(clock*17.9);
+      float hAtten=(1.-smoothstep(2.2,9.5,hDist))/(1.+.46*hDist*hDist);
+      float hFace=max(dot(hDir,n),0.);
+      float hWrap=.16+.84*hFace;
+      float hGlint=pow(max(dot(n,normalize(hDir+v)),0.),mix(64.,8.,rough*rough));
+      vec3 hearthColor=vec3(1.22,.39,.085);
+      lamp+=hearthColor*(4.4*hAtten*hPulse*heat*interior)*(c*hWrap+gloss*hGlint*(1.1-rough)*.45);
+    }
   }
   vec3 r=reflect(-v,n);
   vec3 reflected=mix(night*.12,ice*.28,smoothstep(-.32,.58,r.y))*(.2+.8*bake.a);
@@ -258,6 +308,7 @@ void main(){
   vec3 indirect=c*bounce+reflected*(f0+(.56-f0)*pow(1.-nv,5.))*(1.-rough)*gloss;
   vec3 result=indirect*ao*ao+lamp*mix(.32,1.,ao);
   result+=ice*direct*shade*moonPower*(variant==2?2.2:1.8)*ao;
+  if(winMoon>.001)result+=ice*c*winMoon*moonPower*.38*ao;
   if(kind==6){
     float petal=step(uv.x,.26)*step(uv.y,.31);
     float centre=petal*smoothstep(.13,.30,uv.y);
@@ -265,14 +316,47 @@ void main(){
     result+=c*gray*ao*(.43+petal*transmission);
     result+=centre*c*vec3(.18,.093,.019)*ao;
   }
-  if(kind==7)result+=texel.rgb*warm*(1.5*heat+flame*1.8)*pulse;
+  if(kind==7)result+=texel.rgb*warm*(1.5*heat)*pulse;
   if(kind==10)result+=texel.rgb*warm*(.24+2.8*smoothstep(.07,.44,gray))*pulse*heat;
+  if(kind==11){
+    // Workshop clerestory & fanlight window glass — glows from both inside and outside.
+    bool camIn=cameraPosition.x>-4.2 && cameraPosition.x<6.4 && cameraPosition.z<-8.6 && cameraPosition.z>-29.6 && cameraPosition.y>42.5 && cameraPosition.y<51.5;
+    vec3 paneGlow=mix(vec3(.78,.89,1.),ice,.58);
+    if(variant==1)paneGlow=mix(vec3(1.3,.32,.22),ice,.5);
+    if(variant==2)paneGlow=mix(vec3(1.45,1.08,.68),ice,.5);
+    float paneMask=.44+.56*smoothstep(.05,.48,gray);
+    float facing=.65+.35*nv;
+    if(camIn){
+      result=paneGlow*paneMask*(2.65*moonPower+.32)*facing;
+    }else{
+      // Outside view: luminous moonlit sky sheen + subtle warm interior hint.
+      result=result*.28+(paneGlow*(1.75*moonPower+.24)+warm*(.30*heat))*paneMask*facing;
+    }
+  }
+  if(kind==12){
+    // Burning wood & glowing coals inside the Workshop fireplace iron brazier.
+    float coals=smoothstep(.04,.42,gray);
+    float flicker=.82+.18*sin(clock*5.4+world.z*9.2)+.12*cos(clock*10.8+world.x*13.0);
+    vec3 ember=mix(vec3(1.2,.16,.012),vec3(3.6,1.35,.22),coals);
+    result+=ember*(.65+1.45*coals)*flicker*heat;
+  }
+  if(kind==13){
+    // Exterior Workshop windows (mat_239: doorway fanlights, side windows, roof tower lancets).
+    vec3 paneGlow=mix(vec3(.72,.86,1.),ice,.55);
+    if(variant==1)paneGlow=mix(vec3(1.15,.26,.18),ice,.5);
+    if(variant==2)paneGlow=mix(vec3(1.35,.98,.58),ice,.5);
+    float paneMask=.28+.72*smoothstep(.03,.38,gray);
+    float lower=1.-smoothstep(49.2,52.5,world.y);
+    float facing=.55+.45*nv;
+    vec3 tint=paneGlow*(.58*moonPower+.14)+warm*(.26*heat*lower);
+    result=result*.45+tint*paneMask*facing;
+  }
   float veil=1.-exp(-.00014*pow(max(0.,d-4.),1.84));
   float bank=0.;
   if(mist>.01 && d>4. && world.y<41.){
     float layer=1.-smoothstep(31.,41.,world.y);
     float wisps=textureLod(grainMap,(world.xz+vec2(clock*.2,0.))*.013,4.).a;
-    bank=layer*.32*smoothstep(4.,24.,d)*clamp(2.*wisps-.5,0.,1.);
+    bank=layer*.22*smoothstep(4.,24.,d)*clamp(2.*wisps-.5,0.,1.);
   }
   c=mix(result,night,clamp((veil+bank)*mist*(1.-interior),0.,.94));
  }
@@ -284,8 +368,11 @@ export function enhanced(source: T.ShaderMaterial, light: Lighting) {
   const name = source.name;
   let kind = source.uniforms.kind.value as number;
   if (!kind) {
-    if (/Bushes|Leaves|Plant|Sticks/.test(name)) kind = 8;
+    if (name === "mat_172.001") kind = 11;
+    else if (name === "mat_54.001") kind = 12;
+    else if (name === "mat_239") kind = 13;
     else if (/Metal|Iron|Chain/.test(name)) kind = 9;
+    else if (/Bushes|Leaves|Plant|Sticks/.test(name)) kind = 8;
     else if (/Lamp|Candle Wax/.test(name)) kind = 10;
   }
   const finish =

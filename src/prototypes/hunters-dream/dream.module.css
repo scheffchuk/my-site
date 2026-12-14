@@ -37,15 +37,12 @@
     radial-gradient(ellipse, transparent 56%, hsl(var(--background) / 0.33));
 }
 .top,
-.controls,
-.nav,
-.hints {
+.controls {
   display: flex;
   align-items: center;
   gap: 10px;
 }
 .top,
-.nav,
 .loading,
 .hints {
   position: absolute;
@@ -57,16 +54,11 @@
   right: 3vw;
   pointer-events: none;
 }
-.top h1,
-.nav span,
 .loading {
   font:
     normal 26px/1.12 Georgia,
     serif;
   letter-spacing: 0.055em;
-}
-.top h1 {
-  margin-left: 5px;
 }
 .controls {
   margin-left: auto;
@@ -82,6 +74,7 @@
   border-radius: 50%;
   width: 44px;
   height: 44px;
+  flex-shrink: 0;
   cursor: pointer;
   pointer-events: auto;
   backdrop-filter: blur(9px);
@@ -96,30 +89,36 @@
   background: hsl(var(--background) / 0.88);
   border-color: hsl(var(--foreground) / 0.9);
 }
-.nav {
-  left: 50%;
-  bottom: max(62px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  text-align: center;
-  gap: 22px;
+.stage a.back {
+  opacity: 0.2;
+  background: hsl(var(--background) / 0.16);
+  border-color: hsl(var(--foreground) / 0.14);
+  backdrop-filter: blur(4px);
+  transition:
+    opacity 0.22s ease,
+    background 0.22s ease,
+    border-color 0.22s ease;
 }
-.nav span {
-  font-size: 21px;
-  min-width: 146px;
-  white-space: nowrap;
-}
-.nav small {
-  letter-spacing: 0.28em;
-  font: 10px/2 monospace;
-  display: block;
-  margin-bottom: 1px;
+.stage a.back:hover,
+.stage a.back:focus-visible {
+  opacity: 0.9;
+  background: hsl(var(--background) / 0.72);
+  border-color: hsl(var(--foreground) / 0.55);
 }
 .hints {
-  bottom: 18px;
-  left: 50%;
-  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  left: 3vw;
   font-size: 12px;
   white-space: nowrap;
+  gap: 6px;
+  pointer-events: none;
+}
+.hints span {
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
 }
 .hints kbd {
@@ -127,7 +126,12 @@
   border: 1px solid hsl(var(--foreground) / 0.47);
   padding: 1px 6px;
   border-radius: 4px;
-  margin-left: 8px;
+  min-width: 52px;
+  text-align: center;
+}
+.lookHint {
+  margin-top: 2px;
+  opacity: 0.78;
 }
 .loading {
   inset: 0;
@@ -173,34 +177,12 @@
   .controls {
     gap: 5px;
   }
-  .top h1 {
-    font-size: clamp(15px, 4.6vw, 23px);
-    max-width: 36vw;
-  }
   .hints {
     display: none;
-  }
-  .nav {
-    bottom: max(20px, env(safe-area-inset-bottom));
-  }
-  .nav span {
-    font-size: 18px;
   }
 }
 .stage[data-clean="true"] > :not(canvas, .stop) {
   display: none;
-}
-.hints span {
-  margin-left: 10px;
-}
-@media (min-width: 801px) and (max-width: 1000px) {
-  .hints {
-    font-size: 10px;
-    gap: 5px;
-  }
-  .hints kbd {
-    margin-left: 2px;
-  }
 }
 .stage[data-testing="true"] canvas {
   object-fit: contain;

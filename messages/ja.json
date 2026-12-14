@@ -189,7 +189,6 @@
     "moon": "月夜の夢",
     "blood": "赤い月",
     "dawn": "日の出",
-    "fire": "炎上 · 実験中",
     "beauty": "最終画像",
     "albedo": "基本色",
     "normals": "法線",
@@ -201,6 +200,7 @@
     "moonlight": "月光",
     "lamps": "ランタン",
     "fog": "霧",
+    "ao": "アンビエントオクルージョン",
     "bloom": "ブルーム",
     "reflection": "反射",
     "foliage": "詳細距離 (m)",
@@ -208,6 +208,8 @@
     "gate": "門",
     "gpu": "WebGPUテスト · 1080p",
     "invalidTest": "WebGL の描画エラーが発生したため、この測定結果は無効です。",
-    "gpuError": "WebGPUは利用できません"
+    "gpuError": "WebGPUは利用できません",
+    "mute": "ミュート",
+    "unmute": "音声を有効にする"
   }
 }

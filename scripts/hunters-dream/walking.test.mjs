@@ -9,6 +9,7 @@ import {
   trailheads,
   walkingFov,
 } from "../../src/prototypes/hunters-dream/walking.ts";
+import { footstepProfile } from "../../src/prototypes/hunters-dream/audio.ts";
 
 const still = new Vector2();
 const forward = new Vector2(0, -1);
@@ -228,4 +229,27 @@ test("gate traversal never drops a swinging boot by a whole stair", () => {
     );
   }
   assert.ok(walker.feet.x > 10);
+});
+
+test("walking emits alternating surface-aware step events matching audio profiles", () => {
+  const { walker, step } = rig(floor(4));
+  const events = [];
+  walker.onStep = (event) => events.push(event);
+  for (let i = 0; i < 120; i++) step();
+  assert.ok(events.length >= 3);
+  assert.ok(events.every((e) => e.surface === 4 && e.intensity > 0));
+  for (let i = 1; i < events.length; i++) {
+    assert.equal(events[i].side, -events[i - 1].side);
+  }
+  const names = [1, 2, 3, 4, 5, 6, 7].map((id) => footstepProfile(id).name);
+  assert.deepEqual(names, [
+    "stone",
+    "earth",
+    "grass",
+    "wood",
+    "carpet",
+    "stairs",
+    "gravel",
+  ]);
+  assert.equal(footstepProfile(0).name, "stone");
 });

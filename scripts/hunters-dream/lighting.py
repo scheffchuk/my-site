@@ -1,7 +1,8 @@
-"""Bake visibility and one diffuse bounce into the existing vertex channels."""
+"""Bake visibility and multi-bounce diffuse GI into the existing vertex channels."""
 
 import gzip
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -31,6 +32,7 @@ field = np.frombuffer(gzip.decompress(Path("radiance.bin").read_bytes()), "u1")
 field = field.reshape(200, 80, 240, 4)
 sun = np.array([-0.10, 0.52, -1], "f")
 sun /= np.linalg.norm(sun)
+bounces = max(1, int(os.environ.get("DREAM_BOUNCES", "2")))
 Path("light").mkdir(exist_ok=True)
 
 
@@ -88,41 +90,61 @@ def bake(pos, normal, vegetation):
         direction = sun + radius * np.array([np.cos(angle), np.sin(angle), 0])
         direct += (trace(origin, direction, 120) > 119) / rays_sun
 
-    # Orient a cosine-weighted Fibonacci hemisphere at each surface. First
-    # hits return the material's reflected skylight and warm irradiance.
-    sign = np.where(normal[:, 2] >= 0, 1, -1).astype("f")
-    a = -1 / (sign + normal[:, 2])
-    x, y = normal[:, 0], normal[:, 1]
-    tangent = np.column_stack([1 + sign * x * x * a, sign * x * y * a, -sign * x])
-    bitangent = np.cross(normal, tangent)
+    # Orient a cosine-weighted Fibonacci hemisphere at each surface and follow
+    # multi-bounce diffuse paths for indirect skylight and warm lantern bounce.
     sky = np.zeros(count, "f")
     warm = np.zeros(count, "f")
     rays_sky = 6 if vegetation else 24
-    for i in range(rays_sky):
-        angle = 2.399963 * i
-        radius = np.sqrt((i + 0.5) / rays_sky)
-        direction = (
-            normal * np.sqrt(1 - radius**2)
+    max_bounces = 1 if vegetation else bounces
+
+    def hemisphere_dir(nrm, index, total):
+        sign = np.where(nrm[:, 2] >= 0, 1, -1).astype("f")
+        a = -1 / (sign + nrm[:, 2])
+        x, y = nrm[:, 0], nrm[:, 1]
+        tangent = np.column_stack([1 + sign * x * x * a, sign * x * y * a, -sign * x])
+        bitangent = np.cross(nrm, tangent)
+        angle = 2.399963 * index
+        radius = np.sqrt((index + 0.5) / total)
+        return (
+            nrm * np.sqrt(1 - radius**2)
             + tangent * (radius * np.cos(angle))
             + bitangent * (radius * np.sin(angle))
         )
-        hit = trace(origin, direction, 24, hits=True)
-        ids = hit["primID"]
-        visible = ids < 0
-        sky += visible * (0.18 + 0.63 * np.clip(direction[:, 1], 0, 1))
-        contact = ~visible
-        if not contact.any():
-            continue
-        d = direction[contact]
-        n = unit(hit["Ng"][contact])
-        n[dot(n, d) > 0] *= -1
-        point = origin[contact] + hit["tfar"][contact, None] * d + 0.16 * n
-        moon, local, power = incoming(point)
-        reflect = albedo[ids[contact]]
-        moonlight = moon * (n @ sun).clip(0, 1)
-        sky[contact] += (0.24 + 1.85 * moonlight) * reflect[:, 0]
-        lamp = (0.16 * power + dot(n, local).clip(0, 1)) / np.maximum(0.1, 1 - power)
-        warm[contact] += (1.45 * lamp).clip(0, 5) * reflect[:, 1]
+
+    for i in range(rays_sky):
+        active = np.arange(count)
+        cur_origin = origin
+        cur_dir = hemisphere_dir(normal, i, rays_sky)
+        throughput = np.ones((count, 2), "f")
+        for depth in range(max_bounces):
+            hit = trace(cur_origin, cur_dir, 24, hits=True)
+            ids = hit["primID"]
+            visible = ids < 0
+            if visible.any():
+                sky[active[visible]] += (
+                    (0.18 + 0.63 * np.clip(cur_dir[visible, 1], 0, 1))
+                    * throughput[visible, 0]
+                )
+            contact = ~visible
+            if not contact.any():
+                break
+            d = cur_dir[contact]
+            n = unit(hit["Ng"][contact])
+            n[dot(n, d) > 0] *= -1
+            point = cur_origin[contact] + hit["tfar"][contact, None] * d + 0.16 * n
+            moon, local, power = incoming(point)
+            reflect = albedo[ids[contact]]
+            throughput = throughput[contact] * reflect
+            active = active[contact]
+            moonlight = moon * (n @ sun).clip(0, 1)
+            sky[active] += (0.24 + 1.85 * moonlight) * throughput[:, 0]
+            lamp = (0.16 * power + dot(n, local).clip(0, 1)) / np.maximum(
+                0.1, 1 - power
+            )
+            warm[active] += (1.45 * lamp).clip(0, 5) * throughput[:, 1]
+            if depth + 1 < max_bounces:
+                cur_origin = point
+                cur_dir = hemisphere_dir(n, (i * 7 + depth * 13) % rays_sky, rays_sky)
 
     sky /= rays_sky
     warm /= rays_sky
