@@ -1,0 +1,354 @@
+.stage {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  user-select: none;
+  touch-action: none;
+  overflow: hidden;
+  color-scheme: dark;
+}
+:global(header[data-prototype-chrome]):has(+ main .stage) {
+  display: none;
+}
+.stage canvas,
+.shade {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  touch-action: none;
+  outline: none;
+  cursor: grab;
+}
+.stage canvas:active {
+  cursor: grabbing;
+}
+.shade {
+  pointer-events: none;
+  background:
+    linear-gradient(
+      hsl(var(--background) / 0.63),
+      transparent 19%,
+      transparent 74%,
+      hsl(var(--background) / 0.72)
+    ),
+    radial-gradient(ellipse, transparent 56%, hsl(var(--background) / 0.33));
+}
+.top,
+.controls,
+.nav,
+.hints {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.top,
+.nav,
+.loading,
+.hints {
+  position: absolute;
+  text-shadow: 0 1px 6px hsl(var(--background));
+}
+.top {
+  top: max(24px, env(safe-area-inset-top));
+  left: 3vw;
+  right: 3vw;
+  pointer-events: none;
+}
+.top h1,
+.nav span,
+.loading {
+  font:
+    normal 26px/1.12 Georgia,
+    serif;
+  letter-spacing: 0.055em;
+}
+.top h1 {
+  margin-left: 5px;
+}
+.controls {
+  margin-left: auto;
+}
+.stage a,
+.stage button,
+.stick {
+  border: 1px solid hsl(var(--foreground) / 0.38);
+  background: hsl(var(--background) / 0.6);
+  color: inherit;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+  pointer-events: auto;
+  backdrop-filter: blur(9px);
+}
+.stage button svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.45;
+}
+.stage button:hover,
+.stage a:hover {
+  background: hsl(var(--background) / 0.88);
+  border-color: hsl(var(--foreground) / 0.9);
+}
+.nav {
+  left: 50%;
+  bottom: max(62px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  text-align: center;
+  gap: 22px;
+}
+.nav span {
+  font-size: 21px;
+  min-width: 146px;
+  white-space: nowrap;
+}
+.nav small {
+  letter-spacing: 0.28em;
+  font: 10px/2 monospace;
+  display: block;
+  margin-bottom: 1px;
+}
+.hints {
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  white-space: nowrap;
+  gap: 8px;
+}
+.hints kbd {
+  background: hsl(var(--background) / 0.72);
+  border: 1px solid hsl(var(--foreground) / 0.47);
+  padding: 1px 6px;
+  border-radius: 4px;
+  margin-left: 8px;
+}
+.loading {
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 24px;
+  pointer-events: none;
+  text-align: center;
+  font-size: 19px;
+}
+.loading progress {
+  width: 200px;
+  height: 4px;
+  accent-color: currentColor;
+}
+.stick {
+  display: none;
+}
+@media (pointer: coarse), (max-width: 800px) {
+  .stick {
+    display: grid;
+    position: absolute;
+    width: 96px;
+    height: 96px;
+    bottom: 100px;
+    left: 20px;
+  }
+  .stick::before {
+    content: "";
+    height: 36px;
+    width: 36px;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    background: hsl(var(--foreground) / 0.21);
+    transform: var(--offset, none);
+  }
+  .top {
+    top: max(16px, env(safe-area-inset-top));
+  }
+  .top,
+  .controls {
+    gap: 5px;
+  }
+  .top h1 {
+    font-size: clamp(15px, 4.6vw, 23px);
+    max-width: 36vw;
+  }
+  .hints {
+    display: none;
+  }
+  .nav {
+    bottom: max(20px, env(safe-area-inset-bottom));
+  }
+  .nav span {
+    font-size: 18px;
+  }
+}
+.stage[data-clean="true"] > :not(canvas, .stop) {
+  display: none;
+}
+.hints span {
+  margin-left: 10px;
+}
+@media (min-width: 801px) and (max-width: 1000px) {
+  .hints {
+    font-size: 10px;
+    gap: 5px;
+  }
+  .hints kbd {
+    margin-left: 2px;
+  }
+}
+.stage[data-testing="true"] canvas {
+  object-fit: contain;
+}
+.stage .stop {
+  position: absolute;
+  right: 20px;
+  bottom: 16px;
+  width: auto;
+  padding: 0 18px;
+  border-radius: 30px;
+  font-size: 13px;
+  z-index: 4;
+}
+.panel {
+  position: absolute;
+  z-index: 3;
+  right: max(12px, 3vw);
+  top: max(14px, env(safe-area-inset-top));
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top));
+  width: min(350px, calc(100vw - 24px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 14px 18px 20px;
+  border: 1px solid hsl(var(--foreground) / 0.22);
+  border-radius: 16px;
+  background: hsl(var(--background) / 0.96);
+  color: hsl(var(--foreground));
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  scrollbar-width: thin;
+}
+.panelHead,
+.meter,
+.panel label,
+.results div,
+.run {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+.panelHead h2 {
+  font:
+    22px Georgia,
+    serif;
+  letter-spacing: 0.04em;
+}
+.meter {
+  margin: 10px 0 5px;
+}
+.meter strong {
+  font-size: 17px;
+}
+.panel small {
+  display: block;
+  opacity: 0.75;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.panel fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.panel fieldset:disabled {
+  opacity: 0.48;
+}
+.panel label {
+  min-height: 38px;
+  gap: 6px;
+}
+.panel select,
+.panel input {
+  margin-left: auto;
+  color: inherit;
+  accent-color: currentColor;
+  cursor: pointer;
+}
+.panel input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+}
+.panel input[type="range"] {
+  width: 42%;
+}
+.panel output {
+  width: 34px;
+  text-align: right;
+}
+.panel select {
+  background: hsl(var(--background));
+  max-width: 65%;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid hsl(var(--foreground) / 0.23);
+}
+.run {
+  margin: 12px 0;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.run button {
+  flex: 1;
+  font-size: 12px;
+}
+.run button,
+.results a {
+  width: auto;
+  border-radius: 9px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.run button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.results {
+  border-block: 1px solid hsl(var(--foreground) / 0.23);
+  padding: 10px 0;
+  margin-bottom: 6px;
+}
+.results div {
+  display: grid;
+  grid-template-columns: 1fr auto 72px;
+  font-size: 12px;
+  margin: 4px 0;
+}
+.results div span:last-child {
+  text-align: right;
+}
+.results a {
+  margin-top: 12px;
+}
+@media (max-width: 435px) {
+  .top h1 {
+    font-size: clamp(13px, 3.9vw, 16px);
+    max-width: 29vw;
+  }
+  .top,
+  .controls {
+    gap: 3px;
+  }
+  .panel label {
+    min-height: 44px;
+  }
+}

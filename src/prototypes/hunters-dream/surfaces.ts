@@ -1,0 +1,340 @@
+import * as T from "three";
+import { fieldShader } from "./radiance";
+import { sampleSky } from "./moon";
+import { passes, skies, type Settings } from "./graphics";
+
+export function lighting() {
+  const cascade = () => ({ value: new T.Matrix4() });
+  return {
+    radiance: { value: null as T.Data3DTexture | null },
+    grainMap: { value: null as T.DataTexture | null },
+    fine: { value: 1 },
+    probeMap: { value: null as T.CubeTexture | null },
+    hasProbe: { value: 0 },
+    clock: { value: 0 },
+    wind: { value: 1 },
+    variant: { value: 0 },
+    mist: { value: 1 },
+    moonPower: { value: 1 },
+    heat: { value: 1 },
+    specularGain: { value: 0.5 },
+    debugPass: { value: 0 },
+    cascadeNear: cascade(),
+    cascadeFar: cascade(),
+    depthNear: { value: null as T.Texture | null },
+    depthFar: { value: null as T.Texture | null },
+    shadowSize: { value: 0 },
+  };
+}
+export type Lighting = ReturnType<typeof lighting>;
+export function updateLights(
+  light: Lighting,
+  s: Settings,
+  time: number,
+  animate: boolean,
+) {
+  light.clock.value = animate ? time : 0;
+  light.fine.value = +s.detail;
+  light.wind.value = +animate;
+  light.variant.value = skies.indexOf(s.sky);
+  light.mist.value = s.fog;
+  light.moonPower.value = s.moon;
+  light.heat.value = s.lamps;
+  light.specularGain.value = s.reflection;
+  light.debugPass.value = passes.indexOf(s.pass);
+}
+
+const vertex = /* glsl */ `
+uniform float clock,wind;
+const int kind=SURFACE_KIND;
+varying vec3 world,surface;
+varying vec4 bake;
+varying vec2 coord;
+void main(){
+ vec4 p=modelMatrix*vec4(position,1.);
+ coord=uv;
+ bake=color;
+ surface=normalize(mat3(modelMatrix)*normal);
+ if(kind==6||kind==8){
+  float sway=sin(dot(p.xz,vec2(.87,.46))+clock*1.27)+.45*sin(p.z*1.54-clock*1.6);
+  // Petal and stem UVs occupy unrelated parts of the texture atlas.
+  // Deform coincident vertices together to keep the flower heads attached.
+  p.xz+=wind*vec2(.031,.012)*sway*(.73+.23*sin(p.y*3.2+clock));
+ }
+ world=p.xyz;
+ gl_Position=projectionMatrix*viewMatrix*p;
+}`;
+const fragment = /* glsl */ `
+${fieldShader}
+uniform samplerCube probeMap;
+uniform sampler2D grainMap,finishMap;
+uniform float finishMean,heightScale;
+uniform float fine;
+uniform vec2 grainScale;
+uniform float hasProbe;
+uniform sampler2D albedo, relief;
+uniform highp sampler2DShadow depthNear,depthFar;
+uniform mat4 cascadeNear,cascadeFar;
+uniform float cutout,clock,moonPower,mist,heat,specularGain,shadowSize;
+const int kind=SURFACE_KIND;
+uniform int variant,debugPass;
+uniform vec3 finish;
+varying vec3 world,surface;
+varying vec4 bake;
+varying vec2 coord;
+${sampleSky}
+float moonShadow(vec3 n){
+ if(shadowSize<1.)return bake.g;
+ vec4 w=vec4(world+n*.045,1.);
+ vec3 a=(cascadeNear*w).xyz*.5+.5;
+ vec3 b=(cascadeFar*w).xyz*.5+.5;
+ float edge=max(abs(a.x-.5),abs(a.y-.5));
+ float fade=smoothstep(.42,.497,edge);
+ if(max(abs(b.x-.5),abs(b.y-.5))>.495)return bake.g;
+ // Hardware PCF interpolates four comparisons. Sample both cascades
+ // only in the transition zone, keeping the distant edge continuous.
+ a.z-=.00036;b.z-=.00036;
+ float s=0.;
+ if(fade<1.)s+=(1.-fade)*texture(depthNear,a);
+ if(fade>0.)s+=fade*texture(depthFar,b);
+ return mix(bake.g,s,.82);
+}
+// The same cotangent frame orients the recovered height, normal and grain.
+mat3 frameAt(vec3 n,vec2 uv){
+ vec3 dp=dFdx(world),dq=dFdy(world);
+ vec2 s=dFdx(uv),t=dFdy(uv);
+ vec3 a=cross(dq,n),b=cross(n,dp);
+ vec3 x=a*s.x+b*t.x,y=a*s.y+b*t.y;
+ float scale=inversesqrt(max(1.e-14,max(dot(x,x),dot(y,y))));
+ return mat3(x*scale,y*scale,n);
+}
+vec2 displace(vec2 uv,mat3 frame,vec3 eye,float distanceToEye){
+ vec3 local=eye*frame;
+ float amount=heightScale*(1.-smoothstep(3.,10.,distanceToEye))*smoothstep(.055,.32,local.z);
+ vec2 viewShift=local.xy*(amount/max(.23,local.z));
+ vec2 dx=dFdx(uv),dy=dFdy(uv);
+ if(amount<=0.)return uv;
+ // Track the sign change, then interpolate within the last interval. Using
+ // the original UV derivatives keeps the mip level stable at the crossing.
+ int steps=shadowSize>0.?12:5;
+ float dz=1./float(steps);
+ vec2 p=uv+viewShift*.46;
+ float above=1.;
+ for(int i=1;i<=12;i++){
+   p-=viewShift*dz;
+   float diff=1.-float(i)*dz-textureGrad(finishMap,p,dx,dy).g;
+   if(diff<=0.||i==steps) {
+     return p+viewShift*dz*clamp(-diff/max(above-diff,.0001),0.,1.);
+   }
+   above=diff;
+ }
+ return p;
+}
+vec3 bump(mat3 frame,vec2 uv,vec2 pores){
+ vec2 encoded=texture2D(relief,uv).rg;
+ // The extracted BC1 red/green channels were saved through an sRGB transform.
+ // Blue contains masks on some objects. Rebuild the positive hemisphere.
+ #ifdef SRGB_SLOPES
+  encoded=encoded*(encoded*(.305306*encoded+.682171)+.012523);
+ #endif
+ vec2 slope=encoded*2.-1.;
+ #ifdef FLIP_GREEN
+  slope.y=-slope.y;
+ #endif
+ float z=sqrt(max(.18,1.-dot(slope,slope)));
+ slope=slope*finish.z+pores;
+ return normalize(frame*vec3(slope,z));
+}
+void main(){
+ vec2 uv=coord;
+ if(kind==3)uv.x+=clock*.00078;
+ vec3 v=cameraPosition-world;
+ float d=length(v);v/=max(.001,d);
+ vec3 geometric=normalize(surface);
+ if(dot(geometric,v)<0.)geometric=-geometric;
+ #ifdef RELIEF
+  mat3 frame=frameAt(geometric,coord);
+  if(fine>.5 && heightScale>0. && debugPass==0)uv=displace(coord,frame,v,d);
+ #endif
+ vec4 texel=sampleSky(uv);
+ #ifdef CUTOUT
+  if(texel.a<cutout)discard;
+ #endif
+ vec3 c=texel.rgb;
+ vec3 ice=vec3(.52,.76,1.14);
+ vec3 night=vec3(.067,.108,.168);
+ vec3 warm=vec3(1.,.43,.14);
+ if(variant==1){ice=vec3(1.25,.32,.22);night=vec3(.19,.044,.05);}
+ if(variant==2){ice=vec3(1.38,1.01,.59);night=vec3(.51,.36,.265);}
+ float alpha=1.;
+ if(kind>0 && kind<=5){
+  if(kind==1)c=c*.56*ice+night*(variant==2?.7:.018);
+  if(kind==2){
+   c=pow(c,vec3(.63))*1.27*(variant==1?vec3(1.28,.105,.035):variant==2?vec3(1.6,1.,.4):vec3(1.));
+   alpha=texel.a;
+  }
+  if(kind==3){c=mix(c,vec3(dot(c,vec3(.28,.58,.14))),.51)*.44*ice+night*.14;alpha=texel.a*.82;}
+  if(kind==4)c=mix(c*.33,night,.57);
+  if(kind==5)c=mix(c*.19*ice,night,clamp(.12+mist*(.38+.006*(40.-world.y)),.06,.97));
+ }else{
+  vec3 n=geometric;
+  vec4 grain=vec4(0.);
+  #ifdef RELIEF
+   if(fine>.5 && grainScale.x>0. && d<15.){
+     grain=(texture2D(grainMap,uv*grainScale)-.5)*(1.-smoothstep(3.,15.,d));
+   }
+   n=bump(frame,uv,grain.xy*.46);
+  #endif
+  vec3 l=normalize(vec3(-.10,.52,-1.));
+  float shade=moonShadow(geometric);
+  float mask=0.;
+  if(fine>.5 && finishMean>=0.){
+    vec2 finishData=texture2D(finishMap,uv).rg;
+    mask=(finishData.r-finishMean)*3.;
+    if(heightScale>0.) mask+=.55*(finishData.g-.56);
+    mask=clamp(mask,-.8,.75);
+  }
+  float ao=bake.r*(1.+min(0.,mask)*.34);
+  if(debugPass>0){
+    gl_FragColor=vec4(debugPass==1?c:debugPass==2?n*.5+.5:debugPass==3?vec3(ao):vec3(shade),1.);
+    #include <colorspace_fragment>
+    return;
+  }
+  bool plant=kind==6||kind==8;
+  float nl=max(dot(n,l),0.);
+  float nv=max(dot(n,v),.001);
+  float gray=dot(c,vec3(.26,.62,.12));
+  // Break up the gloss across damp flagstones while keeping mortar dark.
+  float wet=finish.y*(.32+.68*smoothstep(.12,.84,geometric.y));
+  float rough=clamp(finish.x+.1*(gray-.2)-wet*.25-grain.w*.23-mask*.28,.24,.97);
+  float metal=kind==9?.7:0.;
+  float cavity=smoothstep(.006,.085,gray);
+  c=mix(vec3(gray),c,plant?.78:.66)*(1.-.14*wet)*(1.+.52*grain.z+.27*mask);
+  vec3 h=normalize(l+v);
+  float nh=max(dot(n,h),0.);
+  float a2=pow(rough,4.);
+  // Broaden subpixel highlights as the normal varies across a screen pixel.
+  vec3 nx=dFdx(n),ny=dFdy(n);
+  a2+=min(.085,.055*(dot(nx,nx)+dot(ny,ny)));
+  float q=nh*nh*(a2-1.)+1.;
+  float D=a2/(3.141593*q*q);
+  float k=(rough+1.)*(rough+1.)*.125;
+  float G=1./(4.*mix(nv,1.,k)*mix(nl,1.,k));
+  vec3 f0=mix(vec3(.036),c,metal);
+  vec3 F=f0+(1.-f0)*pow(1.-max(0.,dot(v,h)),5.);
+  float gloss=specularGain*(.34+.66*cavity)*(1.+mask*.8);
+  vec3 direct=((1.-F)*(1.-metal)*c+min(vec3(1.4),D*G*F)*gloss)*nl;
+  if(plant)direct+=c*(.48*max(0.,-dot(n,l))+.32*pow(max(0.,dot(-v,l)),5.));
+  vec3 bounce=(.117+.43*bake.a+.075*n.y)*mix(vec3(.62,.76,1.),ice,.45);
+  float interior=smoothstep(7.8,10.,-world.z)*(1.-smoothstep(26.,29.,-world.z))*(1.-smoothstep(3.5,5.,abs(world.x-1.3)))*smoothstep(41.,43.5,world.y);
+  bounce*=mix(1.,.58,interior);
+  if(variant==2)bounce+=vec3(.32,.22,.16)*(1.-.9*interior);
+  float pulse=.97+.045*sin(clock*7.+world.x)+.025*sin(clock*13.15+world.z*2.);
+  float flame=0.;
+  if(variant==3){
+    vec3 off=max(abs(world-vec3(1.,46.,-18.))-vec3(4.6,3.,10.),vec3(0.));
+    flame=2.4*exp(-.28*length(off))*(.93+.13*sin(clock*5.+world.z));
+    c*=1.-.32*smoothstep(.55,1.7,flame);
+  }
+  // Magnitude stores attenuated power. The direction drives both diffuse
+  // wrap and a view-dependent reflection, even on a large, flat polygon.
+  vec4 field=lightAt(world+.16*geometric);
+  vec3 local=field.gba;
+  float m=length(local);
+  vec3 lamp=warm*c*(.51*bake.b*heat+flame);
+  if(m>.0001){
+    vec3 toward=local/m;
+    float power=min(6.,1.45*m/max(.08,1.-m))*heat*pulse;
+    float face=max(dot(toward,n),0.);
+    float glint=pow(max(dot(n,normalize(toward+v)),0.),mix(96.,7.,rough*rough));
+    lamp+=warm*power*(c*(.18+1.2*face)+gloss*glint*(1.1-rough)*.54);
+  }
+  vec3 r=reflect(-v,n);
+  vec3 reflected=mix(night*.12,ice*.28,smoothstep(-.32,.58,r.y))*(.2+.8*bake.a);
+  if(hasProbe>.5 && (wet>.05||metal>.1)){
+    vec3 env=textureLod(probeMap,r,rough*5.).rgb;
+    reflected=mix(reflected,env,.81);
+  }
+  vec3 indirect=c*bounce+reflected*(f0+(.56-f0)*pow(1.-nv,5.))*(1.-rough)*gloss;
+  vec3 result=indirect*ao*ao+lamp*mix(.32,1.,ao);
+  result+=ice*direct*shade*moonPower*(variant==2?2.2:1.8)*ao;
+  if(kind==6){
+    float petal=step(uv.x,.26)*step(uv.y,.31);
+    float centre=petal*smoothstep(.13,.30,uv.y);
+    float transmission=(.14+.35*max(0.,dot(-v,l)))*shade*moonPower;
+    result+=c*gray*ao*(.43+petal*transmission);
+    result+=centre*c*vec3(.18,.093,.019)*ao;
+  }
+  if(kind==7)result+=texel.rgb*warm*(1.5*heat+flame*1.8)*pulse;
+  if(kind==10)result+=texel.rgb*warm*(.24+2.8*smoothstep(.07,.44,gray))*pulse*heat;
+  float veil=1.-exp(-.00014*pow(max(0.,d-4.),1.84));
+  float bank=0.;
+  if(mist>.01 && d>4. && world.y<41.){
+    float layer=1.-smoothstep(31.,41.,world.y);
+    float wisps=textureLod(grainMap,(world.xz+vec2(clock*.2,0.))*.013,4.).a;
+    bank=layer*.32*smoothstep(4.,24.,d)*clamp(2.*wisps-.5,0.,1.);
+  }
+  c=mix(result,night,clamp((veil+bank)*mist*(1.-interior),0.,.94));
+ }
+ gl_FragColor=vec4(c,alpha);
+ #include <colorspace_fragment>
+}`;
+
+export function enhanced(source: T.ShaderMaterial, light: Lighting) {
+  const name = source.name;
+  let kind = source.uniforms.kind.value as number;
+  if (!kind) {
+    if (/Bushes|Leaves|Plant|Sticks/.test(name)) kind = 8;
+    else if (/Metal|Iron|Chain/.test(name)) kind = 9;
+    else if (/Lamp|Candle Wax/.test(name)) kind = 10;
+  }
+  const finish =
+    kind === 9
+      ? [0.37, 0.32, 1]
+      : /Stone Path|Stairs House|Stone Patch|Island Muddy/.test(name)
+        ? [0.66, 0.86, 0.92]
+        : /Rock|Brick|Tombstone|Stone Wall/.test(name)
+          ? [0.71, 0.4, 1.0]
+          : /Door|Flooring|Wood|Bark|Tree/.test(name)
+            ? [0.64, 0.09, 0.96]
+            : [0.84, 0, 0.8];
+  const clothes = /^Doll Stand (Cloak|Hat|Gloves|Skirt)$/.test(name);
+  const linearSlopes = clothes || name === "Island Muddy";
+  const grainScale = /Flooring|Wood|Door|Tree|Bark/.test(name)
+    ? [7, 1.6]
+    : /Stone|Rock|Brick|Stairs|Island|Tombstone|Pillers|Statue/.test(name)
+      ? [5, 5]
+      : kind === 9 || /Carpet|Cloak|Skirt/.test(name)
+        ? [3, 3]
+        : [0, 0];
+  const material = new T.ShaderMaterial({
+    name,
+    vertexColors: true,
+    side: T.DoubleSide,
+    vertexShader: vertex,
+    fragmentShader: fragment,
+    transparent: source.transparent,
+    depthWrite: source.depthWrite,
+    defines: {
+      ...source.defines,
+      SURFACE_KIND: kind,
+      ...(source.uniforms.cutout.value > 0 ? { CUTOUT: 1 } : {}),
+      ...(!linearSlopes ? { SRGB_SLOPES: 1 } : {}),
+      ...(clothes ? { FLIP_GREEN: 1 } : {}),
+    },
+    uniforms: {
+      ...light,
+      albedo: { value: source.uniforms.albedo.value },
+      relief: { value: source.uniforms.relief.value },
+      cutout: source.uniforms.cutout,
+      kind: { value: kind },
+      finishMap: { value: null },
+      finishMean: { value: -1 },
+      heightScale: { value: 0 },
+      grainScale: { value: new T.Vector2(...grainScale) },
+      finish: { value: new T.Vector3(...finish) },
+    },
+  });
+  material.forceSinglePass = true;
+  return material;
+}
