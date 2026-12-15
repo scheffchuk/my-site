@@ -5,6 +5,7 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 
 import { LocaleHtmlLang } from "@/components/locale-html-lang";
 import { localeHtmlLang, routing } from "@/i18n/routing";
+import { SITE_URL } from "@/lib/seo";
 
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
@@ -19,6 +20,7 @@ export async function generateMetadata({
   }
   const t = await getTranslations({ locale, namespace: "Metadata" });
   return {
+    metadataBase: new URL(SITE_URL),
     title: t("siteTitle"),
     description: t("homeDescription"),
   };
