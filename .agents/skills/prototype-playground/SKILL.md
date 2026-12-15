@@ -31,6 +31,8 @@ Read the matching sibling reference only when your prototype enters that branch:
 
 ### Metadata & Privacy
 - Export `metadata: PrototypeMetadata` from `@/lib/prototypes` (`title`, `description`, `tags`, `createdAt`, `updatedAt`, optional `private`).
+- Keep `description` concise and punchy (~30–40 chars) so it fits a single gallery card line without ellipsis (e.g. `"Hunter's Dream in the browser, 60fps"`).
+- Keep `tags` to 2–3 lowercase entries covering the prototype **type** first and its **main technologies** after (e.g. `["3d", "webgpu", "three.js"]`, `["interaction", "motion", "css-3d"]`); avoid style/camera/origin labels like `first-person` or `remix`.
 - Keep `metadata.ts` English-only; put gallery and chrome strings in all 4 `messages/*.json` files.
 - Bump `updatedAt` on every edit (gallery sorts newest-first by `createdAt`).
 - **Public by default**. Set `private: true` to opt out: production returns 404, omits the prototype from gallery, `generateStaticParams`, and `src/app/sitemap.ts`, and sets `robots: { index: false, follow: false }` (direct URL remains accessible in `next dev` with a "Private" badge).
