@@ -4,21 +4,31 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { streamMusic } from "../../src/prototypes/hunters-dream/music.ts";
 
-const url = "/prototypes/hunters-dream/dream.m4a";
-const file = readFileSync(new URL("../../public" + url, import.meta.url));
+const base = "/prototypes/hunters-dream/";
+const url = base + "dream.m4a";
+const load = (path) =>
+  readFileSync(new URL("../../public" + path, import.meta.url));
+const file = load(url);
+const field = load(base + "first-hunter.m4a");
 
-test("the opening range contains a complete AAC fragment and a native index", () => {
-  assert.ok(file.length < 4_300_000);
-  assert.ok(file.includes("mp4a"));
-  let offset = 0;
-  for (const box of ["ftyp", "moov", "sidx", "moof", "mdat"]) {
-    assert.equal(file.toString("ascii", offset + 4, offset + 8), box);
-    offset += file.readUInt32BE(offset);
+test("each opening range contains a complete AAC fragment and a native index", () => {
+  for (const [data, title, limit] of [
+    [file, "Hunter's Dream", 4_300_000],
+    [field, "The First Hunter", 6_300_000],
+  ]) {
+    assert.ok(data.length < limit);
+    assert.ok(data.includes(title));
+    assert.ok(data.includes("mp4a"));
+    let offset = 0;
+    for (const box of ["ftyp", "moov", "sidx", "moof", "mdat"]) {
+      assert.equal(data.toString("ascii", offset + 4, offset + 8), box);
+      offset += data.readUInt32BE(offset);
+    }
+    assert.ok(offset <= 128 * 1024);
   }
-  assert.ok(offset <= 128 * 1024);
 });
 
-function player(t, respond) {
+function player(t, respond, sourceUrl = url) {
   const track = Object.assign(new EventTarget(), {
     paused: false,
     currentTime: 0,
@@ -51,61 +61,71 @@ function player(t, respond) {
   t.mock.method(URL, "createObjectURL", () => "blob:music");
   const revoke = t.mock.method(URL, "revokeObjectURL", () => {});
   const request = t.mock.method(globalThis, "fetch", respond);
-  const release = streamMusic(track, url);
+  const release = streamMusic(track, sourceUrl);
   t.after(release);
   source.dispatchEvent(new Event("sourceopen"));
   return { track, source, buffer, request, release, revoke };
 }
 
-test("ranges stay bounded, pause on mute and assemble one exact copy for looping", async (t) => {
-  const { track, buffer, request, source } = player(
-    t,
-    async (path, { headers }) => {
-      assert.equal(path, url);
-      const [, start, last] = /bytes=(\d+)-(\d+)/
-        .exec(headers.Range)
-        .map(Number);
-      return new Response(file.subarray(start, last + 1), {
-        status: 206,
-        headers: { "Content-Range": `bytes ${start}-${last}/${file.length}` },
-      });
-    },
-  );
-  const tick = () => track.dispatchEvent(new Event("timeupdate"));
-  tick();
-  await setImmediate();
-  assert.equal(request.mock.callCount(), 1);
-  assert.equal(
-    buffer.appendBuffer.mock.calls[0].arguments[0].byteLength,
-    128 * 1024,
-  );
-  let end = 6;
-  buffer.buffered = { length: 1, end: () => end };
-  track.paused = true;
-  tick();
-  assert.equal(request.mock.callCount(), 1);
-  track.paused = false;
-  track.dispatchEvent(new Event("play"));
-  await setImmediate();
-  end = 12;
-  buffer.dispatchEvent(new Event("updateend"));
-  assert.equal(request.mock.callCount(), 2);
-  for (let i = 0; i < 20 && source.readyState === "open"; i++) {
-    track.currentTime = end - 9.5;
+for (const [trackUrl, data] of [
+  [url, file],
+  [base + "first-hunter.m4a", field],
+]) {
+  test(`bounded ranges pause on mute and assemble one exact copy of ${trackUrl} for looping`, async (t) => {
+    const { track, buffer, request, source } = player(
+      t,
+      async (path, { headers }) => {
+        assert.equal(path, trackUrl);
+        const [, start, last] = /bytes=(\d+)-(\d+)/
+          .exec(headers.Range)
+          .map(Number);
+        return new Response(data.subarray(start, last + 1), {
+          status: 206,
+          headers: { "Content-Range": `bytes ${start}-${last}/${data.length}` },
+        });
+      },
+      trackUrl,
+    );
+    const tick = () => track.dispatchEvent(new Event("timeupdate"));
     tick();
     await setImmediate();
-    end += 13;
+    assert.equal(request.mock.callCount(), 1);
+    assert.equal(
+      buffer.appendBuffer.mock.calls[0].arguments[0].byteLength,
+      128 * 1024,
+    );
+    let end = 6;
+    buffer.buffered = { length: 1, end: () => end };
+    track.paused = true;
+    tick();
+    assert.equal(request.mock.callCount(), 1);
+    track.paused = false;
+    track.dispatchEvent(new Event("play"));
+    await setImmediate();
+    end = 12;
     buffer.dispatchEvent(new Event("updateend"));
-  }
-  assert.equal(source.endOfStream.mock.callCount(), 1);
-  const parts = buffer.appendBuffer.mock.calls.map(({ arguments: [data] }) =>
-    Buffer.from(data),
-  );
-  assert.deepEqual(Buffer.concat(parts), file);
-  track.currentTime = 0;
-  tick();
-  assert.equal(request.mock.callCount(), parts.length);
-});
+    assert.equal(request.mock.callCount(), 2);
+    for (
+      let i = 0;
+      i < Math.ceil(data.length / (128 * 1024)) && source.readyState === "open";
+      i++
+    ) {
+      track.currentTime = end - 9.5;
+      tick();
+      await setImmediate();
+      end += 13;
+      buffer.dispatchEvent(new Event("updateend"));
+    }
+    assert.equal(source.endOfStream.mock.callCount(), 1);
+    const parts = buffer.appendBuffer.mock.calls.map(({ arguments: [data] }) =>
+      Buffer.from(data),
+    );
+    assert.deepEqual(Buffer.concat(parts), data);
+    track.currentTime = 0;
+    tick();
+    assert.equal(request.mock.callCount(), parts.length);
+  });
+}
 
 test("a failed range falls back to native audio once at the same position", async (t) => {
   const { track, buffer, revoke, request } = player(

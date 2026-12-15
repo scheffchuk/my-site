@@ -166,6 +166,21 @@ vec2 displace(vec2 uv,mat3 frame,vec3 eye,float distanceToEye){
  }
  return p;
 }
+float parallaxShadow(vec2 uv,mat3 frame,vec3 lightDir,float distanceToEye){
+  vec3 localL=lightDir*frame;
+  float fade=(1.-smoothstep(3.5,10.,distanceToEye))*smoothstep(.08,.36,localL.z);
+  if(fade<=.01)return 1.;
+  vec2 stepUv=localL.xy*(heightScale*.36/max(.28,localL.z))/3.;
+  float h0=texture2D(finishMap,uv).g;
+  float occ=0.;
+  for(int i=1;i<=3;i++){
+    float fi=float(i);
+    float sampleH=texture2D(finishMap,uv+stepUv*fi).g;
+    float rise=sampleH-h0-fi*.085;
+    occ=max(occ,rise*(1.45-fi*.25));
+  }
+  return 1.-clamp(occ*2.1*fade,0.,.52);
+}
 vec3 bump(mat3 frame,vec2 uv,vec2 pores){
  vec2 encoded=texture2D(relief,uv).rg;
  // The extracted BC1 red/green channels were saved through an sRGB transform.
@@ -181,6 +196,45 @@ vec3 bump(mat3 frame,vec2 uv,vec2 pores){
  slope=slope*finish.z+pores;
  return normalize(frame*vec3(slope,z));
 }
+#ifdef TREE_BARK
+vec3 barkWeights(vec3 gn){
+  vec3 w=pow(abs(gn),vec3(4.));
+  return w/max(w.x+w.y+w.z,1.e-5);
+}
+vec3 barkNormal(vec3 gn,vec3 w,vec2 uvX,vec2 uvY,vec2 uvZ,float strength){
+  vec2 sX=(texture2D(relief,uvX).rg*2.-1.)*strength;
+  vec2 sY=(texture2D(relief,uvY).rg*2.-1.)*strength;
+  vec2 sZ=(texture2D(relief,uvZ).rg*2.-1.)*strength;
+  vec3 nX=vec3(gn.x,gn.y+sX.y,gn.z+sX.x);
+  vec3 nY=vec3(gn.x+sY.x,gn.y,gn.z+sY.y);
+  vec3 nZ=vec3(gn.x+sZ.x,gn.y+sZ.y,gn.z);
+  return normalize(nX*w.x+nY*w.y+nZ*w.z);
+}
+#endif
+float skyHash(vec2 p){
+  vec3 p3=fract(vec3(p.xyx)*.1031);
+  p3+=dot(p3,p3.yzx+33.33);
+  return fract((p3.x+p3.y)*p3.z);
+}
+float skyNoise(vec2 p){
+  vec2 i=floor(p),f=fract(p);
+  vec2 u=f*f*(3.-2.*f);
+  return mix(
+    mix(skyHash(i),skyHash(i+vec2(1.,0.)),u.x),
+    mix(skyHash(i+vec2(0.,1.)),skyHash(i+vec2(1.,1.)),u.x),
+    u.y
+  );
+}
+float skyFbm(vec2 p){
+  float v=0.,a=.5;
+  mat2 rot=mat2(.8,-.6,.6,.8);
+  for(int i=0;i<5;i++){
+    v+=a*skyNoise(p);
+    p=rot*p*2.03+vec2(17.1,31.7);
+    a*=.5;
+  }
+  return v;
+}
 void main(){
  vec2 uv=coord;
  if(kind==3)uv.x+=clock*.00078;
@@ -188,11 +242,19 @@ void main(){
  float d=length(v);v/=max(.001,d);
  vec3 geometric=normalize(surface);
  if(dot(geometric,v)<0.)geometric=-geometric;
- #ifdef RELIEF
-  mat3 frame=frameAt(geometric,coord);
-  if(fine>.5 && heightScale>0. && debugPass==0)uv=displace(coord,frame,v,d);
+ #ifdef TREE_BARK
+  vec3 barkW=barkWeights(geometric);
+  vec2 barkUvX=vec2(world.z*.72,world.y*.56);
+  vec2 barkUvY=world.xz*.65;
+  vec2 barkUvZ=vec2(world.x*.72,world.y*.56);
+  vec4 texel=texture2D(albedo,barkUvX)*barkW.x+texture2D(albedo,barkUvY)*barkW.y+texture2D(albedo,barkUvZ)*barkW.z;
+ #else
+  #ifdef RELIEF
+   mat3 frame=frameAt(geometric,coord);
+   if(fine>.5 && heightScale>0. && debugPass==0)uv=displace(coord,frame,v,d);
+  #endif
+  vec4 texel=sampleSky(uv);
  #endif
- vec4 texel=sampleSky(uv);
  #ifdef CUTOUT
   if(texel.a<cutout)discard;
  #endif
@@ -204,7 +266,35 @@ void main(){
  if(variant==2){ice=vec3(1.38,1.01,.59);night=vec3(.51,.36,.265);}
  float alpha=1.;
  if(kind>0 && kind<=5){
-  if(kind==1)c=c*.56*ice+night*(variant==2?.7:.018);
+  vec3 skyDir=-v;
+  if(kind==1){
+   c=c*.56*ice+night*(variant==2?.7:.018);
+   // Smooth out the pinched zenith pole of the panoramic Skybox UV sphere and
+   // layer subtle, pole-free wind-sheared night clouds overhead.
+   float zenith=smoothstep(.46,.84,skyDir.y);
+   vec3 zenithSky=variant==1
+     ?night*.46+ice*.022
+     :variant==2
+       ?night*.78+ice*.08
+       :night*.34+ice*.018;
+   c=mix(c,zenithSky,zenith);
+   float cloudMask=smoothstep(.42,.74,skyDir.y);
+   if(cloudMask>.001){
+     vec2 cp=skyDir.xz/(skyDir.y+.38);
+     // Gently shear along the horizon wind axis to match Bloodborne's sweeping sky.
+     vec2 windUv=vec2(cp.x*.72+cp.y*.28,-cp.x*.28+cp.y*.72)*vec2(1.15,2.15);
+     vec2 drift=vec2(clock*.009,-clock*.0035);
+     float base=skyFbm(windUv+drift);
+     float detail=skyFbm(windUv*1.85-drift*.6+vec2(base*.45,-base*.25));
+     float cover=smoothstep(.36,.78,base*.62+detail*.38);
+     vec3 moonDir=normalize(vec3(-.10,.52,-1.));
+     float moonSide=pow(max(0.,dot(skyDir,moonDir)),2.6);
+     vec3 cloudDark=zenithSky*.55;
+     vec3 cloudEdge=mix(night*.58+ice*.065,ice*.18+night*.32,moonSide*.75+.25);
+     vec3 cloudCol=mix(cloudEdge,cloudDark,smoothstep(.44,.82,base));
+     c=mix(c,cloudCol,cover*cloudMask*.65);
+   }
+  }
   if(kind==2){
    // Preserve crisp lunar maria contrast and micro-crater relief without blowing
    // out highlights under tone mapping and bloom.
@@ -212,21 +302,38 @@ void main(){
    c=pow(max(c,vec3(0.)),vec3(.95))*1.04*tint;
    alpha=texel.a;
   }
-  if(kind==3){c=mix(c,vec3(dot(c,vec3(.28,.58,.14))),.51)*.44*ice+night*.14;alpha=texel.a*.82;}
+  if(kind==3){
+   // Feather out the cylindrical Clouds dome well above the horizon before its pinched zenith cap.
+   float capFade=1.-smoothstep(.42,.68,skyDir.y);
+   c=mix(c,vec3(dot(c,vec3(.28,.58,.14))),.51)*.44*ice+night*.14;
+   alpha=texel.a*.82*capFade;
+   if(alpha<.002)discard;
+  }
   if(kind==4)c=mix(c*.33,night,.57);
   if(kind==5)c=mix(c*.19*ice,night,clamp(.12+mist*(.38+.006*(40.-world.y)),.06,.97));
  }else{
   vec3 n=geometric;
   vec4 grain=vec4(0.);
-  #ifdef RELIEF
+  #ifdef TREE_BARK
+   n=barkNormal(geometric,barkW,barkUvX,barkUvY,barkUvZ,finish.z);
+  #elif defined(RELIEF)
    if(fine>.5 && grainScale.x>0. && d<15.){
-     grain=(texture2D(grainMap,uv*grainScale)-.5)*(1.-smoothstep(3.,15.,d));
+     // Surface-aware micro-detail: stretch grain softly along timber/bark fibers
+     // while keeping isotropic mineral grit on stone, cobbles, and masonry.
+     float woodLike=smoothstep(.64,.82,finish.x)*(1.-smoothstep(.05,.22,finish.y));
+     vec2 gScale=grainScale*mix(vec2(1.,1.),vec2(.75,1.85),woodLike);
+     grain=(texture2D(grainMap,uv*gScale)-.5)*(1.-smoothstep(3.,15.,d));
    }
-   n=bump(frame,uv,grain.xy*.46);
+   n=bump(frame,uv,grain.xy*.48);
   #endif
   vec3 l=normalize(vec3(-.10,.52,-1.));
   float winMoon=workshopMoon(world);
   float shade=max(moonShadow(geometric),winMoon*.92);
+  #if defined(RELIEF) && !defined(TREE_BARK)
+   if(fine>.5 && heightScale>0. && shade>.02 && d<10. && debugPass==0){
+     shade*=parallaxShadow(uv,frame,l,d);
+   }
+  #endif
   float mask=0.;
   if(fine>.5 && finishMean>=0.){
     vec2 finishData=texture2D(finishMap,uv).rg;
@@ -244,12 +351,31 @@ void main(){
   float nl=max(dot(n,l),0.);
   float nv=max(dot(n,v),.001);
   float gray=dot(c,vec3(.26,.62,.12));
+  // World-space macro breakup de-tiles long stone walls, stairs, and cobbles
+  // using two incommensurate octaves of the shared grain texture.
+  float macroVal=0., macroWet=0.;
+  vec3 macroTint=vec3(1.);
+  if(kind==0 && fine>.5){
+    vec2 wp=abs(geometric.y)>.6?world.xz:vec2(world.x+world.z,world.y);
+    float m1=texture2D(grainMap,wp*.085).z-.5;
+    vec2 wp2=vec2(wp.x*.8-wp.y*.6,wp.x*.6+wp.y*.8);
+    float m2=texture2D(grainMap,wp2*.21+vec2(.37,.61)).w-.5;
+    float fade=1.-smoothstep(28.,68.,d);
+    macroVal=(m1*.16+m2*.11)*fade;
+    macroWet=(m1*.22-m2*.14)*fade;
+    macroTint=mix(vec3(.96,1.,.96),vec3(1.03,.99,.95),clamp(.5+m2*1.4,0.,1.));
+  }
   // Break up the gloss across damp flagstones while keeping mortar dark.
-  float wet=finish.y*(.32+.68*smoothstep(.12,.84,geometric.y));
-  float rough=clamp(finish.x+.1*(gray-.2)-wet*.25-grain.w*.23-mask*.28,.24,.97);
+  float wet=clamp(finish.y*(.32+.68*smoothstep(.12,.84,geometric.y))+macroWet*.35*step(.05,finish.y+.15),0.,1.);
+  float rough=clamp(finish.x+.1*(gray-.2)-wet*.25-grain.w*.23-mask*.28-macroWet*.18,.24,.97);
   float metal=kind==9?.7:0.;
   float cavity=smoothstep(.006,.085,gray);
-  c=mix(vec3(gray),c,plant?.78:.66)*(1.-.14*wet)*(1.+.52*grain.z+.27*mask);
+  c=mix(vec3(gray),c,plant?.78:.66)*macroTint*(1.-.14*wet)*(1.+.52*grain.z+.27*mask+macroVal);
+  #ifdef TREE_BARK
+   // Subtle damp gothic moss/lichen patina on upward-facing gnarled branches.
+   float barkMoss=smoothstep(.35,.82,n.y)*clamp(.5+macroVal*3.,0.,1.)*.22;
+   c=mix(c,c*vec3(.78,.94,.72),barkMoss);
+  #endif
   vec3 h=normalize(l+v);
   float nh=max(dot(n,h),0.);
   float a2=pow(rough,4.);
@@ -308,6 +434,10 @@ void main(){
   vec3 indirect=c*bounce+reflected*(f0+(.56-f0)*pow(1.-nv,5.))*(1.-rough)*gloss;
   vec3 result=indirect*ao*ao+lamp*mix(.32,1.,ao);
   result+=ice*direct*shade*moonPower*(variant==2?2.2:1.8)*ao;
+  // Subtle moonlit Fresnel rim separates dark gothic silhouettes from the night sky.
+  float rimAmt=pow(1.-nv,4.)*shade*moonPower*ao*(1.-interior*.75)*(plant?.45:1.);
+  float rimAlign=smoothstep(-.25,.75,dot(n,l));
+  result+=ice*(.065+.085*wet)*rimAmt*(.35+.65*rimAlign)*mix(vec3(1.),c,.45);
   if(winMoon>.001)result+=ice*c*winMoon*moonPower*.38*ao;
   if(kind==6){
     float petal=step(uv.x,.26)*step(uv.y,.31);
@@ -375,18 +505,24 @@ export function enhanced(source: T.ShaderMaterial, light: Lighting) {
     else if (/Bushes|Leaves|Plant|Sticks/.test(name)) kind = 8;
     else if (/Lamp|Candle Wax/.test(name)) kind = 10;
   }
+  const treeBark =
+    /^(Medium Tree (Bottom|Top)|Tree (Small|Thin|Branches|Branch \(Solo\))|Large Tree)$/.test(
+      name,
+    );
   const finish =
     kind === 9
       ? [0.37, 0.32, 1]
-      : /Stone Path|Stairs House|Stone Patch|Island Muddy/.test(name)
-        ? [0.66, 0.86, 0.92]
-        : /Rock|Brick|Tombstone|Stone Wall/.test(name)
-          ? [0.71, 0.4, 1.0]
-          : /Door|Flooring|Wood|Bark|Tree/.test(name)
-            ? [0.64, 0.09, 0.96]
-            : [0.84, 0, 0.8];
+      : treeBark
+        ? [0.8, 0.08, 1.15]
+        : /Stone Path|Stairs House|Stone Patch|Island Muddy/.test(name)
+          ? [0.66, 0.86, 0.92]
+          : /Rock|Brick|Tombstone|Stone Wall/.test(name)
+            ? [0.71, 0.4, 1.0]
+            : /Door|Flooring|Wood|Bark|Tree/.test(name)
+              ? [0.64, 0.09, 0.96]
+              : [0.84, 0, 0.8];
   const clothes = /^Doll Stand (Cloak|Hat|Gloves|Skirt)$/.test(name);
-  const linearSlopes = clothes || name === "Island Muddy";
+  const linearSlopes = clothes || treeBark || name === "Island Muddy";
   const grainScale = /Flooring|Wood|Door|Tree|Bark/.test(name)
     ? [7, 1.6]
     : /Stone|Rock|Brick|Stairs|Island|Tombstone|Pillers|Statue/.test(name)
@@ -406,6 +542,7 @@ export function enhanced(source: T.ShaderMaterial, light: Lighting) {
       ...source.defines,
       SURFACE_KIND: kind,
       ...(source.uniforms.cutout.value > 0 ? { CUTOUT: 1 } : {}),
+      ...(treeBark ? { TREE_BARK: 1 } : {}),
       ...(!linearSlopes ? { SRGB_SLOPES: 1 } : {}),
       ...(clothes ? { FLIP_GREEN: 1 } : {}),
     },

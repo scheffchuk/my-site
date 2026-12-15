@@ -73,9 +73,16 @@ void main(){
  vec3 v=normalize(view);
  vec3 mist=vec3(.07,.09,.115);
  float alpha=1.;
- if(kind==1) c=c*.60+vec3(.001,.002,.004);
+ if(kind==1){
+  c=c*.60+vec3(.001,.002,.004);
+  c=mix(c,vec3(.024,.040,.068),smoothstep(.48,.84,-v.y));
+ }
  else if(kind==2){c=pow(max(c,vec3(0.)),vec3(.88))*1.06+vec3(.02,.02,.015);alpha=texel.a;}
- else if(kind==3){c=mix(c,vec3(dot(c,vec3(.28,.58,.14))),.56)*.48;alpha=texel.a*.85;}
+ else if(kind==3){
+  c=mix(c,vec3(dot(c,vec3(.28,.58,.14))),.56)*.48;
+  alpha=texel.a*.85*(1.-smoothstep(.42,.68,-v.y));
+  if(alpha<.002)discard;
+ }
  else if(kind==4) c=c*.31;
  else if(kind==5) c=mix(c*.18,mist,.05*(1.-exp(-dist*.001)));
  else{

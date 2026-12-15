@@ -154,9 +154,14 @@ export function effects(
         vec3 V=normalize(-pC);
         float radius=.72;
         float screenR=clamp(.5*radius/(projScale.y*z),2.5*aoPixel.y,.082);
+        // Tight contact-AO radius (~16 cm) grounds furniture, steps, and tombstones.
+        float contactR=.16;
+        float contactScreenR=clamp(.5*contactR/(projScale.y*z),1.25*aoPixel.y,.026);
+        float contactWeight=1.-smoothstep(6.,14.,z);
         vec2 aspectScale=vec2(projScale.y/max(.001,projScale.x),1.);
         float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
         float occ=0.;
+        float contactOcc=0.;
         for(int s=0;s<3;s++){
           float phi=(float(s)+ign)*1.04719755;
           vec2 dir=vec2(cos(phi),sin(phi))*aspectScale;
@@ -179,6 +184,21 @@ export function effects(
               h2=max(h2,mix(-1.,c2,f2));
             }
           }
+          if(contactWeight>.01){
+            vec2 cOff=dir*contactScreenR*(.55+.45*fract(ign*5.1+float(s)*.43));
+            vec3 cv1=viewPos(clamp(coord+cOff,aoPixel,1.-aoPixel))-pC;
+            float cl1=length(cv1);
+            if(cl1>.003&&cl1<contactR){
+              float cf1=1.-smoothstep(.35*contactR,contactR,cl1);
+              contactOcc+=max(0.,dot(cv1/cl1,N)-.14)*cf1;
+            }
+            vec3 cv2=viewPos(clamp(coord-cOff,aoPixel,1.-aoPixel))-pC;
+            float cl2=length(cv2);
+            if(cl2>.003&&cl2<contactR){
+              float cf2=1.-smoothstep(.35*contactR,contactR,cl2);
+              contactOcc+=max(0.,dot(cv2/cl2,N)-.14)*cf2;
+            }
+          }
           // Horizon elevation clamped against the reconstructed tangent plane.
           vec3 sliceDir=normalize(vec3(dir.x*projScale.x,dir.y*projScale.y,0.));
           vec3 orthoDir=normalize(sliceDir-V*dot(sliceDir,V));
@@ -195,7 +215,9 @@ export function effects(
           );
           occ+=clamp(vis*projLen,0.,1.);
         }
-        float ao=mix(clamp(occ/3.,0.,1.),1.,smoothstep(24.,34.,z));
+        float broadAo=clamp(occ/3.,0.,1.);
+        float tightAo=clamp(1.-(contactOcc/6.)*1.25*contactWeight,.38,1.);
+        float ao=mix(broadAo*tightAo,1.,smoothstep(24.,34.,z));
         gl_FragColor=vec4(ao,clamp(z/36.,0.,1.),0.,1.);
       }
     `,
@@ -215,6 +237,7 @@ export function effects(
       turbulence: light.grainMap,
       clock: light.clock,
       mist: light.mist,
+      steps: { value: 16 },
     },
     vertexShader,
     fragmentShader: `
@@ -223,6 +246,7 @@ export function effects(
       varying vec3 ray;
       uniform vec3 eye;
       uniform float clock,mist;
+      uniform int steps;
       uniform sampler2D depth,groundMap,turbulence;
       void main() {
         float rawDepth = texture2D(depth, coord).r;
@@ -236,13 +260,14 @@ export function effects(
           gl_FragColor = vec4(0., 0., 0., clamp(z / 48., 0., 1.));
           return;
         }
-        float dt = span / 16.;
+        float dt = span / float(steps);
         float jitter = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711, .005837))));
         vec3 p = eye + dir * (startDist + dt * jitter);
         float groundOpt = 0.;
         float voidOpt = 0.;
         float warmAccum = 0.;
         for (int i = 0; i < 16; ++i) {
+          if (i >= steps) break;
           // Exclude Workshop interior cleanly with a soft transition at the doorway.
           float inRoom =
             smoothstep(-5.8, -4.4, p.x) * (1. - smoothstep(5.8, 7.2, p.x)) *
@@ -293,9 +318,74 @@ export function effects(
       }
     `,
   });
-  // Blur highlights before compositing. Directly adding offset copies of
-  // the full-resolution image leaves multiple outlines around the moon.
-  const glow = new T.WebGLRenderTarget(1, 1, { depthBuffer: false });
+  // Extract thresholded highlights + volumetric moon shafts at 1/4 res, then
+  // run a 5-pass Dual Kawase bloom pyramid (3 downsamples + 2 upsamples) for
+  // wide, photographic halos around the Moon, lanterns, hearth, and windows.
+  const bloomTargetOpts: T.RenderTargetOptions = {
+    depthBuffer: false,
+    minFilter: T.LinearFilter,
+    magFilter: T.LinearFilter,
+    type: hdr ? T.HalfFloatType : T.UnsignedByteType,
+  };
+  const glow = new T.WebGLRenderTarget(1, 1, bloomTargetOpts);
+  const kawaseDown1 = new T.WebGLRenderTarget(1, 1, bloomTargetOpts);
+  const kawaseDown2 = new T.WebGLRenderTarget(1, 1, bloomTargetOpts);
+  const kawaseDown3 = new T.WebGLRenderTarget(1, 1, bloomTargetOpts);
+  const kawaseUp2 = new T.WebGLRenderTarget(1, 1, bloomTargetOpts);
+  const kawaseUp1 = new T.WebGLRenderTarget(1, 1, bloomTargetOpts);
+  const kawaseVert = `
+    varying vec2 coord;
+    void main(){ coord=uv; gl_Position=vec4(position.xy,0.,1.); }`;
+  const kawaseDownPass = new T.ShaderMaterial({
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      src: { value: glow.texture },
+      halfPixel: { value: new T.Vector2() },
+    },
+    vertexShader: kawaseVert,
+    fragmentShader: `
+      uniform sampler2D src;
+      uniform vec2 halfPixel;
+      varying vec2 coord;
+      void main(){
+        vec3 sum=texture2D(src,coord).rgb*4.;
+        sum+=texture2D(src,coord-halfPixel).rgb;
+        sum+=texture2D(src,coord+halfPixel).rgb;
+        sum+=texture2D(src,coord+vec2(halfPixel.x,-halfPixel.y)).rgb;
+        sum+=texture2D(src,coord-vec2(halfPixel.x,-halfPixel.y)).rgb;
+        gl_FragColor=vec4(sum*.125,1.);
+      }`,
+  });
+  const kawaseUpPass = new T.ShaderMaterial({
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      src: { value: kawaseDown3.texture },
+      baseTex: { value: kawaseDown2.texture },
+      halfPixel: { value: new T.Vector2() },
+      blend: { value: 0.65 },
+    },
+    vertexShader: kawaseVert,
+    fragmentShader: `
+      uniform sampler2D src, baseTex;
+      uniform vec2 halfPixel;
+      uniform float blend;
+      varying vec2 coord;
+      void main(){
+        vec2 hp=halfPixel;
+        vec3 sum=texture2D(src,coord+vec2(-hp.x*2.,0.)).rgb;
+        sum+=texture2D(src,coord+vec2(-hp.x,hp.y)).rgb*2.;
+        sum+=texture2D(src,coord+vec2(0.,hp.y*2.)).rgb;
+        sum+=texture2D(src,coord+vec2(hp.x,hp.y)).rgb*2.;
+        sum+=texture2D(src,coord+vec2(hp.x*2.,0.)).rgb;
+        sum+=texture2D(src,coord+vec2(hp.x,-hp.y)).rgb*2.;
+        sum+=texture2D(src,coord+vec2(0.,-hp.y*2.)).rgb;
+        sum+=texture2D(src,coord+vec2(-hp.x,-hp.y)).rgb*2.;
+        vec3 baseCol=texture2D(baseTex,coord).rgb;
+        gl_FragColor=vec4(baseCol+sum*(blend/12.),1.);
+      }`,
+  });
   const highlights = new T.ShaderMaterial({
     depthTest: false,
     depthWrite: false,
@@ -345,21 +435,29 @@ export function effects(
         }
         return optical*span/(12.*46.);
       }
+      vec3 brightTap(vec2 uv){
+        vec3 c=texture2D(frame,uv).rgb;
+        float luma=dot(c,vec3(.2126,.7152,.0722));
+        return min(c,vec3(2.2))*smoothstep(.24,.84,luma);
+      }
       void main() {
-        vec2 stride = 4.5 / vec2(textureSize(frame, 0));
         vec3 sum = vec3(0.);
-        float total = 0.;
-        if(bloom>0.)for(int y = -2; y <= 2; ++y) {
-          for(int x = -2; x <= 2; ++x) {
-            vec2 offset = vec2(x, y);
-            vec3 c = texture2D(frame, coord + offset * stride).rgb;
-            float weight = exp(-.32 * dot(offset, offset));
-            float luma = dot(c, vec3(.2126, .7152, .0722));
-            sum += min(c,vec3(1.8)) * smoothstep(.19, .78, luma) * weight;
-            total += weight;
-          }
+        if(bloom>0.){
+          // 5-tap Karis-weighted prefilter reduces single-pixel sparkle before Kawase pyramid.
+          vec2 texel = 1.5 / vec2(textureSize(frame, 0));
+          vec3 c0=brightTap(coord);
+          vec3 c1=brightTap(coord+vec2(texel.x,texel.y));
+          vec3 c2=brightTap(coord+vec2(-texel.x,texel.y));
+          vec3 c3=brightTap(coord+vec2(texel.x,-texel.y));
+          vec3 c4=brightTap(coord+vec2(-texel.x,-texel.y));
+          float w0=1./(1.+dot(c0,vec3(.2126,.7152,.0722)));
+          float w1=1./(1.+dot(c1,vec3(.2126,.7152,.0722)));
+          float w2=1./(1.+dot(c2,vec3(.2126,.7152,.0722)));
+          float w3=1./(1.+dot(c3,vec3(.2126,.7152,.0722)));
+          float w4=1./(1.+dot(c4,vec3(.2126,.7152,.0722)));
+          sum=(c0*w0+c1*w1+c2*w2+c3*w3+c4*w4)/max(.0001,w0+w1+w2+w3+w4);
         }
-        gl_FragColor = vec4(sum / max(total,1.), scatter());
+        gl_FragColor = vec4(sum, scatter());
       }`,
   });
   const program = new T.ShaderMaterial({
@@ -384,15 +482,18 @@ export function effects(
       spatial: { value: true },
       frame: { value: target.texture },
       glow: { value: glow.texture },
+      bloomMap: { value: kawaseUp1.texture },
       pixel: { value: new T.Vector2() },
       bloom: { value: 0 },
       exposure: { value: 1 },
+      grainPhase: { value: 0 },
+      sharpness: { value: 0 },
       lens: { value: new T.Vector2() },
       shutter: { value: new T.Vector2() },
     },
     vertexShader,
     fragmentShader: `
-   uniform sampler2D frame,depth,glow,aoMap,mistMap;
+   uniform sampler2D frame,depth,glow,bloomMap,aoMap,mistMap;
    uniform float aoStrength,mistStrength,moonPower,heat,shafts;
    uniform bool spatial,feetVisible;
    uniform vec3 eye,soleLeft,soleRight;
@@ -411,7 +512,7 @@ export function effects(
    uniform int variant;
    uniform vec2 pixel,lens,shutter;
    uniform mat3 rays;
-   uniform float bloom,exposure;
+   uniform float bloom,exposure,grainPhase,sharpness;
    varying vec3 ray;
    varying vec2 coord;
    float distanceAt(vec2 uv){return .055/max(.000013,1.-texture2D(depth,uv).r);}
@@ -459,6 +560,16 @@ export function effects(
       vec3 residual=c-.25*(a+b+e+f);
       c+=clamp(residual,-c*.36,c*.36)*(.36*(1.-edge));
       c=mix(c,along*.5,.43*edge);
+    }else if(sharpness>0.){
+      // Contrast-Adaptive Sharpening (AMD CAS): restores crisp stone/wood/fabric
+      // texel detail after TAA without ringing around dark branches or iron spikes.
+      vec2 h=vec2(pixel.x,0.),v=vec2(0.,pixel.y);
+      vec3 a=texture2D(frame,p+h).rgb,b=texture2D(frame,p-h).rgb,e=texture2D(frame,p+v).rgb,f=texture2D(frame,p-v).rgb;
+      vec3 mn=min(min(min(a,b),min(e,f)),c);
+      vec3 mx=max(max(max(a,b),max(e,f)),c);
+      vec3 amp=clamp(min(mn,2.-mx)/max(mx,vec3(.0001)),0.,1.);
+      vec3 w=-sqrt(amp)*mix(.08,.18,sharpness);
+      c=max(vec3(0.),(c+w*(a+b+e+f))/(1.+4.*w));
     }
     if(dot(shutter,shutter)>0.){
       vec3 trail=texture2D(frame,p-shutter).rgb+texture2D(frame,p+shutter).rgb;
@@ -466,7 +577,7 @@ export function effects(
     }
     if(feetVisible){
       float depthZ=distanceAt(p);
-      if(depthZ<2.3){
+      if(depthZ<2.6){
         vec3 point=eye+(rays*vec3(2.*p-1.,-1.))*depthZ;
         c*=(1.-footprint(point,soleLeft))*(1.-footprint(point,soleRight));
       }
@@ -475,7 +586,7 @@ export function effects(
       float z=distanceAt(p);
       if(z<34.){
         float ao=sampleAo(p,z);
-        c*=mix(1.,pow(ao,1.15),aoStrength*.62);
+        c*=mix(1.,pow(ao,1.22),aoStrength*.66);
       }
     }
     if(mistStrength>.01){
@@ -493,16 +604,22 @@ export function effects(
       c=mix(c,groundTint*lit+warmLantern,m.r);
     }
     if(bloom>0.||shafts>0.){
-     vec2 diag=3.5*pixel,other=vec2(diag.x,-diag.y);
-     vec4 soft=(texture2D(glow,p+diag)+texture2D(glow,p-diag)+
-       texture2D(glow,p+other)+texture2D(glow,p-other))*.25;
-     c+=bloom*1.24*soft.rgb;
-     vec3 direction=rays*vec3(2.*p-1.,-1.);
-     float mu=max(0.,dot(normalize(direction),normalize(vec3(-.10,.52,-1.))));
-     float phase=.035+.11*pow(mu,8.)+.22*pow(mu,72.);
-     vec3 tint=variant==1?vec3(1.,.14,.085):variant==2?vec3(1.,.67,.36):vec3(.52,.74,1.);
-     float visibility=min(soft.a,distanceAt(p)*.029);
-     c+=shafts*visibility*phase*tint;
+     if(bloom>0.){
+       // Sample the multi-scale Dual Kawase bloom pyramid plus a gentle local glow.
+       vec3 kBloom=texture2D(bloomMap,p).rgb;
+       c+=bloom*(.72*kBloom+.26*texture2D(glow,p).rgb);
+     }
+     if(shafts>0.){
+       vec2 diag=3.5*pixel,other=vec2(diag.x,-diag.y);
+       float softA=(texture2D(glow,p+diag).a+texture2D(glow,p-diag).a+
+         texture2D(glow,p+other).a+texture2D(glow,p-other).a)*.25;
+       vec3 direction=rays*vec3(2.*p-1.,-1.);
+       float mu=max(0.,dot(normalize(direction),normalize(vec3(-.10,.52,-1.))));
+       float phase=.035+.11*pow(mu,8.)+.22*pow(mu,72.);
+       vec3 tint=variant==1?vec3(1.,.14,.085):variant==2?vec3(1.,.67,.36):vec3(.52,.74,1.);
+       float visibility=min(softA,distanceAt(p)*.029);
+       c+=shafts*visibility*phase*tint;
+     }
     }
     c*=exposure*(1.-.52*dot(p-.5,p-.5)-.23*radius*radius);
     // A gentle toe holds the blacks. Compress the shoulder by peak channel
@@ -513,6 +630,15 @@ export function effects(
       float mapped=1.-.1936/(peak-.12);
       c=mix(c*(mapped/peak),vec3(mapped),1.-1./(1.+.32*(peak-mapped)));
     }
+    // Perceptually-scaled 35mm film grain + triangular dithering (attenuated in
+    // linear darks to compensate for sRGB gamma expansion while eliminating sky banding).
+    vec2 gCoord=gl_FragCoord.xy+vec2(grainPhase*17.3,grainPhase*31.7);
+    float g1=fract(sin(dot(gCoord,vec2(12.9898,78.233)))*43758.5453);
+    float g2=fract(sin(dot(gCoord+vec2(25.8,-19.8),vec2(39.346,11.135)))*24634.6345);
+    float filmGrain=g1+g2-1.;
+    float outLuma=lum(c);
+    float grainStrength=.0012+.0065*sqrt(max(outLuma,.004))*(1.-smoothstep(.42,.92,outLuma));
+    c=max(vec3(0.),c+filmGrain*grainStrength);
     gl_FragColor=vec4(c,1.);
     #include <colorspace_fragment>
     float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
@@ -619,7 +745,15 @@ export function effects(
     lastPitch = pitch;
     lastYaw = yaw;
     u.aoStrength.value = s.ao;
-    u.mistStrength.value = s.fog;
+    // Skip outdoor ground-mist raymarching when deep inside the Workshop
+    // looking away from both open doorways (+Z front, -Z rear).
+    const fwdZ = -camera.matrixWorld.elements[10];
+    const mistOccluded =
+      inside &&
+      camera.position.z < -11.5 &&
+      camera.position.z > -25.5 &&
+      Math.abs(fwdZ) < 0.55;
+    u.mistStrength.value = mistOccluded ? 0 : s.fog;
     const captureKey = s.sky + (inside ? "room" : "garden");
     if (s.pass === "beauty" && size > 0 && s.reflection >= 0.7) {
       if (captured !== captureKey) {
@@ -664,7 +798,14 @@ export function effects(
     target.setSize(resolution.x, resolution.y);
     u.pixel.value.set(1 / resolution.x, 1 / resolution.y);
     u.bloom.value = s.bloom;
+    u.grainPhase.value =
+      light.wind.value > 0 ? Math.floor(light.clock.value * 24) % 97 : 0;
     u.spatial.value = !accumulate && !(walking && s.preset === "performance");
+    u.sharpness.value = accumulate
+      ? 0.45
+      : s.preset === "performance"
+        ? 0
+        : 0.25;
     features.hdr = hdr;
     features.temporal = accumulate;
     features.volumetric = shafts.value > 0;
@@ -691,16 +832,63 @@ export function effects(
       aoPass.uniforms.aoPixel.value.set(1 / aoW, 1 / aoH);
       pass(aoPass, aoTarget);
     }
-    if (s.fog > 0.01) {
+    const highQualityFx =
+      s.preset === "high" || s.preset === "cinematic" || s.preset === "custom";
+    if (s.fog > 0.01 && !mistOccluded) {
       const mW = Math.max(1, Math.ceil(resolution.x / 2));
       const mH = Math.max(1, Math.ceil(resolution.y / 2));
       mistTarget.setSize(mW, mH);
+      mistPass.uniforms.steps.value = highQualityFx ? 16 : 12;
       pass(mistPass, mistTarget);
     }
     highlights.uniforms.bloom.value = s.bloom;
     if (s.bloom > 0 || shafts.value > 0) {
-      glow.setSize(Math.ceil(resolution.x / 4), Math.ceil(resolution.y / 4));
+      const gW = Math.max(1, Math.ceil(resolution.x / 4));
+      const gH = Math.max(1, Math.ceil(resolution.y / 4));
+      glow.setSize(gW, gH);
       pass(highlights, glow);
+      if (s.bloom > 0) {
+        // Dual Kawase bloom pyramid: 5 passes (to 1/32 res) on High/Cinematic/Custom,
+        // 3 passes (to 1/16 res) on Balanced for faster integrated-GPU frame times.
+        const w1 = Math.max(1, Math.ceil(gW / 2));
+        const h1 = Math.max(1, Math.ceil(gH / 2));
+        const w2 = Math.max(1, Math.ceil(w1 / 2));
+        const h2 = Math.max(1, Math.ceil(h1 / 2));
+        kawaseDown1.setSize(w1, h1);
+        kawaseDown2.setSize(w2, h2);
+        kawaseUp1.setSize(w1, h1);
+        kawaseDownPass.uniforms.src.value = glow.texture;
+        kawaseDownPass.uniforms.halfPixel.value.set(0.5 / gW, 0.5 / gH);
+        pass(kawaseDownPass, kawaseDown1);
+        kawaseDownPass.uniforms.src.value = kawaseDown1.texture;
+        kawaseDownPass.uniforms.halfPixel.value.set(0.5 / w1, 0.5 / h1);
+        pass(kawaseDownPass, kawaseDown2);
+        if (highQualityFx) {
+          const w3 = Math.max(1, Math.ceil(w2 / 2));
+          const h3 = Math.max(1, Math.ceil(h2 / 2));
+          kawaseDown3.setSize(w3, h3);
+          kawaseUp2.setSize(w2, h2);
+          kawaseDownPass.uniforms.src.value = kawaseDown2.texture;
+          kawaseDownPass.uniforms.halfPixel.value.set(0.5 / w2, 0.5 / h2);
+          pass(kawaseDownPass, kawaseDown3);
+          kawaseUpPass.uniforms.src.value = kawaseDown3.texture;
+          kawaseUpPass.uniforms.baseTex.value = kawaseDown2.texture;
+          kawaseUpPass.uniforms.halfPixel.value.set(0.5 / w2, 0.5 / h2);
+          kawaseUpPass.uniforms.blend.value = 0.72;
+          pass(kawaseUpPass, kawaseUp2);
+          kawaseUpPass.uniforms.src.value = kawaseUp2.texture;
+          kawaseUpPass.uniforms.baseTex.value = kawaseDown1.texture;
+          kawaseUpPass.uniforms.halfPixel.value.set(0.5 / w1, 0.5 / h1);
+          kawaseUpPass.uniforms.blend.value = 0.62;
+          pass(kawaseUpPass, kawaseUp1);
+        } else {
+          kawaseUpPass.uniforms.src.value = kawaseDown2.texture;
+          kawaseUpPass.uniforms.baseTex.value = kawaseDown1.texture;
+          kawaseUpPass.uniforms.halfPixel.value.set(0.5 / w1, 0.5 / h1);
+          kawaseUpPass.uniforms.blend.value = 0.74;
+          pass(kawaseUpPass, kawaseUp1);
+        }
+      }
     }
     pass(program, null);
   }
@@ -752,6 +940,13 @@ export function effects(
       mistTarget.dispose();
       mistPass.dispose();
       glow.dispose();
+      kawaseDown1.dispose();
+      kawaseDown2.dispose();
+      kawaseDown3.dispose();
+      kawaseUp2.dispose();
+      kawaseUp1.dispose();
+      kawaseDownPass.dispose();
+      kawaseUpPass.dispose();
       highlights.dispose();
       quad.geometry.dispose();
       program.dispose();

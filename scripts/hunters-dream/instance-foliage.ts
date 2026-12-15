@@ -23,19 +23,25 @@ import sharp from "sharp";
 
 const PREFABS_PER_MAT = 2;
 
-// Only freeform ground clumps (Bushes, Plant1) are GPU-instanced.
-// Tree Leaves and tombstone ivy stay in their exact sculpted branch/cross
-// positions so canopies never detach from twigs and crosses never look blocky.
+// Freeform ground clumps (Bushes, Plant1) and field leaf sprigs
+// (Tombstone Leaves (Field)) are GPU-instanced. Tree Leaves and climbing
+// tombstone ivy (Tombstone Plants/Sticks) stay in their exact sculpted
+// branch/cross positions so canopies never detach from twigs.
 const INSTANCED_CONFIG: Record<
   string,
   { cell: number; minTris: number; maxTris: number; maxCopies: number }
 > = {
   Bushes: { cell: 0.62, minTris: 40, maxTris: 160, maxCopies: 2 },
   Plant1: { cell: 0.68, minTris: 60, maxTris: 260, maxCopies: 2 },
+  "Tombstone Leaves (Field)": {
+    cell: 0.52,
+    minTris: 30,
+    maxTris: 120,
+    maxCopies: 1,
+  },
 };
 
 const THIN_KEEP_RATIO: Record<string, number> = {
-  "Tombstone Leaves (Field)": 0.55,
   "Tombstone Plants/Sticks": 0.55,
 };
 

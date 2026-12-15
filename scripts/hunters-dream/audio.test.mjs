@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -8,7 +9,11 @@ import {
   createDreamAudio,
   footstepProfile,
 } from "../../src/prototypes/hunters-dream/audio.ts";
-import { streamMusic } from "../../src/prototypes/hunters-dream/music.ts";
+import {
+  createAmbience,
+  gatePosition,
+} from "../../src/prototypes/hunters-dream/ambience.ts";
+import { createScore } from "../../src/prototypes/hunters-dream/music.ts";
 
 const bank = gunzipSync(
   readFileSync(
@@ -56,11 +61,20 @@ for (let i = 0; i < samples.length; i++) {
   samples[i] = bank.readInt16LE(44 + 2 * frame) / 32768;
 }
 
-function recording(t, load = async () => bank, track) {
+function recording(t, load = async () => bank, track, loadAmbience) {
+  const loops = [];
+  const panners = [];
   const events = [];
   const param = () => ({
     cancelScheduledValues() {
       this.target = undefined;
+      this.ramps = [];
+    },
+    setValueAtTime(value) {
+      this.value = value;
+    },
+    linearRampToValueAtTime(value, time) {
+      this.ramps.push({ value, time });
     },
     setTargetAtTime(target, time) {
       this.target = target;
@@ -77,6 +91,21 @@ function recording(t, load = async () => bank, track) {
     currentTime: 0,
     sampleRate,
     state: "running",
+    listener: Object.fromEntries(
+      ["position", "forward", "up"].flatMap((k) =>
+        ["X", "Y", "Z"].map((axis) => [k + axis, param()]),
+      ),
+    ),
+    createPanner() {
+      const panner = {
+        ...node(),
+        positionX: param(),
+        positionY: param(),
+        positionZ: param(),
+      };
+      panners.push(panner);
+      return panner;
+    },
     createGain: () => ({ ...node(), gain: param() }),
     createStereoPanner: () => ({ ...node(), pan: param() }),
     createBiquadFilter: () => ({ ...node(), frequency: param(), Q: param() }),
@@ -89,13 +118,19 @@ function recording(t, load = async () => bank, track) {
       ...node(),
       playbackRate: param(),
       start(time, offset, duration) {
-        if (!this.loop) events.push({ source: this, time, offset, duration });
+        (this.loop ? loops : events).push({
+          source: this,
+          time,
+          offset,
+          duration,
+        });
       },
       stop() {
         this.stopped = true;
       },
     }),
     async decodeAudioData(data) {
+      if (data === ambienceBank) return { duration: 116, sampleRate };
       return {
         duration: (data.length - 44) / 96000,
         sampleRate,
@@ -111,7 +146,7 @@ function recording(t, load = async () => bank, track) {
   globalThis.window = {
     Audio: class {
       constructor() {
-        return track;
+        return Array.isArray(track) ? track.shift() : track;
       }
     },
     AudioContext: class {
@@ -122,15 +157,16 @@ function recording(t, load = async () => bank, track) {
   };
   const audio = createDreamAudio(
     load,
-    track && ((element) => streamMusic(element, "/dream.m4a")),
+    track && createScore("/", gatePosition),
+    loadAmbience && createAmbience(loadAmbience),
   );
-  if (!track) audio.update(false, true, 0);
+  if (!track) audio.update(false, true);
   t.after(() => {
     audio.dispose();
     if (previous === undefined) delete globalThis.window;
     else globalThis.window = previous;
   });
-  return { context, audio, events };
+  return { context, audio, events, loops, panners };
 }
 
 const step = { surface: 1, intensity: 1, side: -1, run: 0 };
@@ -138,8 +174,11 @@ const step = { surface: 1, intensity: 1, side: -1, run: 0 };
 function musicTrack(t) {
   return {
     paused: true,
+    readyState: 0,
     play: t.mock.fn(async function () {
       this.paused = false;
+      this.readyState = 4;
+      this.onplaying?.();
     }),
     pause() {
       this.paused = true;
@@ -155,9 +194,9 @@ test("the score starts once on entry, survives view changes and pauses with the 
   const track = musicTrack(t);
   const { audio, context } = recording(t, undefined, track);
   audio.setEnabled(true);
-  audio.update(false, false, 0);
+  audio.update(false, false);
   assert.equal(track.src, undefined);
-  audio.update(false, true, 1);
+  audio.update(false, true);
   assert.equal(track.src, "/dream.m4a");
   assert.equal(track.preload, "none");
   assert.equal(track.loop, true);
@@ -165,11 +204,11 @@ test("the score starts once on entry, survives view changes and pauses with the 
   track.currentTime = 38;
   audio.resetMovement();
   audio.unlock();
-  audio.update(true, true, 2);
+  audio.update(true, true);
   assert.equal(track.play.mock.callCount(), 1);
-  audio.update(true, false, 3);
+  audio.update(true, false);
   assert.equal(track.paused, true);
-  audio.update(true, true, 4);
+  audio.update(true, true);
   assert.equal(track.paused, false);
   assert.equal(track.currentTime, 38);
   assert.equal(context.createMediaElementSource.mock.callCount(), 1);
@@ -186,7 +225,7 @@ test("a muted visit never loads music and autoplay denial retries on input", asy
   });
   const { audio, events } = recording(t, undefined, track);
   audio.setEnabled(false);
-  audio.update(false, true, 0);
+  audio.update(false, true);
   audio.unlock();
   assert.equal(track.src, undefined);
   audio.setEnabled(true);
@@ -288,10 +327,10 @@ test("muting, tab changes and disposal suppress stale contacts", async (t) => {
   assert.ok(events.every((e) => e.source.stopped));
   audio.setEnabled(true);
   audio.settle();
-  audio.update(false, false, 1);
+  audio.update(false, false);
   audio.step(step);
   assert.equal(events.length, 2);
-  audio.update(false, true, 2);
+  audio.update(false, true);
   audio.step(step);
   audio.dispose();
   audio.unlock();
@@ -334,4 +373,397 @@ test("an unavailable bank skips footsteps until a successful sound retry", async
   await setImmediate();
   audio.step(step);
   assert.equal(events.length, 2);
+});
+
+const ambienceBank = readFileSync(
+  new URL(
+    "../../public/prototypes/hunters-dream/ambience-v1.mp3",
+    import.meta.url,
+  ),
+);
+const pose = (x, y, z) => ({
+  x,
+  y,
+  z,
+  fx: 1,
+  fy: 0,
+  fz: 0,
+  ux: 0,
+  uy: 1,
+  uz: 0,
+});
+const byFire = pose(3.25, 44.82, -18.25);
+const garden = pose(-15.5, 38.4, 4.2);
+const field = pose(48.8, 32, 15.7);
+
+test("crossing the gate in either direction leaves one second without music and preserves each playhead", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const dream = musicTrack(t);
+  const hunter = musicTrack(t);
+  const { audio, context } = recording(t, undefined, [dream, hunter]);
+  const walk = (x, z) => audio.update(false, true, pose(x, 35, z));
+  audio.update(false, true, garden);
+  audio.update(true, true, byFire);
+  walk(38, -28); // Upper path around the back of the field.
+  walk(13, 12); // Garden path on the near side of the wall.
+  walk(-3, 27.1); // The gate has started opening.
+  walk(2.9, 27.1);
+  assert.equal(hunter.src, undefined);
+  assert.equal(dream.play.mock.callCount(), 1);
+  dream.currentTime = 38;
+  walk(3.4, 27.1);
+  assert.equal(hunter.src, "/first-hunter.m4a");
+  assert.equal(hunter.preload, "none");
+  assert.equal(hunter.loop, true);
+  const [a, b] = context.createMediaElementSource.mock.calls.map(
+    ({ result }) => result.output.gain,
+  );
+  walk(2.6, 27.1);
+  audio.update(false, true, field);
+
+  function checkGap(from, to, outgoing, incoming) {
+    const start = context.currentTime;
+    assert.deepEqual(outgoing.ramps.at(-1), { value: 0, time: start + 1 });
+    assert.equal(from.paused, false);
+    assert.equal(to.paused, true);
+    context.currentTime = start + 1;
+    t.mock.timers.tick(1000);
+    assert.equal(from.paused, true);
+    assert.equal(to.paused, true);
+    audio.unlock(); // Another step or key press must not shorten the gap.
+    t.mock.timers.tick(999);
+    assert.equal(to.paused, true);
+    context.currentTime = start + 2;
+    t.mock.timers.tick(1);
+    assert.equal(to.paused, false);
+    assert.equal(from.paused, true);
+    assert.deepEqual(incoming.ramps.at(-1), { value: 0.32, time: start + 3 });
+    context.currentTime = start + 3;
+    t.mock.timers.tick(1000);
+  }
+
+  checkGap(dream, hunter, a, b);
+  hunter.currentTime = 52;
+  walk(2, 27.1);
+  checkGap(hunter, dream, b, a);
+  assert.equal(dream.currentTime, 38);
+  audio.update(false, true, field);
+  checkGap(dream, hunter, a, b);
+  assert.equal(hunter.currentTime, 52);
+  assert.equal(context.createMediaElementSource.mock.callCount(), 2);
+  audio.dispose();
+  assert.equal(dream.src, undefined);
+  assert.equal(hunter.src, undefined);
+});
+
+test("a late graveyard track never fades the garden after turning back", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const dream = musicTrack(t);
+  const hunter = musicTrack(t);
+  hunter.play.mock.mockImplementationOnce(async () => {
+    hunter.paused = false;
+  });
+  const { audio, context } = recording(t, undefined, [dream, hunter]);
+  audio.update(false, true, garden);
+  audio.update(false, true, field);
+  t.mock.timers.tick(5000);
+  assert.equal(
+    context.createMediaElementSource.mock.calls[0].result.output.gain.value,
+    0.32,
+  );
+  assert.equal(dream.paused, false);
+  audio.update(false, true, garden);
+  hunter.onplaying();
+  assert.equal(hunter.paused, true);
+  audio.update(false, true, field);
+  t.mock.timers.tick(1500);
+  assert.equal(dream.paused, true);
+  assert.equal(hunter.paused, true);
+  audio.update(false, true, garden);
+  t.mock.timers.tick(3000);
+  assert.equal(dream.paused, false);
+  assert.equal(hunter.paused, true);
+});
+
+test("reversing the fade, muting or leaving during the gap cancels delayed playback", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const dream = musicTrack(t);
+  const hunter = musicTrack(t);
+  const { audio } = recording(t, undefined, [dream, hunter]);
+  audio.update(false, true, garden);
+  audio.update(false, true, field);
+  t.mock.timers.tick(500);
+  audio.update(false, true, garden);
+  t.mock.timers.tick(3000);
+  assert.equal(dream.paused, false);
+  assert.equal(hunter.paused, true);
+
+  audio.update(false, true, field);
+  t.mock.timers.tick(1000);
+  audio.setEnabled(false);
+  t.mock.timers.tick(2000);
+  assert.equal(dream.paused, true);
+  assert.equal(hunter.paused, true);
+  audio.setEnabled(true);
+  assert.equal(hunter.paused, false);
+  audio.update(false, true, garden);
+  t.mock.timers.tick(1000);
+  audio.dispose();
+  t.mock.timers.tick(2000);
+  assert.equal(dream.paused, true);
+  assert.equal(hunter.paused, true);
+});
+
+test("muted and benchmark visits skip downloads and unmute in the current area", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const dream = musicTrack(t);
+  const hunter = musicTrack(t);
+  const { audio } = recording(t, undefined, [hunter, dream]);
+  audio.setEnabled(false);
+  audio.update(false, true, garden);
+  audio.update(false, true, field);
+  assert.equal(hunter.src, undefined);
+  audio.setEnabled(true);
+  assert.equal(hunter.src, "/first-hunter.m4a");
+  audio.update(false, false, garden);
+  assert.equal(hunter.paused, true);
+  assert.equal(dream.src, undefined);
+  audio.update(false, true, field);
+  audio.update(false, true, garden);
+  audio.setEnabled(false);
+  assert.equal(hunter.paused, true);
+  assert.equal(dream.paused, true);
+  audio.update(false, true, field);
+  audio.setEnabled(true);
+  t.mock.timers.tick(4000);
+  assert.equal(dream.paused, true);
+  assert.equal(hunter.paused, false);
+});
+
+test("the encoded loops have audible content without the old two- and four-second repeats", (t) => {
+  const rate = 16000;
+  const decoded = spawnSync(
+    "ffmpeg",
+    [
+      "-v",
+      "error",
+      "-i",
+      "pipe:0",
+      "-ac",
+      "1",
+      "-ar",
+      String(rate),
+      "-f",
+      "s16le",
+      "pipe:1",
+    ],
+    { input: ambienceBank, maxBuffer: 4_000_000 },
+  );
+  if (decoded.error?.code === "ENOENT") return t.skip("Requires FFmpeg");
+  assert.equal(decoded.status, 0, decoded.stderr?.toString());
+  const pcm = new Int16Array(
+    decoded.stdout.buffer,
+    decoded.stdout.byteOffset,
+    decoded.stdout.length / 2,
+  );
+  assert.ok(Math.abs(pcm.length / rate - 116) < 0.1);
+  for (const [start, end] of [
+    [0.5, 23.5],
+    [24.5, 43.5],
+    [44.5, 81.5],
+    [82.5, 99.5],
+    [100.5, 113.5],
+  ]) {
+    for (const period of [2, 4]) {
+      let energy = 0;
+      let difference = 0;
+      for (let i = start * rate; i < (end - period) * rate; i++) {
+        energy += pcm[i] ** 2;
+        difference += (pcm[i] - pcm[i + period * rate]) ** 2;
+      }
+      assert.ok(
+        difference > energy * 0.5,
+        `Silent or repeating clip at ${start}s`,
+      );
+    }
+  }
+});
+
+test("recorded ambience has one shared bank, two fire layers and six tracked landmarks", async (t) => {
+  const load = t.mock.fn(async () => ambienceBank);
+  const { context, audio, loops, panners } = recording(
+    t,
+    undefined,
+    undefined,
+    load,
+  );
+  audio.unlock();
+  await setImmediate();
+  audio.update(true, true, byFire);
+  assert.ok(ambienceBank.length < 1_000_000);
+  assert.equal(context.listener.positionX.target, byFire.x);
+  assert.equal(context.listener.positionZ.target, byFire.z);
+  assert.equal(context.listener.forwardX.target, 1);
+  assert.deepEqual(
+    panners.map((p) => [
+      p.positionX.value,
+      p.positionY.value,
+      p.positionZ.value,
+    ]),
+    [
+      [4.88, 44.08, -18.38],
+      [-9.97, 38.3, -10.8],
+      [-7.88, 39.568, -3.01],
+      [-17.378, 38.263, 8.906],
+      [-17.5, 43.2, -3],
+      [34, 34.5, 8],
+    ],
+  );
+  assert.ok(panners.every((p) => p.panningModel === "HRTF"));
+  assert.equal(loops.length, 8);
+  assert.equal(new Set(loops.map(({ source }) => source.buffer)).size, 1);
+  assert.equal(new Set(loops.map(({ offset }) => offset)).size, loops.length);
+  for (const { source, offset } of loops) {
+    assert.ok(offset >= source.loopStart && offset < source.loopEnd);
+    assert.ok(source.loopEnd - source.loopStart >= 13);
+    assert.ok(source.loopEnd < 114);
+  }
+  const [body, sparks] = loops.map(({ source }) => source);
+  assert.equal(body.loopEnd - body.loopStart, 23);
+  assert.equal(sparks.loopEnd - sparks.loopStart, 19);
+  assert.equal(sparks.output.output, body.output);
+  audio.setEnabled(false);
+  audio.setEnabled(true);
+  await setImmediate();
+  assert.equal(load.mock.callCount(), 1);
+  audio.dispose();
+  assert.ok(loops.every((e) => e.source.stopped));
+});
+
+test("the fire carries through the doorway, falls behind stone and vanishes outside its range", async (t) => {
+  const { audio, loops } = recording(
+    t,
+    undefined,
+    undefined,
+    async () => ambienceBank,
+  );
+  audio.unlock();
+  await setImmediate();
+  const filter = loops[0].source.output;
+  function measure(inside, position) {
+    audio.update(inside, true, position);
+    return [filter.output.gain.target, filter.frequency.target];
+  }
+  const close = measure(true, byFire);
+  const far = measure(true, pose(1, 44.82, -12));
+  const door = measure(false, pose(0.5, 44.82, -8.15));
+  const wall = measure(false, pose(6.25, 44.82, -18.38));
+  for (const i of [0, 1]) {
+    assert.ok(close[i] > far[i] && far[i] > door[i] && door[i] > wall[i]);
+  }
+  assert.equal(measure(false, pose(-15.5, 38.42, 4.2))[0], 0);
+});
+
+test("the iron gate uses a positioned one-shot, respects mute and drops stale sounds", async (t) => {
+  const { audio, events, panners } = recording(
+    t,
+    undefined,
+    undefined,
+    async () => ambienceBank,
+  );
+  audio.unlock();
+  audio.gate();
+  await setImmediate();
+  audio.update(false, true, pose(2.54, 35.9, 21));
+  audio.gate();
+  assert.equal(events.length, 1);
+  assert.equal(events[0].offset, 114);
+  assert.equal(events[0].duration, 2);
+  const gate = panners.at(-1);
+  assert.deepEqual(
+    [gate.positionX.value, gate.positionY.value, gate.positionZ.value],
+    [2.54, 35.3, 27.54],
+  );
+  audio.setEnabled(false);
+  assert.ok(events[0].source.stopped);
+  audio.gate();
+  audio.setEnabled(true);
+  audio.update(false, false);
+  audio.gate();
+  assert.equal(events.length, 1);
+});
+
+test("the optional environment fails independently and retries on unmute without a panner", async (t) => {
+  const load = t.mock.fn(async () => ambienceBank);
+  load.mock.mockImplementationOnce(async () => {
+    throw new Error("offline");
+  });
+  const { audio, context, loops, events } = recording(
+    t,
+    undefined,
+    undefined,
+    load,
+  );
+  delete context.createPanner;
+  audio.setEnabled(false);
+  audio.unlock();
+  assert.equal(load.mock.callCount(), 0);
+  audio.setEnabled(true);
+  await setImmediate();
+  audio.step(step);
+  assert.equal(events.length, 2);
+  assert.equal(loops.length, 0);
+  audio.setEnabled(false);
+  audio.setEnabled(true);
+  await setImmediate();
+  audio.update(true, true, byFire);
+  assert.equal(loops.length, 8);
+  assert.ok(loops[0].source.output.output.gain.target > 0);
+  assert.equal(load.mock.callCount(), 2);
+});
+
+test("leaving during ambience loading never starts late sources", async (t) => {
+  const pending = Promise.withResolvers();
+  const { audio, loops } = recording(
+    t,
+    undefined,
+    undefined,
+    () => pending.promise,
+  );
+  audio.unlock();
+  audio.dispose();
+  pending.resolve(ambienceBank);
+  await setImmediate();
+  assert.equal(loops.length, 0);
+});
+
+test("a stationary listener receives the mix when the bank finishes decoding", async (t) => {
+  const pending = Promise.withResolvers();
+  const { audio, loops, context } = recording(
+    t,
+    undefined,
+    undefined,
+    () => pending.promise,
+  );
+  audio.unlock();
+  audio.update(false, true, pose(-15.5, 38.42, 4.2));
+  audio.update(true, true, byFire);
+  pending.resolve(ambienceBank);
+  await setImmediate();
+  assert.equal(context.listener.positionX.target, byFire.x);
+  assert.ok(loops[0].source.output.output.gain.target > 0);
+});
+
+test("a suspended audio device defers the ambience download until playback is allowed", async (t) => {
+  const load = t.mock.fn(async () => ambienceBank);
+  const { audio, context, loops } = recording(t, undefined, undefined, load);
+  context.state = "suspended";
+  audio.unlock();
+  await setImmediate();
+  assert.equal(load.mock.callCount(), 0);
+  context.state = "running";
+  audio.unlock();
+  await setImmediate();
+  assert.equal(load.mock.callCount(), 1);
+  assert.equal(loops.length, 8);
 });

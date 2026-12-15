@@ -2,7 +2,7 @@ import * as T from "three";
 import type { StepEvent } from "./audio";
 
 const { clamp, damp, smoothstep } = T.MathUtils;
-const chest = 1.43;
+const eyeHeight = 1.86;
 const maxStep = 0.42;
 // Surface order matches the mesh labels in scripts/hunters-dream/nav.py.
 // A boot on soft soil or a carpet takes some of the force out of each step.
@@ -388,7 +388,7 @@ export class Walker {
       0.046 * this.grade +
       idle * 0.0014;
     const twist = drive * (0.007 + 0.006 * run) * Math.cos(phase + 0.27);
-    camera.position.set(this.feet.x, this.floor + chest, this.feet.z);
+    camera.position.set(this.feet.x, this.floor + eyeHeight, this.feet.z);
     if (motion) {
       const sin = Math.sin(this.yaw),
         cos = Math.cos(this.yaw);

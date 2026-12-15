@@ -72,7 +72,7 @@ test("contact transfers between stationary boots at a walking pace", () => {
       assert.ok(Math.abs(foot.position.x - previous.x) < 1e-6);
     }
     assert.ok(foot.position.y - 40 < 0.025);
-    assert.ok(Math.abs(camera.position.y - 41.43) < 0.04);
+    assert.ok(Math.abs(camera.position.y - 41.86) < 0.04);
     assert.ok(Math.abs(camera.rotation.z) < 0.018);
     previous = { ...foot.position, side: foot.side };
   }
@@ -80,7 +80,7 @@ test("contact transfers between stationary boots at a walking pace", () => {
   assert.ok(Math.abs(walker.speed - 1.52) < 0.001);
   for (let i = 0; i < 65; i++) step(still);
   assert.equal(walker.speed, 0);
-  assert.ok(Math.abs(camera.position.y - 41.43) < 1e-5);
+  assert.ok(Math.abs(camera.position.y - 41.86) < 1e-5);
   for (const foot of walker.soles)
     assert.ok(Math.abs(foot.position.y - 40) < 0.005);
 });
@@ -158,7 +158,7 @@ test("steady mode removes bob, bank, breathing and turn lag without changing the
     assert.deepEqual(steady.walker.feet, normal.walker.feet);
     assert.equal(steady.camera.position.x, steady.walker.feet.x);
     assert.equal(steady.camera.position.z, steady.walker.feet.z);
-    assert.ok(Math.abs(steady.camera.position.y - 41.43) < 1e-6);
+    assert.ok(Math.abs(steady.camera.position.y - 41.86) < 1e-6);
     assert.deepEqual(steady.camera.rotation.toArray(), [-0.19, yaw, 0, "YXZ"]);
   }
 });

@@ -78,6 +78,7 @@ export function walkingBody(
     torso.quaternion.copy(orientation);
     torso.position.copy(camera.position);
     torso.position.x += sin * 0.263;
+    torso.position.y -= 0.36;
     torso.position.z += cos * 0.263;
     const swing = walker.swing;
     const running = walker.running;
@@ -110,11 +111,11 @@ export function walkingBody(
         .add(foot.position);
       hip.set(
         walker.feet.x + 0.263 * sin + 0.097 * side * cos,
-        camera.position.y - 0.462,
+        torso.position.y - 0.5,
         walker.feet.z + 0.263 * cos - 0.097 * side * sin,
       );
 
-      // Solve the knee on the intersection of two 43 cm spheres. Project the
+      // Solve the knee on the intersection of two 46 cm spheres. Project the
       // bend direction onto the plane normal to the hip-to-ankle line.
       const reach = axis.subVectors(ankle, hip).length();
       axis.normalize();
@@ -124,7 +125,7 @@ export function walkingBody(
         .lerpVectors(hip, ankle, 0.5)
         .addScaledVector(
           pole,
-          Math.sqrt(Math.max(0.001, 0.43 ** 2 - reach ** 2 / 4)),
+          Math.sqrt(Math.max(0.001, 0.46 ** 2 - reach ** 2 / 4)),
         );
       segment(shin, ankle, knee);
       segment(thigh, knee, hip);

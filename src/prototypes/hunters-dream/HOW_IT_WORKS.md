@@ -20,7 +20,9 @@ Hunter’s Dream Blender project + textures
     → foot contacts + footsteps-v2.bin → boots, coat, vegetation and room reflections
     → tailored meshes + boot.glb → first-person body → scene depth + shadows
 
-Supplied extended MP3 → music.py → dream.m4a → streaming audio → shared mixer
+Environmental recordings → ambience.py → ambience-v1.mp3 → spatial audio → shared mixer
+Supplied extended MP3s → music.py → dream.m4a + first-hunter.m4a
+    → listener position → streamed music with a pause between tracks → shared mixer
 ```
 
 ## Frontend / API
@@ -42,7 +44,7 @@ The iron gate between the garden and the flower field opens automatically when y
 
 ### Walking and the body camera
 
-- The walking camera sits 1.43 m above the ground. It uses a wide lens with mild radial distortion and a short shutter effect on quick turns. Phone screens allow more vertical field of view. Graphics → Body camera motion switches off the sway, roll, breathing, impact, turn lag and shutter effect. The preference is saved locally. System reduced motion takes priority.
+- The walking camera sits at eye height (1.86 m above the ground, matching The Doll’s gaze). It uses a wide lens with mild radial distortion and a short shutter effect on quick turns. Phone screens allow more vertical field of view. Graphics → Body camera motion switches off the sway, roll, breathing, impact, turn lag and shutter effect. The preference is saved locally. System reduced motion takes priority.
 - The controller advances in steps of at most 1/120 s. Forward walking reaches 1.52 m/s and running reaches 3.86 m/s on level paths. Stair treads shorten the stride and reduce pace. A spring follows the sampled ground under the walker while collision checks use the unsmoothed height grid.
 - Actual distance travelled drives foot contact, weight transfer and arm swing. A planted boot holds its ground until the next swing or turn. The opposite boot samples the upcoming tread. The compression after each landing is softer on grass and rugs.
 - Two-segment legs bend toward the walking direction. Each knee pushes one panel of the coat forward. The torso, leather straps, bevelled buckles, cuffs, gloves and trousers use locally generated meshes and share the scene's light grid. The compositing pass places a soft shadow under each sole using reconstructed scene depth. Clothing movement and foot placement are approximations, especially on steep or irregular terrain.
@@ -57,7 +59,7 @@ Twelve more recordings cover the coat, leaf brushes and a quiet weight shift on 
 
 With sound enabled, the scene cache preloads one gzip-compressed mono WAV. Web Audio decodes it once when the scene opens the mixer. Playback selects individual recordings by offset and duration. This bank contains only movement sounds.
 
-After decoding, the mixer measures the loudest sample in the first 40 ms of each boot recording at the device sample rate. It limits the initial heel strike and restores the full level as the sole lands. The movement mix plays at 25% of the v2 preview gain (−12 dB), including the heel, coat, leaves, scuffs and reflections. Wind, the hearth and the gate have independent levels.
+After decoding, the mixer measures the loudest sample in the first 40 ms of each boot recording at the device sample rate. It limits the initial heel strike and restores the full level as the sole lands. The movement mix plays at 25% of the v2 preview gain (−12 dB), including the heel, coat, leaves, scuffs and reflections. Environmental sounds and music have independent levels.
 
 On a direct visit, some touch browsers keep audio suspended until the first finger lifts. Tap the scene once before dragging the stick to hear the first stride. Contacts that occur while playback is blocked are discarded.
 
@@ -78,25 +80,60 @@ The kit layers and processes these [CC0 1.0](https://creativecommons.org/publicd
 - sturmankin [272253](https://freesound.org/people/sturmankin/sounds/272253/)
 - xkeril [788342](https://freesound.org/people/xkeril/sounds/788342/)
 
+### Environmental sounds
+
+The workshop fireplace at `(4.88, 44.08, -18.38)` blends 23 seconds of low fire and 19 seconds of wood crackle through one HRTF panner and the workshop reflections. The two layers first align again after 437 seconds. Both lose level and high frequencies with distance. An open doorway lets more sound through than the stone walls.
+
+Water lapping and isolated droplets share the Messenger Bath. The two lanterns use separate sections of a wick recording. The garden has low wind and two directional canopy sources. Different start points and playback speeds keep the paired sources out of sync. The recorded gate release, hinge and stop follow the one-second swing.
+
+Once playback is allowed, the scene cache loads a single 64 kbps mono MP3. Web Audio decodes the bank once. Each loop has a one-second crossfade and half a second of circular padding on either side. The mixer uses seconds for all clip boundaries so resampling to the device rate preserves the joins. Cameras without continuous rendering receive the latest listener pose after decoding.
+
+To rebuild, use Python 3 with NumPy, SciPy and FFmpeg with libmp3lame. The packer checks each source hash. The WAV cuts come from `Hunters_Dream_sound_lab/01-recordings`. The numbered MP3s are the high-quality Freesound previews. All sources below are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+```sh
+python3 scripts/hunters-dream/ambience.py "$HOME/Downloads/Hunters_Dream_ambience/sources"
+```
+
+| Source                                                                                               | Local input                    |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------ |
+| PagDev, [Fireplace Sound loop](https://opengameart.org/content/fireplace-sound-loop)                 | `hearth-loop.wav`              |
+| Sadiquecat, [Fireplace wood crackling](https://freesound.org/people/Sadiquecat/sounds/707262/)       | `707262.mp3`                   |
+| Nox_Sound, [Forest wind](https://freesound.org/people/Nox_Sound/sounds/530908/)                      | `wind-loop.wav`                |
+| ceich93, [Water lapping](https://freesound.org/people/ceich93/sounds/318064/)                        | `318064.mp3`                   |
+| NikoletB, [Close-up stream droplets](https://freesound.org/people/NikoletB/sounds/846435/)           | `846435.mp3`                   |
+| roisin.gleeson, [Candle wood wick flame](https://freesound.org/people/roisin.gleeson/sounds/680476/) | `680476.mp3`                   |
+| celadon_noise, [Cemetery gate](https://freesound.org/people/celadon_noise/sounds/399448/)            | `iron-hinge-01.wav`            |
+| RICHERlandTV, [Rusty Gate](https://freesound.org/people/RICHERlandTV/sounds/824572/)                 | `latch-01.wav`, `latch-02.wav` |
+
 ### Background music
 
-Ryan Amon’s “Hunter’s Dream” starts when the world is ready and sound is enabled. If the browser blocks autoplay on a direct visit, the next keyboard, pointer or touch gesture in the scene retries playback. Switching views or flying keeps the same playhead. Muting, hiding the tab or starting a benchmark pauses the track. Leaving the scene releases the player and cancels pending requests.
+Ryan Amon’s “Hunter’s Dream” plays in the garden and Workshop. Crossing the iron gate into the graveyard or jumping to the Flower Field starts Tsukasa Saitoh’s “The First Hunter”. The boundary follows the closed gate and the stone wall. It leaves 45 cm of clearance on each side so standing in the gateway keeps the current music. Walking and flying use the same listener position.
 
-The supplied extended recording repeats a passage lasting 196.325 seconds. The encoder removes one repetition with a 600 ms crossfade between matching samples, keeping the opening and final decay. The resulting 3:31 loop uses 160 kbps stereo AAC-LC at 44.1 kHz (4.26 MB). The music has its own gain of 0.32 before the shared master. The footsteps retain their independent movement gain.
+Each track loads on its first visit with sound enabled. Once the incoming track is ready, the current music fades out over one second. Both players pause for one second while footsteps and ambience continue. The new track then fades in over one second from its saved position. Turning back during the fade-out or pause cancels the switch and brings the original music back up.
+
+If the browser blocks autoplay on a direct visit, the next keyboard, pointer or touch gesture retries playback. Muting, hiding the tab or starting a benchmark pauses both players. Only the current area’s track resumes. Leaving the scene releases both players and cancels pending requests.
+
+The encoder removes duplicate passages from the supplied extended recordings with 600 ms crossfades between phase-aligned samples. It preserves the openings and final decays. Both loops use 160 kbps stereo AAC-LC at 44.1 kHz and a gain of 0.32 before the shared master. The encoder trims 11.3 dB from “The First Hunter” to match “Hunter’s Dream” at −24.4 LUFS. Footsteps and ambience keep independent levels.
+
+| Track            | Repeated passages removed | Loop | Size    |
+| ---------------- | ------------------------- | ---- | ------- |
+| Hunter’s Dream   | 196.325 s                 | 3:31 | 4.26 MB |
+| The First Hunter | 166.855 s and 73.002 s    | 5:09 | 6.24 MB |
 
 The browser decodes the track as it plays. With Media Source Extensions, the player requests the opening 128 KiB, which includes the first complete six-second fragment. It refills when ten seconds or less remain, using 256 KiB requests or 128 KiB when the buffer drops below nine seconds. The player retains the compressed track for subsequent loops. A server that ignores the first byte range can return the whole file in one response.
 
-To regenerate the file, run Python 3 with FFmpeg installed. The script checks the original MP3’s hash before applying its sample offsets.
+To regenerate either file, run Python 3 with FFmpeg installed. The script checks the original MP3’s hash before applying its sample offsets.
 
 ```sh
 python3 scripts/hunters-dream/music.py "$HOME/Downloads/1-03. Hunter's Dream (Extended).mp3"
+python3 scripts/hunters-dream/music.py "$HOME/Downloads/2-13. The First Hunter (Extended).mp3"
 ```
 
 ### Graphics
 
 Press G or the sliders button to open Graphics. V toggles the original WebGL shading at the current pose. Performance uses the embedded WebP textures. Balanced adds nearby full-resolution textures, material masks, parallax, volumetric mist, half-resolution horizon-based ambient occlusion (GTAO) with depth-aware bilateral upsampling, exposure, bloom, temporal anti-aliasing and a longer detail range. High and Cinematic add two cached directional shadow maps, denser parallax sampling, stronger GTAO and a reflection probe. Custom exposes individual settings. Static sectors sharing a material and vertex attribute layout are merged at load time into `THREE.BatchedMesh` groups with per-sector frustum culling and O(1) distance LOD switching (`lod.bin`). After sustained slow frames, adaptive quality first reduces mist and GTAO, then scales back reflections, bloom, GTAO and temporal anti-aliasing, followed by shadows, vegetation detail and finally rendering resolution. It recovers gradually.
 
-The viewer loads local GLBs two at a time through a versioned Cache API store (`hunters-dream-assets-v7`, with `?v=v7` cache-busting queries on network fetches) so repeat visits skip network transfer, enables movement after three parts, defers `workshop-interior.glb` until approaching the Workshop doorway or choosing View 1 / Benchmark, then finishes the remaining meshes and loads sharper textures near the camera (including full-resolution `1024×1024` / `2048×2048` HD KTX2 maps for the Workshop exterior, Doll, Messenger Bath, and stone paths, plus a centered `1024×1024` lunar disc texture in `horizon.glb`). HD uses the browser GPU's supported compressed format through the Basis transcoder. The texture estimate includes the light grid, detail tile, material masks, decoded previews and boot maps with mipmaps, and loaded compressed mip levels. It excludes geometry, driver overhead and render targets. A scene with animation disabled draws on demand and reports zero FPS at rest. Reduced motion suppresses ambient movement. Hidden tabs pause drawing. There is no backend or account.
+The viewer overlaps critical binary lookups (`ground.bin`, `radiance.bin`, `grain.bin`) with the core GLBs through a versioned Cache API store (`hunters-dream-assets-v10`, with `?v=v10` cache-busting queries on network fetches) so repeat visits skip network transfer, pre-compiles shaders via `renderer.compileAsync` when `KHR_parallel_shader_compile` is supported, enables movement after three parts, defers `workshop-interior.glb` until approaching the Workshop doorway or choosing View 1 / Benchmark, then finishes the remaining meshes and loads sharper textures near the camera (full-resolution `1024×1024` / `2048×2048` WebP albedo maps and Basis/KTX2 compressed normal maps for the Workshop exterior, Doll, Messenger Bath, and stone paths, upscaled `1024×1024` textures for the Moon, Workshop carpet, floorboards, fireplace stonework, and tombstones, plus a shared seamless `1024×1024` gothic bark albedo and linear `512×512` normal map projected tri-planarly in world space across all tree trunks and branches to eliminate UV atlas gaps and vertical trunk seams). All albedo maps use up to `16×` anisotropic filtering (`8×` on normal maps). When inside the Workshop, indoor/outdoor zone culling skips exterior flower, foliage, and lower-graveyard sectors occluded behind the stone walls while keeping the sky, Moon, doorway steps, and tall tree canopies visible through the openings. The texture estimate includes the light grid, detail tile, material masks, decoded previews and boot maps with mipmaps, and loaded detail textures. It excludes geometry, driver overhead and render targets. A scene with animation disabled draws on demand and reports zero FPS at rest. Reduced motion suppresses ambient movement. Hidden tabs pause drawing. There is no backend or account.
 
 Moonlit Dream is the default. Blood Moon and Sunrise reinterpret the same geometry using different sky and lighting values. The shader uses shared baked visibility for all states. Local lights flicker over baked illumination. The lamp cores sit inside the eight metal housings, and nearby metal bars occlude the bright cores. The gate's shadow refreshes when the swing completes.
 
@@ -106,7 +143,7 @@ Moonlit Dream is the default. Blood Moon and Sunrise reinterpret the same geomet
 - A 240 × 80 × 200 grid with 40 cm spacing stores moon visibility and a compressed direction and intensity for warm lights. The renderer samples the grid at each surface and integrates 12 samples along each mist ray at quarter width and height. All six Workshop clerestory and fanlight windows (`mat_172.001`) glow from both outside and inside (with exterior dormer halos above the entrance), projecting angled moonlight pools with mullion shadows and slanting volumetric moonbeams from all four walls into the room (scaled by the sky preset, Moonlight and Mist sliders, and disabled in Original mode). Inside the Workshop fireplace (`mat_52.001` / `mat_54.001`), an animated brazier hearth fire with dancing flames, glowing coals, rising embers, a flickering warm point light and soft hearth crackle illuminates the right wall and rug. Depth limits the integration, so foreground objects block the effect. Lighting from static geometry is baked. Moving branches and the gate do not update this grid.
 - The HD layer uses 106 surface maps across 134 materials, packed into `finish.bin` as near-lossless WebP frames (preserving independent R mask and G height channels) and decoded via `createImageBitmap`. The exporter reconstructs ten height fields by integrating the tangent-space slopes with a periodic screened Poisson solve. Height and surface variation share one texture on these materials. The parallax search uses five steps in Balanced and twelve with shadow maps, then fades away by ten metres. It changes the shading and texture coordinates while preserving collision and silhouettes.
 - The source BC1 normal maps store gamma-encoded slopes in red and green, with independent data in blue. The renderer decodes both slopes, reconstructs the third component and treats the linear cloth and mud maps separately. A mipmapped 512 × 512 tile varies nearby grain and gloss.
-- The enhanced post-processing path uses a packed R11F_G11F_B10F scene buffer where available and sRGB8 elsewhere. Bloom, highlight compression and local contrast run before display encoding. With temporal anti-aliasing and ambient motion enabled, supported devices accumulate jittered samples in half-float history buffers on a stable pixel grid. The resolver reprojects camera motion, checks depth and clamps history to the current neighbourhood. Cuts, resizes and setting changes clear the history. Reduced motion uses a single unjittered view.
+- The enhanced post-processing path uses a packed R11F_G11F_B10F scene buffer where available and sRGB8 elsewhere. Dual-radius half-resolution GTAO (72 cm broad horizon occlusion plus a tight 16 cm contact-AO octave) grounds props, stairs, and tombstones; a Dual Kawase bloom pyramid (5 passes to 1/32 res on High/Cinematic, 3 passes to 1/16 res on Balanced, with Karis prefiltering) shapes wide halos around the Moon, lanterns, windows, and hearth; Contrast-Adaptive Sharpening (AMD CAS), highlight compression, local contrast, and subtle 24 fps perceptually-scaled 35mm film grain run before display encoding to preserve crisp texels and eliminate dark-sky banding. World-space dual-octave macro breakup, 3-step parallax self-shadowing, surface-aware micro-normal detail, and subtle moonlit Fresnel rim lighting deepen stone, timber, and silhouette relief without extra triangles. With temporal anti-aliasing and ambient motion enabled, supported devices accumulate jittered samples in half-float history buffers on a stable pixel grid. The resolver reprojects camera motion, checks depth and clamps history to the current neighbourhood. Cuts, resizes and setting changes clear the history. Reduced motion uses a single unjittered view.
 
 ## Repeating the performance test
 
@@ -174,7 +211,7 @@ Three.js, WebGL 2, GLTFLoader, MeshoptDecoder, React, next-intl, ui-sdk, Web Aud
 HuntersDreamPrototype
   Dream
     WebGL canvas
-    Web Audio mixer with a looping music track
+    Web Audio mixer with location-based music
     Gallery link, sound, flight, reset and fullscreen controls
     View selector and touch stick
     Graphics panel and benchmark controls
@@ -182,6 +219,8 @@ HuntersDreamPrototype
 ```
 
 ## Error Handling
+
+If the environmental bank fails to load or decode, music and movement still work. Enabling sound again retries the bank. Without a panner the mixer keeps the same distance and wall filtering for the continuous sources.
 
 Browsers without AAC support in Media Source Extensions, or with failed range requests, fall back to playing the same file directly. If audio playback fails, navigation and the other sounds remain available.
 
@@ -196,8 +235,9 @@ A missing WebGL 2 context, context loss or required asset failure shows a locali
 - `materials.ts` preserves the original shading. `surfaces.ts`, `effects.ts` and `atmosphere.ts` implement the enhanced renderer, including half-resolution depth-aware volumetric ground mist driven by `ground.bin` terrain hollows and the luminous abyss cloud sea beyond the fence.
 - `moon.ts` defines the lunar disc and screen-space circular projection (`projectMoon`) for WebGL and WebGPU. Its smooth edge scales with screen resolution, avoids gaps in the source texture's alpha mask, and stays round even near wide first-person frame corners while pre-compensating the walking barrel warp. WebGL blurs highlights at quarter resolution before compositing bloom.
 - `detail.ts`, `batching.ts`, `flowers.ts` and `cache.ts` merge fixed sectors into `Uint16`-safe (`<= 60k` vertex) `THREE.BatchedMesh` groups (keeping tree canopies unbatched for driver portability), expand GPU-instanced flowers (`flowers-instances.bin`) and 3D foliage (`foliage-instances.bin`), compute root-anchored per-vertex wind sway weights, cache static assets in a versioned Cache API bucket, select reduced indices and load high-resolution textures. `radiance.ts` binds the light grid, packed surface data and Workshop window moonlight projection.
-- `audio.ts` mixes music and movement recordings with synthesized wind, room tone and the iron gate creak. `scripts/hunters-dream/footsteps.py` packs the recordings into `public/prototypes/hunters-dream/footsteps-v2.bin`.
-- `music.ts` streams `public/prototypes/hunters-dream/dream.m4a`, built by `scripts/hunters-dream/music.py`.
+- `audio.ts` mixes music, movement and environmental recordings through the common volume control. `scripts/hunters-dream/footsteps.py` packs the recordings into `public/prototypes/hunters-dream/footsteps-v2.bin`.
+- `ambience.ts` positions the recordings packed by `scripts/hunters-dream/ambience.py` into `public/prototypes/hunters-dream/ambience-v1.mp3`.
+- `music.ts` streams `dream.m4a` and `first-hunter.m4a` from `public/prototypes/hunters-dream/` and handles the pauses and fades between them. Both are built by `scripts/hunters-dream/music.py`.
 - `temporal.ts` owns the history buffers and camera reprojection for temporal anti-aliasing.
 - `graphics.ts` and `panel.tsx` define the settings and graphics panel.
 - `benchmark.ts`, `gpu-timing.ts` and `webgpu.ts` implement the timed route, GPU queries and optional TSL prototype.

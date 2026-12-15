@@ -114,7 +114,10 @@ export function attachPrefabSwayWeights(
       weights[i] = bendWeight(t, heightScale);
     }
   } else if (span > 1e-3) {
-    const heightScale = Math.min(1, Math.max(0.28, span / 0.72));
+    const isStoneIvy = /Tombstone Leaves/.test(materialName);
+    const heightScale = isStoneIvy
+      ? Math.min(0.3, Math.max(0.18, span / 0.85))
+      : Math.min(1, Math.max(0.28, span / 0.72));
     for (let i = 0; i < count; i++) {
       weights[i] = bendWeight((pos.getY(i) - minY) / span, heightScale);
     }
@@ -202,7 +205,7 @@ export function attachMeshSwayWeights(
   geometry.setAttribute("swayWeight", new T.BufferAttribute(weights, 1));
 }
 
-const CHUNK_SIZE = 34;
+const CHUNK_SIZE = 32;
 const RECORD_BYTES = 24;
 
 export type FlowerChunk = {
@@ -211,6 +214,7 @@ export type FlowerChunk = {
   bounds: T.Box3;
   old: T.ShaderMaterial;
   next: T.ShaderMaterial;
+  isFlower: boolean;
 };
 
 type RawInstance = {
@@ -303,7 +307,7 @@ export function expandFlowerInstances(
 
   // Group instances into spatial chunks × prefab so frustum culling and distance
   // LOD (via mesh.count) stay tight with only a few dozen draw calls.
-  const chunkSize = prefabs.length > 8 ? 46 : CHUNK_SIZE;
+  const chunkSize = prefabs.length > 4 ? 26 : CHUNK_SIZE;
   const buckets = new Map<string, { prefab: number; items: RawInstance[] }>();
   for (const inst of instances) {
     const prefab = inst.prefab % prefabs.length;
@@ -384,12 +388,14 @@ export function expandFlowerInstances(
     );
 
     root.add(mesh);
+    const isFlower = instOld.name === "Flowers" || instOld.name === "mat_7";
     chunks.push({
       mesh,
       maxCount: n,
       bounds,
       old: instOld,
       next: instNext,
+      isFlower,
     });
   }
 

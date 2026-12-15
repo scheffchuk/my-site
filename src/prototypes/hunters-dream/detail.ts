@@ -43,11 +43,15 @@ type Binding = { uniform: { value: T.Texture }; preview: T.Texture };
 type Upgrade = {
   bindings: Binding[];
   distance: number;
-  texture?: T.CompressedTexture;
+  texture?: T.Texture;
   pending?: Promise<void>;
   failed: boolean;
 };
-type Index = Record<string, { c?: number; n?: number }>;
+type Index = Record<string, { c?: number | string; n?: number | string }>;
+
+function detailFile(id: number | string) {
+  return typeof id === "number" ? `${id}.ktx2` : id;
+}
 
 export function detailManager(
   renderer: T.WebGLRenderer,
@@ -64,7 +68,7 @@ export function detailManager(
   const batches: BatchGroup[] = [];
   const batchedSectors = new Map<string, BatchedSector>();
   const flowerChunks: FlowerChunk[] = [];
-  const upgrades = new Map<number, Upgrade>();
+  const upgrades = new Map<string, Upgrade>();
   const defaults = new Set<T.Texture>();
   const pendingLods = new Map<string, { count: number; bytes: Uint8Array }>();
   let finishMaps: T.Texture[] = [];
@@ -84,14 +88,15 @@ export function detailManager(
   function registerUpgrades(mats: Iterable<T.ShaderMaterial>) {
     for (const material of mats) {
       for (const key of ["c", "n"] as const) {
-        const id = index[material.name]?.[key];
-        if (id === undefined) continue;
+        const rawId = index[material.name]?.[key];
+        if (rawId === undefined) continue;
+        const file = detailFile(rawId);
         const uniform = material.uniforms[key === "c" ? "albedo" : "relief"];
         if (!uniform.value) continue;
-        let job = upgrades.get(id);
+        let job = upgrades.get(file);
         if (!job)
           upgrades.set(
-            id,
+            file,
             (job = {
               bindings: [],
               distance: Infinity,
@@ -160,9 +165,18 @@ export function detailManager(
     if (!next) {
       next = enhanced(old, light);
       surfaces.set(old, next);
+      const maxAniso = renderer.capabilities.getMaxAnisotropy();
       for (const channel of ["albedo", "relief"]) {
-        const map = old.uniforms[channel].value;
-        if (map) defaults.add(map);
+        const map = old.uniforms[channel].value as T.Texture | null;
+        if (map) {
+          map.anisotropy = Math.min(channel === "albedo" ? 16 : 8, maxAniso);
+          if (next.defines.TREE_BARK) {
+            map.wrapS = T.RepeatWrapping;
+            map.wrapT = T.RepeatWrapping;
+            map.needsUpdate = true;
+          }
+          defaults.add(map);
+        }
       }
     }
     return next;
@@ -224,11 +238,7 @@ export function detailManager(
         plants,
         inside: room.containsBox(bounds),
       };
-      const skipBatch =
-        old.name === "Tree Branches" ||
-        old.name === "Tree Leaves" ||
-        old.name === "Large Tree";
-      if (mesh.name.startsWith("main_") && !old.transparent && !skipBatch)
+      if (mesh.name.startsWith("main_") && !old.transparent)
         candidates.push(item);
       else registerUnbatched(item, mesh.name.startsWith("main_"));
     });
@@ -323,22 +333,41 @@ export function detailManager(
     }
     prepared = true;
   }
-  function stream(id: number, job: Upgrade) {
+  function stream(file: string, job: Upgrade) {
     if (job.pending) return job.pending;
     busy++;
-    job.pending = cachedFetch(base + "detail/" + id + ".ktx2", signal)
-      .then((r) => {
-        if (!r.ok) throw Error(`detail/${id}.ktx2`);
-        return r.arrayBuffer();
-      })
-      .then(
-        (buffer) =>
-          new Promise<T.CompressedTexture>((resolve, reject) => {
-            decoder.parse(buffer, resolve, reject);
-          }),
-      )
+    const loadTexture: Promise<T.Texture> = file.endsWith(".webp")
+      ? cachedFetch(base + "detail/" + file, signal)
+          .then((r) => {
+            if (!r.ok) throw Error(`detail/${file}`);
+            return r.blob();
+          })
+          .then((blob) => createImageBitmap(blob))
+          .then((bitmap) => {
+            const preview = job.bindings[0].preview;
+            const map = new T.Texture(bitmap);
+            map.flipY = preview.flipY;
+            map.generateMipmaps = true;
+            map.minFilter = T.LinearMipmapLinearFilter;
+            map.magFilter = T.LinearFilter;
+            map.needsUpdate = true;
+            return map;
+          })
+      : cachedFetch(base + "detail/" + file, signal)
+          .then((r) => {
+            if (!r.ok) throw Error(`detail/${file}`);
+            return r.arrayBuffer();
+          })
+          .then(
+            (buffer) =>
+              new Promise<T.CompressedTexture>((resolve, reject) => {
+                decoder.parse(buffer, resolve, reject);
+              }),
+          );
+    job.pending = loadTexture
       .then((map) => {
         if (disposed) {
+          map.image?.close?.();
           map.dispose();
           return;
         }
@@ -347,7 +376,7 @@ export function detailManager(
         map.wrapT = preview.wrapT;
         map.colorSpace = preview.colorSpace;
         map.anisotropy = Math.min(
-          preview.colorSpace === T.SRGBColorSpace ? 8 : 4,
+          preview.colorSpace === T.SRGBColorSpace ? 16 : 8,
           renderer.capabilities.getMaxAnisotropy(),
         );
         job.texture = map;
@@ -393,9 +422,24 @@ export function detailManager(
     const tick = now - last > 400;
     if (tick) for (const job of upgrades.values()) job.distance = Infinity;
     const inner = room.distanceToPoint(camera.position);
+    // When safely inside the opaque Workshop walls, cull lower/side exterior
+    // sectors and flower chunks occluded by the hillside & masonry while keeping
+    // the sky, Moon, doorway steps, and tall canopies visible through openings.
+    const deepInside =
+      Math.abs(camera.position.x - 1.3) < 4.1 &&
+      camera.position.z < -10.5 &&
+      camera.position.z > -26.2 &&
+      camera.position.y > 43.2 &&
+      camera.position.y < 50.5;
+    const occludedFromRoom = (bounds: T.Box3, dist: number) =>
+      deepInside &&
+      ((bounds.max.y < 41.5 && dist > 15) ||
+        (bounds.max.y < 44.2 && (bounds.max.x < -7.5 || bounds.min.x > 10.5)));
     for (const entry of sectors.values()) {
       const { mesh, full, low, bounds, old, next, plants, inside } = entry;
       const dist = bounds.distanceToPoint(camera.position);
+      const isSky =
+        next.uniforms.kind.value > 0 && next.uniforms.kind.value <= 5;
       // A bounding sphere covers a lot of empty space around long walls.
       // Leave moving gates and offscreen shadow/probe casters to Three.js.
       const inView = !entry.fixed || frustum.intersectsBox(bounds);
@@ -403,6 +447,7 @@ export function detailManager(
         s.original ||
         ((inView || s.shadows > 0) &&
           !(inside && inner > 17) &&
+          !(!inside && !isSky && occludedFromRoom(bounds, dist)) &&
           (!plants || dist < s.foliage * 3.1 + 18));
       mesh.visible = visible;
       // Layer 1 still contributes to shadows and reflections. Keep tight
@@ -422,8 +467,8 @@ export function detailManager(
       if (mesh.geometry.index !== indexBuffer)
         mesh.geometry.setIndex(indexBuffer);
       if (!visible || !tick || !index[next.name] || !inView) continue;
-      for (const id of Object.values(index[next.name])) {
-        const job = upgrades.get(id);
+      for (const rawId of Object.values(index[next.name])) {
+        const job = upgrades.get(detailFile(rawId));
         if (job) job.distance = Math.min(job.distance, dist);
       }
     }
@@ -441,6 +486,7 @@ export function detailManager(
           s.original ||
           (inView &&
             !(sector.inside && inner > 17) &&
+            !(!sector.inside && occludedFromRoom(sector.bounds, dist)) &&
             (!plants || dist < s.foliage * 3.1 + 18));
         sector.visible = visible;
         batch.setVisibleAt(sector.instanceId, visible);
@@ -459,8 +505,8 @@ export function detailManager(
           batch.setVisibleAt(sector.instanceId, true);
         }
         if (materialJobs && inView) {
-          for (const id of materialJobs) {
-            const job = upgrades.get(id);
+          for (const rawId of materialJobs) {
+            const job = upgrades.get(detailFile(rawId));
             if (job) job.distance = Math.min(job.distance, dist);
           }
         }
@@ -474,15 +520,28 @@ export function detailManager(
     for (const chunk of flowerChunks) {
       const dist = chunk.bounds.distanceToPoint(camera.position);
       const inView = frustum.intersectsBox(chunk.bounds);
-      const visible = s.original || (inView && dist < s.foliage * 3.1 + 18);
+      const visible =
+        s.original ||
+        (inView &&
+          !occludedFromRoom(chunk.bounds, dist) &&
+          dist < s.foliage * 3.1 + 18);
       chunk.mesh.visible = visible;
       chunk.mesh.layers.set(inView || s.original ? 0 : 1);
       chunk.mesh.material = s.original ? chunk.old : chunk.next;
       chunk.mesh.renderOrder = s.original ? 0 : Math.floor(dist / 5) + 1;
-      chunk.mesh.count =
-        !s.original && dist > s.foliage * 0.68
-          ? Math.max(1, Math.round(chunk.maxCount * 0.34))
-          : chunk.maxCount;
+      if (s.original) {
+        chunk.mesh.count = chunk.maxCount;
+      } else {
+        const ratio =
+          dist <= s.foliage * 0.58
+            ? 1
+            : dist <= s.foliage * 1.25
+              ? 0.68
+              : chunk.isFlower
+                ? 0.4
+                : 0.3;
+        chunk.mesh.count = Math.max(1, Math.round(chunk.maxCount * ratio));
+      }
     }
     if (!tick) return;
     last = now;
@@ -522,7 +581,12 @@ export function detailManager(
     for (const j of upgrades.values())
       if (j.texture) {
         count++;
-        for (const m of j.texture.mipmaps ?? []) bytes += m.data.byteLength;
+        if (j.texture.mipmaps?.length) {
+          for (const m of j.texture.mipmaps)
+            bytes += (m as { data?: Uint8Array }).data?.byteLength ?? 0;
+        } else if (j.texture.image?.width && j.texture.image?.height) {
+          bytes += (j.texture.image.width * j.texture.image.height * 4 * 4) / 3;
+        }
       }
     return {
       memory: Math.round(bytes / 1048576),
@@ -559,7 +623,10 @@ export function detailManager(
       t.dispose();
       t.image?.close?.();
     }
-    for (const job of upgrades.values()) job.texture?.dispose();
+    for (const job of upgrades.values()) {
+      job.texture?.image?.close?.();
+      job.texture?.dispose();
+    }
   }
   return {
     add,

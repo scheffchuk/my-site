@@ -1,3 +1,6 @@
+import type { createAmbience, ListenerPose } from "./ambience";
+import type { createScore } from "./music";
+
 export type StepEvent = {
   surface: number;
   intensity: number;
@@ -92,18 +95,16 @@ function reflections(
 
 export function createDreamAudio(
   loadFootsteps: () => Promise<ArrayBuffer>,
-  attachMusic?: (track: HTMLAudioElement) => (() => void) | undefined,
+  score?: ReturnType<typeof createScore>,
+  ambience?: ReturnType<typeof createAmbience>,
 ) {
   let ctx: AudioContext | null = null;
   let master: GainNode | null = null;
-  let music: HTMLAudioElement | null = null;
-  let releaseMusic: (() => void) | undefined;
-  let windGain: GainNode | null = null;
-  let windFilter: BiquadFilterNode | null = null;
-  let hearthGain: GainNode | null = null;
   let garden: GainNode | null = null;
   let workshop: GainNode | null = null;
   let indoors = false;
+  let pose: ListenerPose | undefined;
+  let ambienceRequested = false;
   let pending: Promise<ArrayBuffer | null> | null = null;
   let bank: AudioBuffer | null = null;
   const heelPeaks = new Map<number, number>();
@@ -152,10 +153,31 @@ export function createDreamAudio(
 
   function syncVolume() {
     if (!ctx || !master) return;
-    if (!enabled || !active) music?.pause();
+    if (!enabled || !active) {
+      score?.pause();
+      ambience?.stopGate();
+    }
     const now = ctx.currentTime;
     master.gain.cancelScheduledValues(now);
     master.gain.setTargetAtTime(enabled && active ? 0.65 : 0, now, 0.06);
+  }
+
+  async function startAmbience() {
+    if (
+      !ambience ||
+      ambienceRequested ||
+      !active ||
+      !enabled ||
+      ctx?.state !== "running" ||
+      !master ||
+      !garden ||
+      !workshop
+    )
+      return;
+    ambienceRequested = true;
+    await ambience.connect(ctx, { master, garden, workshop });
+    // With reduced motion the camera can go idle before decoding finishes.
+    if (active && enabled && pose) ambience.update(indoors, pose);
   }
 
   function unlock() {
@@ -178,71 +200,23 @@ export function createDreamAudio(
       master.connect(ctx.destination);
       syncVolume();
 
-      // Stream the long track through the same mute control as the effects.
-      // Keeping the media element alive preserves its position across views.
-      if (attachMusic) {
-        try {
-          const track = new window.Audio();
-          track.preload = "none";
-          track.loop = true;
-          const level = ctx.createGain();
-          level.gain.value = 0.32;
-          ctx.createMediaElementSource(track).connect(level).connect(master);
-          releaseMusic = attachMusic(track);
-          music = track;
-        } catch {
-          // An unavailable media source must leave the rest of the mix usable.
-        }
-      }
-
-      const length = Math.floor(ctx.sampleRate * 2);
-      const noiseBuffer = ctx.createBuffer(1, length, ctx.sampleRate);
-      const data = noiseBuffer.getChannelData(0);
+      // Noise is only used to calculate the room impulses.
+      const data = new Float32Array(ctx.sampleRate * 2);
       let seed = 0x5f3759df;
-      for (let i = 0; i < length; i++) {
+      for (let i = 0; i < data.length; i++) {
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
         data[i] = (seed / 0xffffffff) * 2 - 1;
       }
       garden = reflections(ctx, master, data, false);
       workshop = reflections(ctx, master, data, true);
-
-      // Subtle night wind loop.
-      const windSource = ctx.createBufferSource();
-      windSource.buffer = noiseBuffer;
-      windSource.loop = true;
-      windFilter = ctx.createBiquadFilter();
-      windFilter.type = "bandpass";
-      windFilter.frequency.value = 310;
-      windFilter.Q.value = 1.9;
-      windGain = ctx.createGain();
-      windGain.gain.value = 0.028;
-      windSource.connect(windFilter);
-      windFilter.connect(windGain);
-      windGain.connect(master);
-      windSource.start();
-
-      // Workshop room & hearth crackle tone.
-      const hearthSource = ctx.createBufferSource();
-      hearthSource.buffer = noiseBuffer;
-      hearthSource.loop = true;
-      const hearthFilter = ctx.createBiquadFilter();
-      hearthFilter.type = "bandpass";
-      hearthFilter.frequency.value = 980;
-      hearthFilter.Q.value = 0.9;
-      hearthGain = ctx.createGain();
-      hearthGain.gain.value = 0;
-      hearthSource.connect(hearthFilter);
-      hearthFilter.connect(hearthGain);
-      hearthGain.connect(master);
-      hearthSource.start();
     }
     if (ctx.state !== "running" && ctx.state !== "closed") {
-      void ctx.resume().catch(() => {});
-    }
-    if (active && music?.paused && !music.error) {
-      // A direct visit can require a gesture. The next input retries playback.
-      void music.play().catch(() => {});
-    }
+      void ctx
+        .resume()
+        .then(startAmbience)
+        .catch(() => {});
+    } else void startAmbience();
+    if (active && master) score?.play(ctx, master);
   }
 
   function setEnabled(next: boolean) {
@@ -250,32 +224,27 @@ export function createDreamAudio(
     const unmuting = next && !enabled;
     enabled = next;
     if (unmuting) unlock();
-    if (!next) resetMovement();
-    else if (!ctx) void preload();
+    if (!next) {
+      ambienceRequested = false;
+      resetMovement();
+    } else if (!ctx) void preload();
     else if (!pending && !bank) void decode(ctx);
     syncVolume();
   }
 
-  function update(inside: boolean, audible: boolean, time: number) {
+  function update(inside: boolean, audible: boolean, listener?: ListenerPose) {
+    indoors = inside;
+    if (listener) pose = listener;
+    const crossed =
+      audible && listener && score?.locate(listener.x, listener.z);
     if (active !== audible) {
       active = audible;
       if (!active) resetMovement();
-      else if (attachMusic) unlock();
+      else if (score) unlock();
       syncVolume();
-    }
-    indoors = inside;
+    } else if (crossed && enabled && ctx && master) score?.play(ctx, master);
     if (!enabled || !active || ctx?.state !== "running") return;
-    if (!windFilter || !windGain || !hearthGain) return;
-    const now = ctx.currentTime;
-    const gust =
-      0.78 + 0.22 * Math.sin(time * 0.37) + 0.14 * Math.sin(time * 0.83);
-    windFilter.frequency.setTargetAtTime(
-      inside ? 160 : 270 + 95 * gust,
-      now,
-      0.25,
-    );
-    windGain.gain.setTargetAtTime(inside ? 0.011 : 0.032 * gust, now, 0.25);
-    hearthGain.gain.setTargetAtTime(inside ? 0.011 : 0, now, 0.2);
+    if (listener) ambience?.update(inside, listener);
   }
 
   function play(
@@ -372,47 +341,20 @@ export function createDreamAudio(
   }
 
   function gate() {
-    if (!enabled || !active || disposed) return;
-    const audio = ctx;
-    if (!audio || !master || audio.state !== "running") return;
-    const now = audio.currentTime;
-    const filter = audio.createBiquadFilter();
-    filter.type = "bandpass";
-    filter.frequency.setValueAtTime(420, now);
-    filter.frequency.exponentialRampToValueAtTime(210, now + 0.9);
-    filter.Q.value = 5.5;
-    const env = audio.createGain();
-    env.gain.setValueAtTime(0.0001, now);
-    env.gain.linearRampToValueAtTime(0.09, now + 0.14);
-    env.gain.exponentialRampToValueAtTime(0.0001, now + 0.95);
-    filter.connect(env);
-    env.connect(master);
-    for (const ratio of [1, 1.018]) {
-      const osc = audio.createOscillator();
-      osc.type = "sawtooth";
-      osc.frequency.setValueAtTime(168 * ratio, now);
-      osc.frequency.exponentialRampToValueAtTime(112 * ratio, now + 0.92);
-      osc.connect(filter);
-      osc.start(now);
-      osc.stop(now + 0.96);
-    }
+    if (enabled && active && !disposed && ctx?.state === "running")
+      ambience?.gate();
   }
 
   function dispose() {
     disposed = true;
     active = false;
-    if (music) {
-      music.pause();
-      releaseMusic?.();
-      music.removeAttribute("src");
-      music.load();
-      music = null;
-    }
+    score?.dispose();
+    ambience?.dispose();
     if (ctx) {
       void ctx.close().catch(() => {});
       ctx = null;
     }
-    master = windGain = windFilter = hearthGain = null;
+    master = null;
     garden = workshop = null;
     voices.clear();
     bank = null;

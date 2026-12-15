@@ -14,7 +14,8 @@ import { Tour, type Report, type Shot } from "./benchmark";
 import { Ground, Walker, trailheads, walkingFov } from "./walking";
 import { walkingBody } from "./body";
 import { createDreamAudio } from "./audio";
-import { streamMusic } from "./music";
+import { createAmbience, gatePosition, doorPosition } from "./ambience";
+import { createScore } from "./music";
 const parts = ["horizon", "workshop", "garden", "foliage", "flowers"];
 export function controlCode(e: KeyboardEvent) {
   if (e.code) return e.code;
@@ -67,6 +68,7 @@ export function makeWorld(
   const started = performance.now();
   renderer.info.autoReset = false;
   const gl = renderer.getContext() as WebGL2RenderingContext;
+  const parallelCompile = !!gl.getExtension("KHR_parallel_shader_compile");
   const timer = gpuTimer(gl);
   const queue = frameQueue(gl);
   const ext = gl.getExtension("WEBGL_debug_renderer_info");
@@ -76,8 +78,10 @@ export function makeWorld(
   const scene = new T.Scene();
   scene.background = new T.Color(0xb5bdc7);
   const hinges: T.Object3D[] = [];
-  const gateCenter = new T.Vector3(2.54, 35.3, 27.54);
-  const workshopDoor = new T.Vector3(0.5, 44.5, -9.5);
+  const gateCenter = new T.Vector3(...gatePosition);
+  const workshopDoor = new T.Vector3(...doorPosition);
+  const listenerForward = new T.Vector3();
+  const listenerUp = new T.Vector3();
   let interiorLoaded = false;
   let interiorPromise: Promise<void> | null = null;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -93,7 +97,12 @@ export function makeWorld(
   const walker = new Walker(ground);
   const sound = createDreamAudio(
     () => unpack("footsteps-v2.bin", signal),
-    (track) => streamMusic(track, base + "dream.m4a"),
+    createScore(base, gatePosition),
+    createAmbience(async () => {
+      const response = await cachedFetch(base + "ambience-v1.mp3", signal);
+      if (!response.ok) throw new Error("Ambience unavailable");
+      return response.arrayBuffer();
+    }),
   );
   walker.onStep = sound.step;
   let bodyMotion = true;
@@ -477,7 +486,19 @@ export function makeWorld(
       camPos.z > -28 &&
       camPos.y > 43 &&
       camPos.y < 51;
-    sound.update(insideRoom, ready && !tour && !document.hidden, elapsed);
+    camera.getWorldDirection(listenerForward);
+    listenerUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    sound.update(insideRoom, ready && !tour && !document.hidden, {
+      x: camPos.x,
+      y: camPos.y,
+      z: camPos.z,
+      fx: listenerForward.x,
+      fy: listenerForward.y,
+      fz: listenerForward.z,
+      ux: listenerUp.x,
+      uy: listenerUp.y,
+      uz: listenerUp.z,
+    });
     if (body) {
       if (tour || flying || s.original || s.pass !== "beauty")
         body.root.visible = false;
@@ -706,7 +727,7 @@ export function makeWorld(
       last = metricsAt = 0;
       if (document.hidden) {
         pauseControls();
-        sound.update(false, false, elapsed);
+        sound.update(false, false);
         finish(null);
       } else request();
     },
@@ -768,6 +789,12 @@ export function makeWorld(
         applyDreamMaterials(gltf.scene);
         scene.add(gltf.scene);
         detail.add(gltf.scene);
+        if (parallelCompile && typeof renderer.compileAsync === "function") {
+          await renderer
+            .compileAsync(gltf.scene, camera, scene)
+            .catch(() => {});
+          if (signal.aborted) return;
+        }
         interiorLoaded = true;
         detail.invalidate();
         fx.invalidate(true);
@@ -785,11 +812,39 @@ export function makeWorld(
     return interiorPromise;
   }
   async function load() {
-    const [floor, field, tile] = await Promise.all(
+    // Overlap critical binary lookups with the three core GLBs so the browser
+    // fills the HTTP/2 pipe immediately instead of waiting on a serial waterfall.
+    const binsPromise = Promise.all(
       ["ground.bin", "radiance.bin", "grain.bin"].map((name) =>
         unpack(name, signal),
       ),
     );
+    const coreParts = parts.slice(0, 3); // horizon, workshop, garden
+    const lateParts = parts.slice(3); // foliage, flowers
+
+    async function fetchPart(part: string) {
+      const instFile =
+        part === "flowers" || part === "foliage"
+          ? `${part}-instances.bin`
+          : null;
+      const [r, instData] = await Promise.all([
+        cachedFetch(base + part + ".glb", signal),
+        instFile
+          ? unpack(instFile, signal).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      if (!r.ok) throw Error(part);
+      const buffer = await r.arrayBuffer();
+      return { part, buffer, instData };
+    }
+
+    // The viewer can close before this stage is reached. Handle rejection
+    // immediately, then surface any failure when a live scene needs the part.
+    const prefetchPart = (part: string) =>
+      fetchPart(part).catch((error: unknown) => ({ error }));
+    const coreFetches = coreParts.map(prefetchPart);
+
+    const [floor, field, tile] = await binsPromise;
     if (signal.aborted) return;
     ground.heights = new Uint16Array(floor);
     fx.setGroundMist(buildGroundMistMap(ground.heights));
@@ -805,28 +860,20 @@ export function makeWorld(
     void loadBody().catch((error) => {
       if (!signal.aborted) console.warn("Walking outfit unavailable", error);
     });
-    // Limit simultaneous image decoding and mesh decompression on smaller GPUs.
+
+    // Limit simultaneous image decoding and mesh decompression to 2 workers on smaller GPUs.
     let loaded = 0;
-    async function loadPart(part: string) {
-      const instFile =
-        part === "flowers" || part === "foliage"
-          ? `${part}-instances.bin`
-          : null;
-      const [r, instData] = await Promise.all([
-        cachedFetch(base + part + ".glb", signal),
-        instFile
-          ? unpack(instFile, signal).catch(() => null)
-          : Promise.resolve(null),
-      ]);
-      if (!r.ok) throw Error(part);
-      const buffer = await r.arrayBuffer();
+    async function attachPart(fetched: ReturnType<typeof prefetchPart>) {
+      const result = await fetched;
       if (signal.aborted) return;
+      if ("error" in result) throw result.error;
+      const { buffer, instData } = result;
       const gltf = await loader.parseAsync(buffer, base);
       if (signal.aborted) {
         dispose(gltf.scene);
         return;
       }
-      views = gltf.scene.userData.views;
+      if (gltf.scene.userData.views?.length) views = gltf.scene.userData.views;
       for (const node of gltf.scene.children) {
         if (typeof node.userData.openAngle === "number") hinges.push(node);
       }
@@ -837,17 +884,28 @@ export function makeWorld(
       if (loaded < 3) progress(loaded);
       if (loaded === 3) {
         setView(1);
+        if (parallelCompile && typeof renderer.compileAsync === "function") {
+          await renderer.compileAsync(scene, camera).catch(() => {});
+          if (signal.aborted) return;
+        }
         ready = true;
         loadMs = performance.now() - started;
         progress(6);
       }
       request();
     }
-    for (let i = 0; i < parts.length && !signal.aborted; i += 2) {
-      await Promise.all(parts.slice(i, i + 2).map(loadPart));
-    }
+
+    // Parse core GLBs up to 2 concurrently while all 3 download in parallel.
+    await Promise.all([attachPart(coreFetches[0]), attachPart(coreFetches[1])]);
     if (signal.aborted) return;
-    await detail.prepare();
+    // Start downloading late foliage/flowers and detail metadata while garden attaches.
+    const lateFetches = lateParts.map(prefetchPart);
+    const preparePromise = detail.prepare();
+    await attachPart(coreFetches[2]);
+    if (signal.aborted) return;
+    await Promise.all(lateFetches.map((f) => attachPart(f)));
+    if (signal.aborted) return;
+    await preparePromise;
     if (signal.aborted) return;
     detail.invalidate();
     fx.invalidate(true);
@@ -860,7 +918,60 @@ export function makeWorld(
       fail();
     }
   });
+  const qaEnabled =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).has("qa");
+  const qaApi = qaEnabled
+    ? {
+        setPose(
+          pos: [number, number, number],
+          target: [number, number, number],
+          fov = 56,
+        ) {
+          if (tour || initializing) return;
+          flying = true;
+          walker.stop();
+          sound.resetMovement();
+          fx.resetHistory();
+          camera.position.set(pos[0], pos[1], pos[2]);
+          camera.up.set(0, 1, 0);
+          camera.lookAt(target[0], target[1], target[2]);
+          camera.fov = fov;
+          camera.updateProjectionMatrix();
+          yaw = camera.rotation.y;
+          pitch = camera.rotation.x;
+          roll = camera.rotation.z;
+          if (camera.position.distanceTo(workshopDoor) < 22)
+            void ensureInterior();
+          mode(true);
+          detail.invalidate();
+          request();
+        },
+        setView,
+        ensureInterior,
+        configure(patch: Partial<Settings>) {
+          configure({ ...settings, ...patch });
+        },
+        status() {
+          const st = detail.stats();
+          return {
+            ready,
+            interiorLoaded,
+            detail: st.detail,
+            loading: st.loading,
+            stage,
+            calls: renderer.info.render.calls,
+            triangles: renderer.info.render.triangles,
+            pos: camera.position.toArray(),
+          };
+        },
+      }
+    : null;
+  if (qaApi)
+    (window as Window & { __dreamQA?: typeof qaApi }).__dreamQA = qaApi;
   function destroy() {
+    if (qaApi)
+      delete (window as Window & { __dreamQA?: typeof qaApi }).__dreamQA;
     if (signal.aborted) return;
     pauseControls();
     events.abort();
