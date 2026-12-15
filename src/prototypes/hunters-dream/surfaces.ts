@@ -95,6 +95,11 @@ void main(){
  world=p.xyz;
  #if SURFACE_KIND == 2
   gl_Position=projectMoon(p,uv,lens);
+ #elif SURFACE_KIND == 3
+  // Cull the 6 disconnected overhead rectangular cloud cards (Y >= 689 m)
+  // whose unfeathered U edges and inter-card gaps read as rectangles overhead,
+  // keeping all 4 seamless 360-degree horizon cloud rings (Y <= 663 m).
+  gl_Position=p.y>675.?vec4(0.,0.,2.,1.):projectionMatrix*viewMatrix*p;
  #else
   gl_Position=projectionMatrix*viewMatrix*p;
  #endif
@@ -278,7 +283,7 @@ void main(){
        ?night*.78+ice*.08
        :night*.34+ice*.018;
    c=mix(c,zenithSky,zenith);
-   float cloudMask=smoothstep(.42,.74,skyDir.y);
+   float cloudMask=smoothstep(.36,.70,skyDir.y);
    if(cloudMask>.001){
      vec2 cp=skyDir.xz/(skyDir.y+.38);
      // Gently shear along the horizon wind axis to match Bloodborne's sweeping sky.
@@ -428,7 +433,7 @@ void main(){
   vec3 r=reflect(-v,n);
   vec3 reflected=mix(night*.12,ice*.28,smoothstep(-.32,.58,r.y))*(.2+.8*bake.a);
   if(hasProbe>.5 && (wet>.05||metal>.1)){
-    vec3 env=textureLod(probeMap,r,rough*5.).rgb;
+    vec3 env=min(textureLod(probeMap,r,rough*6.).rgb,vec3(3.5));
     reflected=mix(reflected,env,.81);
   }
   vec3 indirect=c*bounce+reflected*(f0+(.56-f0)*pow(1.-nv,5.))*(1.-rough)*gloss;

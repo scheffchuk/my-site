@@ -19,6 +19,19 @@ const nextConfig: NextConfig = {
       { protocol: "https", hostname: "*.ufs.sh" },
     ],
   },
+  async headers() {
+    return [
+      {
+        source: "/prototypes/hunters-dream/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
+    ];
+  },
 };
 
 export default withDialKit(withNextIntl(nextConfig));

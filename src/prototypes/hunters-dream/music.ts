@@ -32,6 +32,7 @@ function fade(gain: AudioParam, target: number, now: number) {
 export function createScore(
   base: string,
   [gateX, , gateZ]: readonly [number, number, number],
+  resolveUrl: (url: string) => string = (url) => url,
 ) {
   const players = new Map<string, Player>();
   let graveyard = false;
@@ -91,7 +92,7 @@ export function createScore(
         const voice = {
           track,
           gain: level.gain,
-          release: streamMusic(track, url),
+          release: streamMusic(track, resolveUrl(url)),
         };
         // Wait for actual audio, including when a range fails over to native playback.
         track.onplaying = () => transition(voice, ctx);
@@ -158,11 +159,15 @@ export function streamMusic(track: HTMLAudioElement, url: string) {
   let loading = false;
   let offset = 0;
   let size = Infinity;
+  let revoked = false;
 
   function release() {
     if (signal.aborted) return;
     controller.abort();
-    URL.revokeObjectURL(src);
+    if (!revoked) {
+      revoked = true;
+      URL.revokeObjectURL(src);
+    }
   }
 
   function fallback() {
@@ -197,6 +202,7 @@ export function streamMusic(track: HTMLAudioElement, url: string) {
         headers: { Range: `bytes=${offset}-${end}` },
         signal,
       });
+      if (!response.ok) return fallback();
       const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(
         response.headers.get("Content-Range") ?? "",
       );
@@ -226,6 +232,10 @@ export function streamMusic(track: HTMLAudioElement, url: string) {
   source.addEventListener(
     "sourceopen",
     () => {
+      if (!revoked) {
+        revoked = true;
+        URL.revokeObjectURL(src);
+      }
       try {
         buffer = source.addSourceBuffer(codec);
         buffer.addEventListener("updateend", fill, { signal });

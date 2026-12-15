@@ -6,6 +6,7 @@ import { ThemeProvider } from "next-themes";
 import { Analytics } from "@vercel/analytics/next";
 
 import { AccentApply } from "@/components/accent-apply";
+import { MotionProvider } from "@/components/motion-provider";
 import { ThemeColorMeta } from "@/components/theme-color-meta";
 import { accentBlockingScript } from "@/lib/accent";
 import { cn } from "@/lib/utils";
@@ -55,7 +56,7 @@ export default function RootLayout({
               themes={["light", "dark", "system"]}
             >
               <ThemeColorMeta />
-              {children}
+              <MotionProvider>{children}</MotionProvider>
             </ThemeProvider>
           </QueryClientProviderWrapper>
         </ConvexClientProvider>

@@ -26,7 +26,20 @@ export function effects(
   const depth = new T.MeshDepthMaterial({ side: T.DoubleSide });
   depth.colorWrite = false;
   const sun = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 220);
-  sun.layers.enable(1);
+  // Layer 3 holds only opaque, non-cutout, non-sky shadow casters so cascades
+  // render directly without per-refresh scene traversals or visibility flips.
+  sun.layers.set(3);
+  const sunOffset = new T.Vector3(-10, 52, -100);
+  const farCenter = new T.Vector3(12, 36, -4);
+  const snappedCenter = new T.Vector3();
+  const sunRight = new T.Vector3();
+  const sunUp = new T.Vector3();
+  // Precompute the light's orthonormal right/up basis for shadow-texel snapping.
+  sun.position.copy(sunOffset);
+  sun.lookAt(0, 0, 0);
+  sun.updateMatrixWorld();
+  sunRight.setFromMatrixColumn(sun.matrixWorld, 0).normalize();
+  sunUp.setFromMatrixColumn(sun.matrixWorld, 1).normalize();
   const anchor = new T.Vector3(Infinity, 0, 0);
   const grids: T.WebGLRenderTarget[] = [];
   // WebGL validates shadow samplers even on the baked-only branch. They
@@ -41,8 +54,19 @@ export function effects(
     const grid = grids[i];
     sun.left = sun.bottom = -radius;
     sun.right = sun.top = radius;
-    sun.position.copy(center).add(new T.Vector3(-10, 52, -100));
-    sun.lookAt(center);
+    // Snap the shadow frustum center to exact light-space texel increments so
+    // directional shadows never shimmer or crawl as the camera walks.
+    const texel = (2 * radius) / Math.max(1, size);
+    const px = center.dot(sunRight);
+    const py = center.dot(sunUp);
+    const dx = Math.round(px / texel) * texel - px;
+    const dy = Math.round(py / texel) * texel - py;
+    snappedCenter
+      .copy(center)
+      .addScaledVector(sunRight, dx)
+      .addScaledVector(sunUp, dy);
+    sun.position.copy(snappedCenter).add(sunOffset);
+    sun.lookAt(snappedCenter);
     sun.updateProjectionMatrix();
     sun.updateMatrixWorld();
     const projection = i ? light.cascadeFar : light.cascadeNear;
@@ -50,37 +74,25 @@ export function effects(
       sun.projectionMatrix,
       sun.matrixWorldInverse,
     );
-    const skip: T.Mesh[] = [];
-    scene.traverseVisible((obj) => {
-      if (
-        obj instanceof T.Mesh &&
-        (obj.material.transparent ||
-          obj.material.uniforms?.cutout?.value > 0 ||
-          (obj.material.uniforms?.kind?.value > 0 &&
-            obj.material.uniforms?.kind?.value <= 5))
-      )
-        skip.push(obj);
-    });
-    for (const m of skip) m.visible = false;
     setOffscreenCasters?.(true, true);
     scene.overrideMaterial = depth;
     renderer.setRenderTarget(grid);
     renderer.render(scene, sun);
     scene.overrideMaterial = null;
     setOffscreenCasters?.(false, true);
-    for (const m of skip) m.visible = true;
     renderer.setRenderTarget(null);
   }
-  const probeTarget = new T.WebGLCubeRenderTarget(64, {
+  // Preserve bright emissive values through the blur and reflection probe.
+  // Fall back to sRGB8 on devices without renderable floating-point buffers.
+  const hdr = renderer.extensions.has("EXT_color_buffer_float");
+  const probeTarget = new T.WebGLCubeRenderTarget(128, {
+    type: hdr ? T.HalfFloatType : T.UnsignedByteType,
     generateMipmaps: true,
     minFilter: T.LinearMipmapLinearFilter,
   });
   const probe = new T.CubeCamera(0.2, 4200, probeTarget);
   probe.layers.enable(1);
   let captured = "";
-  // Preserve bright emissive values through the blur. Use the sRGB8 path
-  // on devices without renderable floating point color buffers.
-  const hdr = renderer.extensions.has("EXT_color_buffer_float");
   const target = new T.WebGLRenderTarget(1, 1, {
     // Alpha is only needed in the temporal history. Pack the scene into
     // four bytes per pixel to keep the full-size passes within bandwidth.
@@ -688,7 +700,10 @@ export function effects(
     }
     const reallocate = size !== s.shadows;
     if (reallocate) {
-      for (const target of grids) target.dispose();
+      for (const grid of grids) {
+        grid.depthTexture?.dispose();
+        grid.dispose();
+      }
       grids.length = 0;
       size = s.shadows;
       if (size)
@@ -704,7 +719,7 @@ export function effects(
     }
     if (size) {
       if (reallocate || lastSky !== light.variant.value)
-        cascade(1, new T.Vector3(12, 36, -4), 81);
+        cascade(1, farCenter, 81);
       if (reallocate || anchor.distanceTo(camera.position) > 6) {
         anchor.copy(camera.position);
         cascade(0, anchor, 18);
@@ -926,10 +941,14 @@ export function effects(
       lastSky = -1;
     },
     dispose() {
-      grids.forEach((g) => g.dispose());
+      for (const grid of grids) {
+        grid.depthTexture?.dispose();
+        grid.dispose();
+      }
       emptyDepth.dispose();
       depth.dispose();
       probeTarget.dispose();
+      target.depthTexture?.dispose();
       target.dispose();
       temporal.dispose();
       aoTarget.dispose();

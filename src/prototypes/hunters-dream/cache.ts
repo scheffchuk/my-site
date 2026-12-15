@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "hunters-dream-assets-";
-export const ASSET_VERSION = "v10";
+export const ASSET_VERSION = "v11";
 export const CACHE_NAME = `${CACHE_PREFIX}${ASSET_VERSION}`;
 
 let cleaned = false;
@@ -22,7 +22,7 @@ async function openAssetCache() {
   }
 }
 
-function versionedUrl(url: string) {
+export function versionedUrl(url: string) {
   const sep = url.includes("?") ? "&" : "?";
   return `${url}${sep}v=${ASSET_VERSION}`;
 }

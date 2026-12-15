@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Lightbox } from "@/components/ui/lightbox";
+import { LightboxGallery, LightboxRoot } from "@/components/ui/lightbox";
 import { photos } from "@/lib/photos";
 import { PhotoMasonry } from "./photo-masonry";
 
@@ -23,7 +23,7 @@ export function PhotoGallery({ initialIndex }: { initialIndex?: number }) {
   });
 
   return (
-    <Lightbox.Root
+    <LightboxRoot
       defaultOpen={initialIndex !== undefined}
       defaultValue={initialIndex ?? 0}
       scrollTriggerIntoView={[
@@ -34,7 +34,7 @@ export function PhotoGallery({ initialIndex }: { initialIndex?: number }) {
       <main className="min-h-dvh">
         <PhotoMasonry />
       </main>
-      <Lightbox.Gallery
+      <LightboxGallery
         items={items}
         ariaLabel={t("viewerAriaLabel")}
         labels={{
@@ -54,6 +54,6 @@ export function PhotoGallery({ initialIndex }: { initialIndex?: number }) {
             : undefined
         }
       />
-    </Lightbox.Root>
+    </LightboxRoot>
   );
 }

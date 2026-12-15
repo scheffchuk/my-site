@@ -34,7 +34,7 @@ export function walkingBody(
   shoe.translate(0, 0.9, 0.46);
   shoe.scale(0.128, 0.133, 0.158);
   shoe.rotateY(Math.PI);
-  const legs = [-1, 1].map((side) => {
+  function makeLeg(side: -1 | 1) {
     const foot = new T.Mesh(shoe, leather);
     foot.scale.x = side;
     const shin = new T.Mesh(lower, gaiters);
@@ -50,7 +50,8 @@ export function walkingBody(
     torso.add(arm, coat);
     root.add(foot, shin, thigh);
     return { foot, shin, thigh, coat, arm, cuff };
-  });
+  }
+  const legs = [makeLeg(-1), makeLeg(1)];
   // Layer 2 only renders through the walking camera, never into a shadow
   // map, reflection probe or the separate benchmark camera path.
   root.traverse((node) => node.layers.set(2));

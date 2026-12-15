@@ -1,9 +1,8 @@
 import type { PrototypeMetadata } from "@/lib/prototypes";
 export const metadata: PrototypeMetadata = {
   title: "Hunter’s Dream",
-  description:
-    "Walk through @120NAP’s Blender scene in first person, from the lanterns by the workshop to the white flower field.",
-  tags: ["3d", "three.js", "exploration", "first-person"],
+  description: "Hunter’s Dream in the browser, 60fps",
+  tags: ["3d", "three.js", "webgl"],
   createdAt: "2026-12-13",
-  updatedAt: "2026-12-15T05:20:55Z",
+  updatedAt: "2026-12-15T08:28:30Z",
 };

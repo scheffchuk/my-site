@@ -44,6 +44,8 @@ export class Tour {
   private start = -1;
   private previous = -1;
   private samples: number[][] = route.map(() => []);
+  private readonly lookTarget = new T.Vector3();
+  private readonly lookDir = new T.Vector3();
   private triangles: number[][] = route.map(() => []);
   private calls: number[][] = route.map(() => []);
   get sampling() {
@@ -93,7 +95,9 @@ export class Tour {
       camera.position.fromArray(shot.pos);
       camera.up.fromArray(shot.up);
       camera.lookAt(
-        camera.position.clone().add(new T.Vector3().fromArray(shot.dir)),
+        this.lookTarget
+          .copy(camera.position)
+          .add(this.lookDir.fromArray(shot.dir)),
       );
       camera.rotateY(0.45 * Math.sin(angle));
       camera.translateX(0.34 * Math.sin(angle));

@@ -67,6 +67,20 @@ vec4 projectMoon(vec4 worldPos, vec2 uv, vec2 lens) {
 
 export const sampleSky = /* glsl */ `
 vec4 sampleSky(vec2 uv) {
+  if (kind == 1) {
+    // The Skybox dome UVs in horizon.glb are inset to [0.00977, 1.99023],
+    // slicing ~40 px out across the east seam (az ≈ 82.7°). Rescale back to
+    // [0, 2] and softly feather across the wrap boundary to hide WebP edge diffs.
+    float su = (uv.x - 0.009765625) * 1.00986193;
+    vec4 base = texture2D(albedo, vec2(su, uv.y));
+    float s = fract(su);
+    float dist = min(s, 1. - s);
+    if (dist < .01) {
+      float mirrorU = su + (s < .5 ? -2. * s : 2. * (1. - s));
+      base = mix(base, texture2D(albedo, vec2(mirrorU, uv.y)), .5 * smoothstep(.01, 0., dist));
+    }
+    return base;
+  }
   if (kind != 2) return texture2D(albedo, uv);
   const vec2 center = vec2(${moon.x}, ${moon.y});
   vec2 offset = uv - center;

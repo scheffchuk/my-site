@@ -38,7 +38,17 @@ type Sector = {
   plants: boolean;
   inside: boolean;
   fixed: boolean;
+  shadowCaster: boolean;
 };
+
+function isShadowCaster(mat: T.ShaderMaterial) {
+  const kind = mat.uniforms.kind?.value ?? 0;
+  return (
+    !mat.transparent &&
+    !(mat.uniforms.cutout?.value > 0) &&
+    !(kind > 0 && kind <= 5)
+  );
+}
 type Binding = { uniform: { value: T.Texture }; preview: T.Texture };
 type Upgrade = {
   bindings: Binding[];
@@ -201,6 +211,8 @@ export function detailManager(
     const candidates: SectorInput[] = [];
     const newSectorNames: string[] = [];
     const registerUnbatched = (item: SectorInput, fixed: boolean) => {
+      const shadowCaster = isShadowCaster(item.old);
+      if (shadowCaster) item.mesh.layers.enable(3);
       newSectorNames.push(item.mesh.name);
       sectors.set(item.mesh.name, {
         mesh: item.mesh,
@@ -211,6 +223,7 @@ export function detailManager(
         plants: item.plants,
         inside: item.inside,
         fixed,
+        shadowCaster,
       });
     };
     root.traverse((mesh) => {
@@ -450,9 +463,10 @@ export function detailManager(
           !(!inside && !isSky && occludedFromRoom(bounds, dist)) &&
           (!plants || dist < s.foliage * 3.1 + 18));
       mesh.visible = visible;
-      // Layer 1 still contributes to shadows and reflections. Keep tight
-      // box culling for the main view even when the other cameras are active.
+      // Layer 1 still contributes to shadows and reflections; layer 3 tags
+      // opaque non-sky shadow casters so cascades skip full-scene traversals.
       mesh.layers.set(inView || s.original ? 0 : 1);
+      if (entry.shadowCaster) mesh.layers.enable(3);
       mesh.material = s.original ? old : next;
       // Draw nearby solid surfaces before distant alpha-tested vegetation.
       // Transparent sky layers have their own ordering.

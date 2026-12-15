@@ -179,6 +179,7 @@
     "views": "視点",
     "height": "上下移動",
     "look": "クリックで見回す · Esc で解除",
+    "lookStick": "視点操作",
     "bodyMotion": "歩行時のカメラの揺れ",
     "graphics": "グラフィックス",
     "close": "閉じる",

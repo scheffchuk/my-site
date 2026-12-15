@@ -38,21 +38,14 @@ function mulberry32(seed: number) {
   };
 }
 
-function loadSvgToImage(svg: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
+async function loadSvgToImage(svg: string): Promise<HTMLImageElement> {
+  const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  return new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
     img.decoding = "async";
-    const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve(img);
-    };
-    img.onerror = (err) => {
-      URL.revokeObjectURL(url);
-      reject(err);
-    };
-    img.src = url;
+    img.onload = () => resolve(img);
+    img.onerror = (err) => reject(err);
+    img.src = dataUrl;
   });
 }
 

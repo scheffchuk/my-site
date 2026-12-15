@@ -68,8 +68,9 @@ export function atmosphere(scene: T.Scene, light: Lighting) {
       void main(){
         vec2 q=coord*2.-1.;
         float edge=max(0.,1.-dot(q,q));
+        float edge2=edge*edge;
         float t=clock*3.1+seed*33.;
-        vec4 c=vec4(1.,.42,.095,pow(edge,4.)*power*halo*(.19+.028*sin(t*2.)));
+        vec4 c=vec4(1.,.42,.095,edge2*edge2*power*halo*(.19+.028*sin(t*2.)));
         if(layer==7){
           // Two rising scales of turbulence stretch along the brazier flame,
           // with independent phase and drift for every instanced sheet.
@@ -105,6 +106,8 @@ export function atmosphere(scene: T.Scene, light: Lighting) {
     const mesh = new T.Mesh(geo, material);
     mesh.frustumCulled = false;
     mesh.renderOrder = 4 - Math.min(type, 4);
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
     group.add(mesh);
     sheets.push(mesh);
     return mesh;
@@ -175,6 +178,8 @@ export function atmosphere(scene: T.Scene, light: Lighting) {
       0.011 + rand() * 0.011,
     ]),
   );
+  group.matrixAutoUpdate = false;
+  group.updateMatrix();
   scene.add(group);
   return {
     update(s: Settings) {

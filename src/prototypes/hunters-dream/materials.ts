@@ -44,7 +44,7 @@ void main(){
  lighting+=flame(vec3(1.06,45.5,-24.22),18.)+flame(vec3(3.82,44.58,-21.49),7.)+flame(vec3(-.76,44.54,-16.44),9.)+flame(vec3(4.8,45.6,-13.73),14.)+flame(vec3(-5.1,45.98,-25.7),7.);
  }
  }
- gl_Position=kind==2?projectMoon(p,uv,vec2(0.)):projectionMatrix*viewMatrix*p;
+ gl_Position=kind==2?projectMoon(p,uv,vec2(0.)):(kind==3&&p.y>675.)?vec4(0.,0.,2.,1.):projectionMatrix*viewMatrix*p;
 }`;
 
 const fragmentShader = `

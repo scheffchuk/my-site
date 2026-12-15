@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Button } from "@ui-sdk/react/button";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { X, Download, Play } from "lucide-react";
@@ -24,6 +25,117 @@ const controls = [
   ["foliage", 65, 1],
   ["scale", 1, 0.05],
 ] as const;
+
+function PanelMeter({ stats }: { stats: Metrics }) {
+  const t = useTranslations("Dream");
+  const status = stats.fallback
+    ? t("partial")
+    : stats.loading
+      ? t("streaming")
+      : t("ready");
+  return (
+    <>
+      <div className={css.meter}>
+        <strong>{stats.fps.toFixed(1)} FPS</strong>
+        <span>{stats.ms.toFixed(1)} ms</span>
+        <span>
+          {stats.width} × {stats.height}
+        </span>
+      </div>
+      <small>
+        {(stats.triangles / 1e6).toFixed(2)}M △ · {stats.calls} {t("calls")} · ≈
+        {stats.memory} MiB
+      </small>
+      <small>{stats.adapter}</small>
+      <small>
+        {stats.detail} HD · {status}
+        {stats.stage > 0 ? " · " + t("adaptive") + " " + stats.stage : ""}
+      </small>
+    </>
+  );
+}
+
+function BenchmarkReport({
+  report,
+  running,
+}: {
+  report: Report | null;
+  running: boolean;
+}) {
+  const t = useTranslations("Dream");
+  if (!report || running) return null;
+  if (report.webglError) {
+    return (
+      <small role="alert">
+        {t("invalidTest")} (0x{report.webglError.toString(16)})
+      </small>
+    );
+  }
+  return (
+    <div className={css.results}>
+      <strong>
+        {report.fps} FPS · P95 {report.p95} ms
+      </strong>
+      <small>
+        {report.backend} · {report.width} × {report.height} ·{" "}
+        {t(report.settings.original ? "original" : report.settings.preset)} ·{" "}
+        {t(report.settings.original ? "moon" : report.settings.sky)}
+      </small>
+      {report.sections.map((section) => (
+        <div key={section.name}>
+          <span>{t(section.name)}</span>
+          <span>{section.fps} FPS</span>
+          <span>{section.p95} ms</span>
+        </div>
+      ))}
+      <a
+        href={
+          "data:application/json;charset=utf-8," +
+          encodeURIComponent(JSON.stringify(report, null, 2))
+        }
+        download="hunters-dream-benchmark.json"
+      >
+        <Download size={14} />
+        {t("export")}
+      </a>
+    </div>
+  );
+}
+
+function SliderControl({
+  id,
+  label,
+  min,
+  max,
+  step,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  onChange: (next: number) => void;
+}) {
+  return (
+    <div className={css.sliderRow}>
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+      <output htmlFor={id}>{value}</output>
+    </div>
+  );
+}
+
 export default function Panel({
   s,
   stats,
@@ -50,6 +162,7 @@ export default function Panel({
   unavailable: boolean;
 }) {
   const t = useTranslations("Dream");
+  const idPrefix = useId();
   const set = (patch: Partial<Settings>) => configure({ ...s, ...patch });
   return (
     <aside
@@ -65,27 +178,7 @@ export default function Panel({
           <X />
         </Button>
       </div>
-      <div className={css.meter}>
-        <strong>{stats.fps.toFixed(1)} FPS</strong>
-        <span>{stats.ms.toFixed(1)} ms</span>
-        <span>
-          {stats.width} × {stats.height}
-        </span>
-      </div>
-      <small>
-        {(stats.triangles / 1e6).toFixed(2)}M △ · {stats.calls} {t("calls")} · ≈
-        {stats.memory} MiB
-      </small>
-      <small>{stats.adapter}</small>
-      <small>
-        {stats.detail} HD ·{" "}
-        {stats.fallback
-          ? t("partial")
-          : stats.loading
-            ? t("streaming")
-            : t("ready")}
-        {stats.stage > 0 ? " · " + t("adaptive") + " " + stats.stage : ""}
-      </small>
+      <PanelMeter stats={stats} />
       <div className={css.run}>
         <Button onClick={() => run()} disabled={!running && stats.loading}>
           <Play />
@@ -101,40 +194,7 @@ export default function Panel({
         )}
         {running && stats.section && <span>{t(stats.section)}</span>}
       </div>
-      {report && !running && report.webglError ? (
-        <small role="alert">
-          {t("invalidTest")} (0x{report.webglError.toString(16)})
-        </small>
-      ) : null}
-      {report && !running && !report.webglError && (
-        <div className={css.results}>
-          <strong>
-            {report.fps} FPS · P95 {report.p95} ms
-          </strong>
-          <small>
-            {report.backend} · {report.width} × {report.height} ·{" "}
-            {t(report.settings.original ? "original" : report.settings.preset)}{" "}
-            · {t(report.settings.original ? "moon" : report.settings.sky)}
-          </small>
-          {report.sections.map((section) => (
-            <div key={section.name}>
-              <span>{t(section.name)}</span>
-              <span>{section.fps} FPS</span>
-              <span>{section.p95} ms</span>
-            </div>
-          ))}
-          <a
-            href={
-              "data:application/json;charset=utf-8," +
-              encodeURIComponent(JSON.stringify(report, null, 2))
-            }
-            download="hunters-dream-benchmark.json"
-          >
-            <Download size={14} />
-            {t("export")}
-          </a>
-        </div>
-      )}
+      <BenchmarkReport report={report} running={running} />
       <fieldset className={css.walking} disabled={running}>
         <label>
           {t("bodyMotion")}
@@ -233,20 +293,16 @@ export default function Panel({
             </select>
           </label>
           {controls.map(([key, max, step]) => (
-            <label key={key}>
-              {t(key === "moon" ? "moonlight" : key)}
-              <input
-                type="range"
-                min={key === "scale" ? 0.5 : key === "foliage" ? 6 : 0}
-                max={max}
-                step={step}
-                value={s[key]}
-                onChange={(e) =>
-                  set({ [key]: Number(e.target.value), preset: "custom" })
-                }
-              />
-              <output>{s[key]}</output>
-            </label>
+            <SliderControl
+              key={key}
+              id={`${idPrefix}-${key}`}
+              label={t(key === "moon" ? "moonlight" : key)}
+              min={key === "scale" ? 0.5 : key === "foliage" ? 6 : 0}
+              max={max}
+              step={step}
+              value={s[key]}
+              onChange={(value) => set({ [key]: value, preset: "custom" })}
+            />
           ))}
         </fieldset>
       </fieldset>

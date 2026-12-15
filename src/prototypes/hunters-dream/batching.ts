@@ -157,6 +157,16 @@ export function batchSectors(root: T.Group, candidates: SectorInput[]) {
     batch.frustumCulled = false;
     batch.perObjectFrustumCulled = false;
     batch.sortObjects = false;
+    batch.matrixAutoUpdate = false;
+    batch.updateMatrix();
+    const kind = first.old.uniforms.kind?.value ?? 0;
+    if (
+      !first.old.transparent &&
+      !(first.old.uniforms.cutout?.value > 0) &&
+      !(kind > 0 && kind <= 5)
+    ) {
+      batch.layers.enable(3);
+    }
 
     const sectors: BatchedSector[] = [];
     for (const item of items) {

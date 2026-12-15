@@ -2,7 +2,7 @@ import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { applyDreamMaterials } from "./materials";
-import { cachedFetch } from "./cache";
+import { cachedFetch, versionedUrl } from "./cache";
 import { base, detailManager, unpack } from "./detail";
 import { lighting, updateLights } from "./surfaces";
 import { effects } from "./effects";
@@ -15,6 +15,12 @@ import { Ground, Walker, trailheads, walkingFov } from "./walking";
 import { walkingBody } from "./body";
 import { createDreamAudio } from "./audio";
 import { createAmbience, gatePosition, doorPosition } from "./ambience";
+import {
+  createGamepadTracker,
+  pickPrimaryGamepad,
+  readBrowserGamepads,
+  type GamepadSample,
+} from "./gamepad";
 import { createScore } from "./music";
 import { createDoll, dollPosition, type DollState } from "./doll";
 const parts = ["horizon", "workshop", "garden", "foliage", "flowers"];
@@ -60,6 +66,7 @@ export function makeWorld(
   complete: (report: Report | null) => void,
   change: (settings: Settings) => void,
   showDialogue: (state: DollState) => void,
+  onGamepad?: (sample: GamepadSample) => boolean | void,
 ) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -84,6 +91,22 @@ export function makeWorld(
   const workshopDoor = new T.Vector3(...doorPosition);
   const listenerForward = new T.Vector3();
   const listenerUp = new T.Vector3();
+  const viewTarget = new T.Vector3();
+  const viewDir = new T.Vector3();
+  function freezeStatic(root: T.Object3D) {
+    root.updateMatrixWorld(true);
+    const dynamic = new Set<T.Object3D>();
+    for (const h of hinges) {
+      let cur: T.Object3D | null = h;
+      while (cur) {
+        dynamic.add(cur);
+        cur = cur.parent;
+      }
+    }
+    root.traverse((obj) => {
+      if (!dynamic.has(obj)) obj.matrixAutoUpdate = false;
+    });
+  }
   let interiorLoaded = false;
   let interiorPromise: Promise<void> | null = null;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -104,7 +127,7 @@ export function makeWorld(
   }, showDialogue);
   const sound = createDreamAudio(
     () => unpack("footsteps-v2.bin", signal),
-    createScore(base, gatePosition),
+    createScore(base, gatePosition, versionedUrl),
     createAmbience(async () => {
       const response = await cachedFetch(base + "ambience-v1.mp3", signal);
       if (!response.ok) throw new Error("Ambience unavailable");
@@ -257,6 +280,11 @@ export function makeWorld(
   const keys = new Set<string>();
   const move = new T.Vector2();
   const stick = new T.Vector2();
+  const pad = createGamepadTracker();
+  let padConnected = pickPrimaryGamepad(readBrowserGamepads()) !== null;
+  let padWatch = 0;
+  let padPolledAt = -1;
+  let padState: GamepadSample = pad.poll([]);
   let views: Shot[] = [];
   const qaEnabled =
     typeof window !== "undefined" &&
@@ -276,6 +304,50 @@ export function makeWorld(
   let previous = -Infinity,
     interacting = false;
 
+  function sampleGamepad(now: number): GamepadSample {
+    if (padPolledAt === now) return padState;
+    padPolledAt = now;
+    const raw = padConnected ? pad.poll() : pad.poll([]);
+    if (!raw.connected) padConnected = false;
+    const consumed = Boolean(raw.connected && onGamepad?.(raw));
+    if (raw.active && entered && !consumed) sound.unlock();
+    if (!consumed && raw.connected && ready && entered && !tour && !initializing) {
+      if (raw.confirm) interact();
+      if (raw.cancel) doll.cancel();
+      if (raw.toggleFly) toggle();
+      const count = Math.max(views.length, 4);
+      if (raw.prevView) setView((active + count - 1) % count);
+      if (raw.nextView) setView((active + 1) % count);
+      if (raw.resetView) setView(active);
+    }
+    padState = consumed
+      ? {
+          ...raw,
+          moveX: 0,
+          moveY: 0,
+          lookX: 0,
+          lookY: 0,
+          vertical: 0,
+          sprint: false,
+        }
+      : raw;
+    return padState;
+  }
+  function watchPad(now: number) {
+    padWatch = 0;
+    if (signal.aborted || !padConnected || document.hidden) return;
+    if (!frame) {
+      const sample = sampleGamepad(now);
+      if (sample.active && entered && ready) request();
+    }
+    if (padConnected && !document.hidden)
+      padWatch = requestAnimationFrame(watchPad);
+  }
+  function startPadWatch() {
+    if (padConnected && !padWatch && !document.hidden && !signal.aborted)
+      padWatch = requestAnimationFrame(watchPad);
+  }
+
   function setBodyMotion(enabled: boolean) {
     bodyMotion = enabled;
     request();
@@ -284,7 +356,9 @@ export function makeWorld(
   function pauseControls() {
     keys.clear();
     stick.set(0, 0);
+    pad.reset();
     pointer = null;
+    movePointer = null;
     walker.stop();
     sound.resetMovement();
     if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -335,7 +409,7 @@ export function makeWorld(
       camera.position.fromArray(shot.pos);
       camera.up.fromArray(shot.up);
       camera.lookAt(
-        camera.position.clone().add(new T.Vector3().fromArray(shot.dir)),
+        viewTarget.copy(camera.position).add(viewDir.fromArray(shot.dir)),
       );
       yaw = camera.rotation.y;
       pitch = camera.rotation.x;
@@ -436,18 +510,21 @@ export function makeWorld(
       }
       if (tour.section !== previousShot) fx.resetHistory();
     } else {
+      const gp = sampleGamepad(now);
       move
-        .set(axis("KeyD", "KeyA"), axis("KeyS", "KeyW"))
+        .set(axis("KeyD", "KeyA") + gp.moveX, axis("KeyS", "KeyW") + gp.moveY)
         .add(stick)
         .clampLength(0, 1);
-      const turning = axis("ArrowLeft", "ArrowRight");
-      const looking = axis("ArrowUp", "ArrowDown");
+      const turning = axis("ArrowLeft", "ArrowRight") - gp.lookX * 1.55;
+      const looking = axis("ArrowUp", "ArrowDown") - gp.lookY * 1.3;
+      const vertical = axis("KeyE", "KeyQ") + gp.vertical;
       const moving =
         move.lengthSq() > 0 ||
-        turning ||
-        looking ||
+        Math.abs(turning) > 0.001 ||
+        Math.abs(looking) > 0.001 ||
         pointer !== null ||
-        (flying && axis("KeyE", "KeyQ")) ||
+        movePointer !== null ||
+        (flying && Math.abs(vertical) > 0.001) ||
         (!flying && walker.speed > 0.001);
       if (moving) previous = now;
       low = now - previous < 650;
@@ -461,14 +538,15 @@ export function makeWorld(
       const sprint =
         keys.has("ShiftLeft") ||
         keys.has("ShiftRight") ||
-        stick.lengthSq() > 1.05;
+        stick.lengthSq() > 1.05 ||
+        gp.sprint;
       if (flying) {
         if (moving) roll *= Math.exp(-dt * 10);
         camera.rotation.set(pitch, yaw, roll);
         const distance = dt * (sprint ? 6 : 2.65);
         camera.translateX(move.x * distance);
         camera.translateZ(move.y * distance);
-        camera.position.y += distance * axis("KeyE", "KeyQ");
+        camera.position.y += distance * vertical;
       } else {
         const walking = walker.speed > 0;
         walker.update(camera, dt, move, yaw, pitch, sprint, motion, animated);
@@ -614,9 +692,42 @@ export function makeWorld(
     }
   }
   let pointer: number | null = null,
+    movePointer: number | null = null,
+    moveOriginX = 0,
+    moveOriginY = 0,
     x = 0,
     y = 0,
     drag = 0;
+  function updateTouchMove(clientX: number, clientY: number) {
+    let dx = clientX - moveOriginX,
+      dy = clientY - moveOriginY;
+    let distance = Math.hypot(dx, dy);
+    const maxRadius = 84;
+    if (distance > maxRadius) {
+      const pull = (distance - maxRadius) / distance;
+      moveOriginX += dx * pull;
+      moveOriginY += dy * pull;
+      dx = clientX - moveOriginX;
+      dy = clientY - moveOriginY;
+      distance = maxRadius;
+    }
+    const speed =
+      distance > 68 ? 1.1 : Math.min(1, Math.max(0, (distance - 6) / 38));
+    if (speed > 0) stick.set(dx, dy).setLength(speed);
+    else stick.set(0, 0);
+    request();
+  }
+  function releasePointer(id: number) {
+    if (movePointer === id) {
+      movePointer = null;
+      stick.set(0, 0);
+      request();
+    }
+    if (pointer === id) {
+      pointer = null;
+      request();
+    }
+  }
   function look(dx: number, dy: number, scale: number) {
     yaw -= dx * scale;
     pitch = T.MathUtils.clamp(pitch - dy * scale, -1.52, 1.52);
@@ -660,14 +771,34 @@ export function makeWorld(
       }
       if (
         !ready ||
-        pointer !== null ||
+        !entered ||
         tour ||
         initializing ||
         e.button !== 0 ||
         document.pointerLockElement
       )
         return;
-      canvas.setPointerCapture(e.pointerId);
+      if (e.pointerType === "touch") {
+        const rect = canvas.getBoundingClientRect();
+        const inLeftZone = e.clientX - rect.left < rect.width * 0.48;
+        if (movePointer === null && (inLeftZone || pointer !== null)) {
+          try {
+            canvas.setPointerCapture(e.pointerId);
+          } catch {}
+          movePointer = e.pointerId;
+          moveOriginX = e.clientX;
+          moveOriginY = e.clientY;
+          stick.set(0, 0);
+          request();
+          return;
+        }
+        if (pointer !== null) return;
+      } else if (pointer !== null) {
+        return;
+      }
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {}
       pointer = e.pointerId;
       x = e.clientX;
       y = e.clientY;
@@ -679,6 +810,10 @@ export function makeWorld(
   canvas.addEventListener(
     "pointermove",
     (e) => {
+      if (movePointer === e.pointerId) {
+        updateTouchMove(e.clientX, e.clientY);
+        return;
+      }
       if (pointer !== e.pointerId) return;
       const dx = e.clientX - x,
         dy = e.clientY - y;
@@ -698,6 +833,10 @@ export function makeWorld(
   canvas.addEventListener(
     "pointerup",
     async (e) => {
+      if (movePointer === e.pointerId) {
+        releasePointer(e.pointerId);
+        return;
+      }
       if (pointer !== e.pointerId) return;
       pointer = null;
       if (e.pointerType !== "mouse" || drag > 5 || !canvas.requestPointerLock)
@@ -711,11 +850,13 @@ export function makeWorld(
     { signal },
   );
   canvas.addEventListener(
+    "pointercancel",
+    (e) => releasePointer(e.pointerId),
+    { signal },
+  );
+  canvas.addEventListener(
     "lostpointercapture",
-    (e) => {
-      if (pointer === e.pointerId) pointer = null;
-      request();
-    },
+    (e) => releasePointer(e.pointerId),
     { signal },
   );
   document.addEventListener(
@@ -750,7 +891,7 @@ export function makeWorld(
       }
       if (
         e.target instanceof HTMLElement &&
-        e.target.closest("aside, [role=dialog]")
+        e.target.closest("aside, dialog, [role=dialog]")
       )
         return;
       if (!e.repeat) {
@@ -778,16 +919,44 @@ export function makeWorld(
     signal,
   });
   window.addEventListener("blur", pauseControls, { signal });
+  window.addEventListener(
+    "gamepadconnected",
+    () => {
+      padConnected = true;
+      startPadWatch();
+    },
+    { signal },
+  );
+  window.addEventListener(
+    "gamepaddisconnected",
+    () => {
+      padConnected = pickPrimaryGamepad(readBrowserGamepads()) !== null;
+      if (!padConnected) {
+        pad.reset();
+        padState = pad.poll([]);
+        onGamepad?.(padState);
+        cancelAnimationFrame(padWatch);
+        padWatch = 0;
+      }
+    },
+    { signal },
+  );
+  startPadWatch();
   document.addEventListener(
     "visibilitychange",
     () => {
       last = metricsAt = 0;
       if (document.hidden) {
+        cancelAnimationFrame(padWatch);
+        padWatch = 0;
         pauseControls();
         doll.leave();
         sound.update(false, false);
         finish(null);
-      } else request();
+      } else {
+        startPadWatch();
+        request();
+      }
     },
     { signal },
   );
@@ -847,6 +1016,7 @@ export function makeWorld(
         applyDreamMaterials(gltf.scene);
         scene.add(gltf.scene);
         detail.add(gltf.scene);
+        freezeStatic(gltf.scene);
         if (parallelCompile && typeof renderer.compileAsync === "function") {
           await renderer
             .compileAsync(gltf.scene, camera, scene)
@@ -870,11 +1040,86 @@ export function makeWorld(
     return interiorPromise;
   }
   async function load() {
+    // Track core asset downloads (0 -> 3.0), parse/attach (3.0 -> 5.4), and
+    // shader compilation (5.4 -> 6.0) on a single monotonic 0..6 scale so the
+    // entry bar progresses smoothly all the way to 100% before revealing YES/NO.
+    const coreBytes: Record<string, number> = {
+      "ground.bin": 938_554,
+      "radiance.bin": 3_195_344,
+      "grain.bin": 977_609,
+      horizon: 2_483_652,
+      workshop: 13_974_964,
+      garden: 15_354_260,
+    };
+    const parseWeights: Record<string, number> = {
+      horizon: 0.5,
+      workshop: 0.8,
+      garden: 0.8,
+    };
+    const loadedBytes: Record<string, number> = {};
+    const totalBytes: Record<string, number> = { ...coreBytes };
+    let parseScore = 0;
+    let lastReported = 0;
+    const emitProgress = (force = false) => {
+      if (signal.aborted || ready) return;
+      let got = 0;
+      let total = 0;
+      for (const key of Object.keys(coreBytes)) {
+        const expected = totalBytes[key];
+        got += Math.min(expected, loadedBytes[key] ?? 0);
+        total += expected;
+      }
+      const dlScore = total > 0 ? (got / total) * 3.0 : 0;
+      const next = Math.min(5.95, Math.max(lastReported, dlScore + parseScore));
+      if (force || next - lastReported >= 0.04) {
+        lastReported = next;
+        progress(next);
+      }
+    };
+    async function readWithProgress(
+      response: Response,
+      key: string,
+    ): Promise<ArrayBuffer> {
+      const headerLen = Number(response.headers.get("content-length") || 0);
+      if (headerLen > 0) totalBytes[key] = headerLen;
+      const reader = response.body?.getReader();
+      if (!reader) {
+        const buf = await response.arrayBuffer();
+        loadedBytes[key] = totalBytes[key];
+        emitProgress(true);
+        return buf;
+      }
+      const chunks: Uint8Array[] = [];
+      let received = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.byteLength;
+        loadedBytes[key] = received;
+        if (received > totalBytes[key]) totalBytes[key] = received;
+        emitProgress();
+      }
+      loadedBytes[key] = totalBytes[key];
+      emitProgress(true);
+      const out = new Uint8Array(received);
+      let offset = 0;
+      for (const chunk of chunks) {
+        out.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      return out.buffer;
+    }
+
     // Overlap critical binary lookups with the three core GLBs so the browser
     // fills the HTTP/2 pipe immediately instead of waiting on a serial waterfall.
     const binsPromise = Promise.all(
       ["ground.bin", "radiance.bin", "grain.bin"].map((name) =>
-        unpack(name, signal),
+        unpack(name, signal).then((buf) => {
+          loadedBytes[name] = totalBytes[name];
+          emitProgress(true);
+          return buf;
+        }),
       ),
     );
     const coreParts = parts.slice(0, 3); // horizon, workshop, garden
@@ -892,7 +1137,10 @@ export function makeWorld(
           : Promise.resolve(null),
       ]);
       if (!r.ok) throw Error(part);
-      const buffer = await r.arrayBuffer();
+      const buffer =
+        part in coreBytes
+          ? await readWithProgress(r, part)
+          : await r.arrayBuffer();
       return { part, buffer, instData };
     }
 
@@ -908,18 +1156,11 @@ export function makeWorld(
     fx.setGroundMist(buildGroundMistMap(ground.heights));
     // Leave room for two bodies even when walking directly into the Doll.
     ground.block(dollPosition, 0.68);
-    void unpack("surface.bin", signal)
-      .then((data) => {
-        if (!signal.aborted && data.byteLength === ground.heights.length)
-          ground.surfaces = new Uint8Array(data);
-      })
-      .catch(() => {});
     const textures = loadRadiance(field, tile);
     light.radiance.value = textures.radiance;
     light.grainMap.value = textures.relief;
-    void loadBody().catch((error) => {
-      if (!signal.aborted) console.warn("Walking outfit unavailable", error);
-    });
+    parseScore += 0.3;
+    emitProgress(true);
 
     // Limit simultaneous image decoding and mesh decompression to 2 workers on smaller GPUs.
     let loaded = 0;
@@ -927,7 +1168,7 @@ export function makeWorld(
       const result = await fetched;
       if (signal.aborted) return;
       if ("error" in result) throw result.error;
-      const { buffer, instData } = result;
+      const { part, buffer, instData } = result;
       const gltf = await loader.parseAsync(buffer, base);
       if (signal.aborted) {
         dispose(gltf.scene);
@@ -940,8 +1181,12 @@ export function makeWorld(
       applyDreamMaterials(gltf.scene);
       scene.add(gltf.scene);
       detail.add(gltf.scene, instData);
+      freezeStatic(gltf.scene);
       loaded++;
-      if (loaded < 3) progress(loaded);
+      if (part in parseWeights) {
+        parseScore += parseWeights[part];
+        emitProgress(true);
+      }
       if (loaded === 3) {
         setView(1);
         if (parallelCompile && typeof renderer.compileAsync === "function") {
@@ -951,6 +1196,16 @@ export function makeWorld(
         ready = true;
         loadMs = performance.now() - started;
         progress(6);
+        // Defer non-blocking walking metadata & outfit mesh until after entry unlocks.
+        void unpack("surface.bin", signal)
+          .then((data) => {
+            if (!signal.aborted && data.byteLength === ground.heights.length)
+              ground.surfaces = new Uint8Array(data);
+          })
+          .catch(() => {});
+        void loadBody().catch((error) => {
+          if (!signal.aborted) console.warn("Walking outfit unavailable", error);
+        });
       }
       request();
     }
@@ -1034,6 +1289,7 @@ export function makeWorld(
     pauseControls();
     events.abort();
     cancelAnimationFrame(frame);
+    cancelAnimationFrame(padWatch);
     observer.disconnect();
     probe?.dispose();
     queue.dispose();

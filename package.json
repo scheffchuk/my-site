@@ -10,7 +10,8 @@
     "format:write": "prettier --write \"**/*.{ts,tsx,js,jsx,mdx}\" --cache",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,mdx}\" --cache",
     "knip": "knip",
-    "thumbnails": "node scripts/capture-thumbnails.mjs"
+    "thumbnails": "node scripts/capture-thumbnails.mjs",
+    "doctor": "npx react-doctor@latest"
   },
   "dependencies": {
     "@radix-ui/react-accordion": "^1.2.20",
