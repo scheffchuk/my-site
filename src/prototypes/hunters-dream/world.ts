@@ -7,7 +7,14 @@ import { base, detailManager, unpack } from "./detail";
 import { lighting, updateLights } from "./surfaces";
 import { effects } from "./effects";
 import { atmosphere } from "./atmosphere";
-import { defaults, type Settings, type Metrics } from "./graphics";
+import {
+  defaults,
+  detectDefaultPreset,
+  profiles,
+  type ProfilePreset,
+  type Settings,
+  type Metrics,
+} from "./graphics";
 import { buildGroundMistMap, loadRadiance } from "./radiance";
 import { frameQueue, gpuTimer } from "./gpu-timing";
 import { Tour, type Report, type Shot } from "./benchmark";
@@ -141,8 +148,20 @@ export function makeWorld(
   const detail = detailManager(renderer, light, signal, request);
   const fx = effects(renderer, scene, light, detail.setOffscreenCasters);
   const air = atmosphere(scene, light);
+  const nav = navigator as Navigator & {
+    deviceMemory?: number;
+    connection?: { saveData?: boolean };
+  };
   let settings = defaults(
-    matchMedia("(pointer: coarse)").matches ? "performance" : "balanced",
+    detectDefaultPreset({
+      adapter,
+      coarsePointer: matchMedia("(pointer: coarse)").matches,
+      maxTextureSize: Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 0,
+      hdr: renderer.extensions.has("EXT_color_buffer_float"),
+      hardwareConcurrency: nav.hardwareConcurrency,
+      deviceMemory: nav.deviceMemory,
+      saveData: nav.connection?.saveData,
+    }),
   );
   change(settings);
   let tour: Tour | null = null,
@@ -311,7 +330,14 @@ export function makeWorld(
     if (!raw.connected) padConnected = false;
     const consumed = Boolean(raw.connected && onGamepad?.(raw));
     if (raw.active && entered && !consumed) sound.unlock();
-    if (!consumed && raw.connected && ready && entered && !tour && !initializing) {
+    if (
+      !consumed &&
+      raw.connected &&
+      ready &&
+      entered &&
+      !tour &&
+      !initializing
+    ) {
       if (raw.confirm) interact();
       if (raw.cancel) doll.cancel();
       if (raw.toggleFly) toggle();
@@ -849,11 +875,9 @@ export function makeWorld(
     },
     { signal },
   );
-  canvas.addEventListener(
-    "pointercancel",
-    (e) => releasePointer(e.pointerId),
-    { signal },
-  );
+  canvas.addEventListener("pointercancel", (e) => releasePointer(e.pointerId), {
+    signal,
+  });
   canvas.addEventListener(
     "lostpointercapture",
     (e) => releasePointer(e.pointerId),
@@ -1204,7 +1228,8 @@ export function makeWorld(
           })
           .catch(() => {});
         void loadBody().catch((error) => {
-          if (!signal.aborted) console.warn("Walking outfit unavailable", error);
+          if (!signal.aborted)
+            console.warn("Walking outfit unavailable", error);
         });
       }
       request();
@@ -1263,13 +1288,21 @@ export function makeWorld(
         setView,
         ensureInterior,
         configure(patch: Partial<Settings>) {
-          configure({ ...settings, ...patch });
+          const base =
+            patch.preset && patch.preset in profiles
+              ? {
+                  ...defaults(patch.preset as ProfilePreset),
+                  sky: settings.sky,
+                }
+              : settings;
+          configure({ ...base, ...patch });
         },
         status() {
           const st = detail.stats();
           return {
             ready,
             interiorLoaded,
+            preset: settings.preset,
             detail: st.detail,
             loading: st.loading,
             stage,
