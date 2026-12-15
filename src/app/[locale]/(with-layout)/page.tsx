@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { hasLocale } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
@@ -9,9 +10,27 @@ import { SkillHunterEntry } from "@/components/skill-hunter/skill-hunter-entry";
 import Footer from "@/components/footer";
 import { Link } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
+import { pageSeoMetadata } from "@/lib/seo";
 
 const inlineLinkClassName =
   "text-accent-chrome rounded-sm underline decoration-accent/30 underline-offset-4 transition-opacity duration-150 ease-out hover:opacity-70 hover:decoration-accent/60 active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
+
+export async function generateMetadata({
+  params,
+}: PageProps<"/[locale]">): Promise<Metadata> {
+  const { locale } = await params;
+  if (!hasLocale(routing.locales, locale)) {
+    notFound();
+  }
+  const t = await getTranslations({ locale, namespace: "Metadata" });
+  const title = t("siteTitle");
+  const description = t("homeDescription");
+  return {
+    title,
+    description,
+    ...pageSeoMetadata({ locale, path: "/", title, description }),
+  };
+}
 
 export default async function Home({ params }: PageProps<"/[locale]">) {
   const { locale } = await params;

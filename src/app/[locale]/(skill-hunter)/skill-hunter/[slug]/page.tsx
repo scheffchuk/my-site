@@ -7,6 +7,7 @@ import { AppearanceSwitcher } from "@/components/appearance-switcher";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { Link } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
+import { pageSeoMetadata } from "@/lib/seo";
 import {
   getPrototypeBySlug,
   getPublicPrototypes,
@@ -31,6 +32,7 @@ export async function generateMetadata({
   const prototype = getPrototypeBySlug(slug);
 
   if (!prototype || prototype.metadata.private) {
+    // Not indexable: no canonical or alternates.
     return {
       title: prototype
         ? t("prototypeTitle", { title: prototype.metadata.title })
@@ -39,9 +41,17 @@ export async function generateMetadata({
     };
   }
 
+  const title = t("prototypeTitle", { title: prototype.metadata.title });
+  const description = prototype.metadata.description;
   return {
-    title: t("prototypeTitle", { title: prototype.metadata.title }),
-    description: prototype.metadata.description,
+    title,
+    description,
+    ...pageSeoMetadata({
+      locale,
+      path: `/skill-hunter/${prototype.slug}`,
+      title,
+      description,
+    }),
   };
 }
 

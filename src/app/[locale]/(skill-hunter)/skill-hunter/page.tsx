@@ -11,6 +11,7 @@ import Footer from "@/components/footer";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { Link } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
+import { pageSeoMetadata } from "@/lib/seo";
 import { getPublicPrototypes } from "@/lib/prototypes";
 
 export async function generateMetadata({
@@ -21,9 +22,12 @@ export async function generateMetadata({
     notFound();
   }
   const t = await getTranslations({ locale, namespace: "Metadata" });
+  const title = t("skillHunterTitle");
+  const description = t("skillHunterDescription");
   return {
-    title: t("skillHunterTitle"),
-    description: t("skillHunterDescription"),
+    title,
+    description,
+    ...pageSeoMetadata({ locale, path: "/skill-hunter", title, description }),
   };
 }
 

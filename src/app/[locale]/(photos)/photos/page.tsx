@@ -4,6 +4,7 @@ import { hasLocale } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { PhotoGallery } from "@/components/photos/photo-gallery";
 import { routing } from "@/i18n/routing";
+import { pageSeoMetadata } from "@/lib/seo";
 
 export async function generateMetadata({
   params,
@@ -13,9 +14,12 @@ export async function generateMetadata({
     notFound();
   }
   const t = await getTranslations({ locale, namespace: "Metadata" });
+  const title = t("photosTitle");
+  const description = t("photosDescription");
   return {
-    title: t("photosTitle"),
-    description: t("photosDescription"),
+    title,
+    description,
+    ...pageSeoMetadata({ locale, path: "/photos", title, description }),
   };
 }
 
