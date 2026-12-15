@@ -8,6 +8,7 @@ import css from "./entry-dialog.module.css";
 const romanSerif = Tinos({
   subsets: ["latin"],
   weight: ["400", "700"],
+  variable: "--font-entry-serif",
   display: "swap",
 });
 
@@ -579,7 +580,7 @@ export default function EntryDialog({
       data-exiting={exiting}
       data-agent-native-node-id="dream-entry-overlay"
       data-agent-native-layer-name="Bloodborne Entry Overlay"
-      className={`${css.overlay} ${romanSerif.className}`}
+      className={`${css.overlay} ${romanSerif.variable}`}
     >
       <div className={css.frame}>
         <div

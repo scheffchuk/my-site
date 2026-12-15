@@ -16,6 +16,10 @@
     max(24px, env(safe-area-inset-bottom));
   background: rgb(2 2 3 / 0.99);
   color: #b8b3aa;
+  font-family:
+    var(--font-entry-serif), "Noto Serif TC", "Noto Serif CJK TC",
+    "Noto Serif CJK JP", "Songti TC", "Hiragino Mincho ProN", "Yu Mincho",
+    "PMingLiU", Georgia, "Times New Roman", serif;
   transition:
     background-color 640ms cubic-bezier(0.22, 1, 0.36, 1),
     backdrop-filter 640ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -99,10 +103,10 @@
 
 .prompt {
   margin: 0;
-  font-size: clamp(17px, 1.72vw, 28px);
+  font-size: clamp(15px, 1.32vw, 21px);
   font-weight: 400;
-  line-height: 1.24;
-  letter-spacing: 0.012em;
+  line-height: 1.28;
+  letter-spacing: 0.02em;
   color: #b7b3ab;
   text-shadow:
     0 1px 2px rgb(0 0 0 / 0.96),
@@ -156,10 +160,10 @@
 .choiceLabel {
   position: relative;
   z-index: 2;
-  font-size: clamp(16px, 1.6vw, 25px);
+  font-size: clamp(14px, 1.22vw, 19px);
   font-weight: 400;
-  line-height: 1.02;
-  letter-spacing: 0.015em;
+  line-height: 1.08;
+  letter-spacing: 0.025em;
   text-transform: uppercase;
   text-shadow:
     0 1px 2px rgb(0 0 0 / 0.96),
@@ -315,10 +319,10 @@
     width: min(92vw, 720px);
   }
   .prompt {
-    font-size: clamp(18px, 3vw, 24px);
+    font-size: clamp(15px, 2.4vw, 19px);
   }
   .choiceLabel {
-    font-size: clamp(16px, 2.7vw, 22px);
+    font-size: clamp(14px, 2.2vw, 18px);
   }
 }
 

@@ -6,9 +6,35 @@ export const dollPosition = new Vector3(-6.51, 40.31, -2.12);
 const lines = {
   welcome: { file: "doll-welcome-home.mp3", offset: 0.2, seconds: 2.4 },
   desire: { file: "doll-desire.mp3", offset: 0.45, seconds: 2.2 },
-};
+  church: { file: "doll-love.mp3", offset: 0.05, seconds: 2.9 },
+  gods: { file: "doll-love.mp3", offset: 2.95, seconds: 2.75 },
+  creations: { file: "doll-love.mp3", offset: 6.45, seconds: 3.9 },
+  doll: { file: "doll-love.mp3", offset: 10.95, seconds: 3.3 },
+  loveMe: { file: "doll-love.mp3", offset: 14.7, seconds: 2.55 },
+  ofCourse: { file: "doll-love.mp3", offset: 18.25, seconds: 1.45 },
+  loveYou: { file: "doll-love.mp3", offset: 19.95, seconds: 1.55 },
+  madeMe: { file: "doll-love.mp3", offset: 21.9, seconds: 2.05 },
+} as const;
 type Line = keyof typeof lines;
 export type DollState = "talk" | Line | null;
+
+const sequences: readonly (readonly Line[])[] = [
+  ["welcome", "desire"],
+  [
+    "church",
+    "gods",
+    "creations",
+    "doll",
+    "loveMe",
+    "ofCourse",
+    "loveYou",
+    "madeMe",
+  ],
+];
+
+function speaking(state: DollState): state is Line {
+  return state !== null && state !== "talk";
+}
 
 export function createDoll(
   load: (file: string) => Promise<ArrayBuffer>,
@@ -17,6 +43,9 @@ export function createDoll(
   let state: DollState = null;
   let inReach = false;
   let enabled = true;
+  let activeSequence: readonly Line[] | null = null;
+  let activeIndex = 0;
+  let nextSequence = 0;
   let mix:
     | {
         ctx: AudioContext;
@@ -25,7 +54,8 @@ export function createDoll(
       }
     | undefined;
   let voice: { source: AudioBufferSourceNode; level: GainNode } | undefined;
-  const clips = new Map<Line, Promise<AudioBuffer | null>>();
+  const clips = new Map<string, Promise<AudioBuffer | null>>();
+  const preloaded = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let generation = 0;
   const relative = new Vector3();
@@ -48,15 +78,21 @@ export function createDoll(
     show(next);
   }
 
-  function prepare(line: Line) {
+  function prepare(line: Line, fromPreload = false) {
     if (!enabled || !mix) return;
-    const cached = clips.get(line);
+    const file = lines[line].file;
+    if (fromPreload && preloaded.has(file)) return;
+    const cached = clips.get(file);
     if (cached) return cached;
+    if (fromPreload) preloaded.add(file);
     const { ctx } = mix;
-    const pending = load(lines[line].file)
+    const pending = load(file)
       .then((bytes) => (mix ? ctx.decodeAudioData(bytes) : null))
-      .catch(() => null);
-    clips.set(line, pending);
+      .catch(() => {
+        if (clips.get(file) === pending) clips.delete(file);
+        return null;
+      });
+    clips.set(file, pending);
     return pending;
   }
 
@@ -69,20 +105,30 @@ export function createDoll(
     voice = undefined;
   }
 
-  function duck(speaking: boolean) {
+  function duck(active: boolean) {
     if (!mix) return;
     const gain = mix.music.gain;
     const now = mix.ctx.currentTime;
     gain.cancelScheduledValues(now);
-    gain.setTargetAtTime(speaking ? 0.56 : 1, now, speaking ? 0.08 : 0.25);
+    gain.setTargetAtTime(active ? 0.56 : 1, now, active ? 0.08 : 0.25);
   }
 
   function cancel() {
-    if (state !== "welcome" && state !== "desire") return;
+    if (!speaking(state)) return;
     clearTimeout(timer);
     stopVoice();
     duck(false);
+    activeSequence = null;
+    activeIndex = 0;
     present(inReach ? "talk" : null);
+  }
+
+  function finishSequence() {
+    nextSequence = (nextSequence + 1) % sequences.length;
+    cancel();
+    if (inReach) {
+      for (const line of sequences[nextSequence]) prepare(line, true);
+    }
   }
 
   function leave() {
@@ -91,12 +137,18 @@ export function createDoll(
     present(null);
   }
 
-  function say(line: Line) {
+  function say(sequence: readonly Line[], index: number) {
     clearTimeout(timer);
     stopVoice();
+    const line = sequence[index];
+    activeSequence = sequence;
+    activeIndex = index;
     const id = generation;
-    const { offset, seconds } = lines[line];
-    const advance = () => (line === "welcome" ? say("desire") : cancel());
+    const { file, offset, seconds } = lines[line];
+    const advance = () => {
+      if (index + 1 < sequence.length) say(sequence, index + 1);
+      else finishSequence();
+    };
     present(line);
     // Captions still advance if audio is muted, unavailable or slow to load.
     timer = setTimeout(advance, seconds * 1000);
@@ -104,7 +156,7 @@ export function createDoll(
       if (generation !== id || !mix) return;
       if (!buffer) {
         // Retry a failed clip on the next conversation, never every frame.
-        clips.delete(line);
+        clips.delete(file);
         duck(false);
         return;
       }
@@ -124,9 +176,12 @@ export function createDoll(
   }
 
   function interact() {
-    if (state === "talk") say("welcome");
-    else if (state === "welcome") say("desire");
-    else if (state === "desire") cancel();
+    if (state === "talk") say(sequences[nextSequence], 0);
+    else if (speaking(state) && activeSequence) {
+      if (activeIndex + 1 < activeSequence.length)
+        say(activeSequence, activeIndex + 1);
+      else finishSequence();
+    }
   }
 
   function update(camera: PerspectiveCamera) {
@@ -153,7 +208,7 @@ export function createDoll(
       relative.z < 0 &&
       Math.abs(relative.x) * view[0] < edge &&
       (Math.abs(relative.y) - 0.22) * view[5] < edge;
-    if (state === "welcome" || state === "desire") {
+    if (speaking(state)) {
       if (mix && enabled && "pan" in mix.output)
         mix.output.pan.setTargetAtTime(
           (0.48 * relative.x) / Math.max(1, distance),
@@ -162,8 +217,7 @@ export function createDoll(
         );
       return;
     }
-    prepare("welcome");
-    prepare("desire");
+    for (const line of sequences[nextSequence]) prepare(line, true);
     present(inReach ? "talk" : null);
   }
 
@@ -177,9 +231,13 @@ export function createDoll(
 
   function dispose() {
     inReach = false;
+    activeSequence = null;
+    activeIndex = 0;
+    nextSequence = 0;
     clearTimeout(timer);
     stopVoice();
     clips.clear();
+    preloaded.clear();
     mix = undefined;
     state = null;
   }

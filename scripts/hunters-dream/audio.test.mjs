@@ -225,7 +225,7 @@ function conversation(
   return { audio, context, doll, camera, states, events, music, fetchClip };
 }
 
-test("the Doll speaks in order, lowers just the score and reuses both recordings", async (t) => {
+test("the Doll speaks greeting then church monologue, lowers just the score and reuses recordings", async (t) => {
   const { doll, camera, states, events, music, fetchClip } = conversation(t);
   doll.update(camera);
   doll.update(camera);
@@ -249,20 +249,46 @@ test("the Doll speaks in order, lowers just the score and reuses both recordings
   t.mock.timers.tick(2200);
   assert.equal(music.target, 1);
   assert.deepEqual(states, ["talk", "welcome", "desire", "talk"]);
+  // Second conversation plays the 8-line church/love monologue from one shared MP3.
   doll.interact();
   await setImmediate();
-  assert.equal(fetchClip.mock.callCount(), 2);
-  assert.equal(events[2].offset, 0.2);
+  assert.equal(fetchClip.mock.callCount(), 3);
+  assert.equal(fetchClip.mock.calls[2].arguments[0], "doll-love.mp3");
+  assert.equal(states.at(-1), "church");
+  assert.equal(events[2].offset, 0.05);
+  for (const [ms, expected] of [
+    [2900, "gods"],
+    [2750, "creations"],
+    [3900, "doll"],
+    [3300, "loveMe"],
+    [2550, "ofCourse"],
+    [1450, "loveYou"],
+    [1550, "madeMe"],
+  ]) {
+    t.mock.timers.tick(ms);
+    await setImmediate();
+    assert.equal(states.at(-1), expected);
+  }
+  t.mock.timers.tick(2050);
+  assert.equal(music.target, 1);
+  assert.equal(states.at(-1), "talk");
+  // Third conversation cycles back to the greeting without refetching any clip.
+  doll.interact();
+  await setImmediate();
+  assert.equal(fetchClip.mock.callCount(), 3);
+  assert.equal(states.at(-1), "welcome");
+  assert.equal(events.at(-1).offset, 0.2);
+  const lastEvent = events.at(-1);
   camera.position.z += 6;
   doll.update(camera);
   t.mock.timers.tick(5000);
-  assert.equal(events[2].source.stopped, true);
+  assert.equal(lastEvent.source.stopped, true);
   assert.equal(music.target, 1);
   assert.equal(states.at(-1), null);
-  assert.equal(events.length, 3);
+  assert.equal(events.length, 11);
 });
 
-test("muting keeps both subtitles, and a failed decode never blocks replay", async (t) => {
+test("muting keeps subtitles, and a failed decode never blocks replay", async (t) => {
   const { doll, camera, states, events, audio, context, fetchClip } =
     conversation(t);
   audio.setEnabled(false);
@@ -277,13 +303,26 @@ test("muting keeps both subtitles, and a failed decode never blocks replay", asy
     throw new Error("Unsupported audio");
   };
   audio.setEnabled(true);
+  // Second conversation (church monologue) fails decode once; subtitles still advance.
   doll.interact();
   await setImmediate();
-  t.mock.timers.tick(2400);
-  await setImmediate();
-  t.mock.timers.tick(2200);
-  assert.deepEqual(states.slice(-3), ["welcome", "desire", "talk"]);
+  for (const ms of [2900, 2750, 3900, 3300, 2550, 1450, 1550, 2050]) {
+    t.mock.timers.tick(ms);
+    await setImmediate();
+  }
+  assert.deepEqual(states.slice(-9), [
+    "church",
+    "gods",
+    "creations",
+    "doll",
+    "loveMe",
+    "ofCourse",
+    "loveYou",
+    "madeMe",
+    "talk",
+  ]);
   assert.equal(events.length, 0);
+  // Restoring decode lets the next conversation play audio normally.
   context.decodeAudioData = decode;
   doll.interact();
   await setImmediate();

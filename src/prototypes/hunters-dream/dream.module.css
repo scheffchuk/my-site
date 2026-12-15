@@ -116,12 +116,18 @@
   gap: 8px;
 }
 .hints kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  min-width: 52px;
+  padding: 0 7px;
   background: hsl(var(--background) / 0.72);
   border: 1px solid hsl(var(--foreground) / 0.47);
-  padding: 1px 6px;
   border-radius: 4px;
-  min-width: 52px;
-  text-align: center;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1;
 }
 .lookHint {
   margin-top: 2px;
