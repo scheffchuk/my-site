@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { gunzipSync } from "node:zlib";
+import { PerspectiveCamera } from "three";
 import {
   createDreamAudio,
   footstepProfile,
@@ -14,6 +15,10 @@ import {
   gatePosition,
 } from "../../src/prototypes/hunters-dream/ambience.ts";
 import { createScore } from "../../src/prototypes/hunters-dream/music.ts";
+import {
+  createDoll,
+  dollPosition,
+} from "../../src/prototypes/hunters-dream/doll.ts";
 
 const bank = gunzipSync(
   readFileSync(
@@ -61,7 +66,7 @@ for (let i = 0; i < samples.length; i++) {
   samples[i] = bank.readInt16LE(44 + 2 * frame) / 32768;
 }
 
-function recording(t, load = async () => bank, track, loadAmbience) {
+function recording(t, load = async () => bank, track, loadAmbience, doll) {
   const loops = [];
   const panners = [];
   const events = [];
@@ -159,6 +164,7 @@ function recording(t, load = async () => bank, track, loadAmbience) {
     load,
     track && createScore("/", gatePosition),
     loadAmbience && createAmbience(loadAmbience),
+    doll,
   );
   if (!track) audio.update(false, true);
   t.after(() => {
@@ -189,6 +195,126 @@ function musicTrack(t) {
     load: t.mock.fn(),
   };
 }
+
+function conversation(
+  t,
+  load = async (file) =>
+    readFileSync(
+      new URL("../../public/prototypes/hunters-dream/" + file, import.meta.url),
+    ),
+) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const fetchClip = t.mock.fn(load);
+  const states = [];
+  const doll = createDoll(fetchClip, (state) => states.push(state));
+  const { audio, context, events } = recording(
+    t,
+    undefined,
+    musicTrack(t),
+    undefined,
+    doll,
+  );
+  const camera = new PerspectiveCamera();
+  audio.update(false, true);
+  const music =
+    context.createMediaElementSource.mock.calls[0].result.output.output.gain;
+  doll.update(camera);
+  assert.equal(fetchClip.mock.callCount(), 0);
+  camera.position.set(-7.6, 40.46, -0.64);
+  camera.lookAt(dollPosition);
+  return { audio, context, doll, camera, states, events, music, fetchClip };
+}
+
+test("the Doll speaks in order, lowers just the score and reuses both recordings", async (t) => {
+  const { doll, camera, states, events, music, fetchClip } = conversation(t);
+  doll.update(camera);
+  doll.update(camera);
+  assert.deepEqual(states, ["talk"]);
+  assert.deepEqual(
+    fetchClip.mock.calls.map((c) => c.arguments[0]),
+    ["doll-welcome-home.mp3", "doll-desire.mp3"],
+  );
+  assert.equal(events.length, 0);
+  doll.interact();
+  await setImmediate();
+  assert.equal(events.length, 1);
+  assert.equal(events[0].offset, 0.2);
+  assert.equal(music.target, 0.56);
+  t.mock.timers.tick(2399);
+  assert.equal(states.at(-1), "welcome");
+  t.mock.timers.tick(1);
+  await setImmediate();
+  assert.equal(events[1].offset, 0.45);
+  assert.equal(states.at(-1), "desire");
+  t.mock.timers.tick(2200);
+  assert.equal(music.target, 1);
+  assert.deepEqual(states, ["talk", "welcome", "desire", "talk"]);
+  doll.interact();
+  await setImmediate();
+  assert.equal(fetchClip.mock.callCount(), 2);
+  assert.equal(events[2].offset, 0.2);
+  camera.position.z += 6;
+  doll.update(camera);
+  t.mock.timers.tick(5000);
+  assert.equal(events[2].source.stopped, true);
+  assert.equal(music.target, 1);
+  assert.equal(states.at(-1), null);
+  assert.equal(events.length, 3);
+});
+
+test("muting keeps both subtitles, and a failed decode never blocks replay", async (t) => {
+  const { doll, camera, states, events, audio, context, fetchClip } =
+    conversation(t);
+  audio.setEnabled(false);
+  doll.update(camera);
+  doll.interact();
+  t.mock.timers.tick(2400);
+  t.mock.timers.tick(2200);
+  assert.deepEqual(states, ["talk", "welcome", "desire", "talk"]);
+  assert.equal(fetchClip.mock.callCount(), 0);
+  const decode = context.decodeAudioData;
+  context.decodeAudioData = async () => {
+    throw new Error("Unsupported audio");
+  };
+  audio.setEnabled(true);
+  doll.interact();
+  await setImmediate();
+  t.mock.timers.tick(2400);
+  await setImmediate();
+  t.mock.timers.tick(2200);
+  assert.deepEqual(states.slice(-3), ["welcome", "desire", "talk"]);
+  assert.equal(events.length, 0);
+  context.decodeAudioData = decode;
+  doll.interact();
+  await setImmediate();
+  assert.equal(events.length, 1);
+  assert.equal(events[0].offset, 0.2);
+});
+
+test("skipping, cancelling and disposal invalidate late voice requests", async (t) => {
+  const welcome = Promise.withResolvers();
+  const { doll, camera, states, events, music, audio } = conversation(
+    t,
+    async (name) => (name.includes("welcome") ? welcome.promise : bank),
+  );
+  doll.update(camera);
+  doll.interact();
+  doll.interact();
+  await setImmediate();
+  assert.equal(states.at(-1), "desire");
+  assert.equal(events.length, 1);
+  assert.equal(events[0].offset, 0.45);
+  doll.cancel();
+  assert.equal(events[0].source.stopped, true);
+  assert.equal(music.target, 1);
+  doll.interact();
+  audio.dispose();
+  welcome.resolve(bank);
+  await setImmediate();
+  t.mock.timers.tick(5000);
+  assert.equal(events.length, 1);
+  assert.deepEqual(states, ["talk", "welcome", "desire", "talk", "welcome"]);
+});
 
 test("the score starts once on entry, survives view changes and pauses with the world", async (t) => {
   const track = musicTrack(t);

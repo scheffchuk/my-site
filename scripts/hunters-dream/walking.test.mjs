@@ -10,6 +10,10 @@ import {
   walkingFov,
 } from "../../src/prototypes/hunters-dream/walking.ts";
 import { footstepProfile } from "../../src/prototypes/hunters-dream/audio.ts";
+import {
+  createDoll,
+  dollPosition,
+} from "../../src/prototypes/hunters-dream/doll.ts";
 
 const still = new Vector2();
 const forward = new Vector2(0, -1);
@@ -55,6 +59,57 @@ test("the walking lens preserves vertical framing on desktop and widens on phone
   assert.ok(landscape > 75 && landscape < 80);
   assert.ok(walkingFov(375 / 812) > landscape);
   assert.ok(walkingFov(32 / 9) < landscape);
+});
+
+test("walking up to the Doll reveals Talk and leaves room for both bodies", (t) => {
+  const ground = new Ground();
+  ground.heights = scene.heights.slice();
+  ground.surfaces = scene.surfaces;
+  ground.block(dollPosition, 0.68);
+  const { camera, step } = rig(ground, {
+    ...trailheads[1],
+    yaw: -0.96,
+    pitch: 0.04,
+  });
+  const states = [];
+  const doll = createDoll(t.mock.fn(), (state) => states.push(state));
+  for (let i = 0; i < 540; i++) {
+    step();
+    doll.update(camera);
+    if (i === 120) assert.deepEqual(states, []);
+  }
+  const distance = camera.position.distanceTo(dollPosition);
+  assert.ok(distance > 0.58 && distance < 0.95, String(distance));
+  assert.deepEqual(states, ["talk"]);
+  camera.rotateY(Math.PI);
+  doll.update(camera);
+  assert.deepEqual(states, ["talk", null]);
+});
+
+test("Talk respects the portrait field of view, the hedge and the edge of the stairs", () => {
+  const aspect = 375 / 812;
+  const camera = new PerspectiveCamera(walkingFov(aspect), aspect);
+  const states = [];
+  const doll = createDoll(
+    async () => new ArrayBuffer(0),
+    (state) => states.push(state),
+  );
+  camera.position.copy(dollPosition).z -= 1.5;
+  camera.lookAt(dollPosition);
+  doll.update(camera);
+  camera.position.copy(dollPosition).z += 2.4;
+  camera.lookAt(dollPosition);
+  camera.rotateY(0.8);
+  doll.update(camera);
+  assert.deepEqual(states, []);
+  camera.lookAt(dollPosition);
+  doll.update(camera);
+  camera.position.z += 0.3;
+  doll.update(camera);
+  assert.deepEqual(states, ["talk"]);
+  camera.position.z += 0.3;
+  doll.update(camera);
+  assert.deepEqual(states, ["talk", null]);
 });
 
 test("contact transfers between stationary boots at a walking pace", () => {

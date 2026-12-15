@@ -5,5 +5,5 @@ export const metadata: PrototypeMetadata = {
     "Walk through @120NAP’s Blender scene in first person, from the lanterns by the workshop to the white flower field.",
   tags: ["3d", "three.js", "exploration", "first-person"],
   createdAt: "2026-12-13",
-  updatedAt: "2026-12-15T04:36:42Z",
+  updatedAt: "2026-12-15T05:20:55Z",
 };

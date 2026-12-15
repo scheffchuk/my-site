@@ -16,6 +16,7 @@ import { walkingBody } from "./body";
 import { createDreamAudio } from "./audio";
 import { createAmbience, gatePosition, doorPosition } from "./ambience";
 import { createScore } from "./music";
+import { createDoll, dollPosition, type DollState } from "./doll";
 const parts = ["horizon", "workshop", "garden", "foliage", "flowers"];
 export function controlCode(e: KeyboardEvent) {
   if (e.code) return e.code;
@@ -58,6 +59,7 @@ export function makeWorld(
   gpuUnavailable: () => void,
   complete: (report: Report | null) => void,
   change: (settings: Settings) => void,
+  showDialogue: (state: DollState) => void,
 ) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -95,6 +97,11 @@ export function makeWorld(
   const { signal } = events;
   const ground = new Ground();
   const walker = new Walker(ground);
+  const doll = createDoll(async (file) => {
+    const response = await cachedFetch(base + file, signal);
+    if (!response.ok) throw new Error(file);
+    return response.arrayBuffer();
+  }, showDialogue);
   const sound = createDreamAudio(
     () => unpack("footsteps-v2.bin", signal),
     createScore(base, gatePosition),
@@ -103,6 +110,7 @@ export function makeWorld(
       if (!response.ok) throw new Error("Ambience unavailable");
       return response.arrayBuffer();
     }),
+    doll,
   );
   walker.onStep = sound.step;
   let bodyMotion = true;
@@ -165,6 +173,7 @@ export function makeWorld(
     probeDraw = { calls: 0, triangles: 0 };
   async function benchmark(gpu = false) {
     if (!ready || tour || initializing || document.hidden) return;
+    doll.leave();
     pauseControls();
     const attempt = ++generation;
     const cancelled = () => signal.aborted || generation !== attempt;
@@ -249,6 +258,13 @@ export function makeWorld(
   const move = new T.Vector2();
   const stick = new T.Vector2();
   let views: Shot[] = [];
+  const qaEnabled =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).has("qa");
+  const qaEntry =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).has("entry");
+  let entered = qaEnabled && !qaEntry;
   let flying = false,
     active = 1,
     ready = false;
@@ -307,6 +323,7 @@ export function makeWorld(
   }
   function setView(n: number) {
     if (!views.length || tour || initializing) return;
+    doll.leave();
     fx.resetHistory();
     sound.resetMovement();
     active = (n + 4) % 4;
@@ -337,6 +354,7 @@ export function makeWorld(
 
   function toggle() {
     if (!ready || tour || initializing) return;
+    doll.leave();
     const p = camera.position;
     if (flying) {
       if (!walker.place(p.x, p.z, yaw, pitch)) {
@@ -488,7 +506,7 @@ export function makeWorld(
       camPos.y < 51;
     camera.getWorldDirection(listenerForward);
     listenerUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
-    sound.update(insideRoom, ready && !tour && !document.hidden, {
+    sound.update(insideRoom, ready && entered && !tour && !document.hidden, {
       x: camPos.x,
       y: camPos.y,
       z: camPos.z,
@@ -499,6 +517,15 @@ export function makeWorld(
       uy: listenerUp.y,
       uz: listenerUp.z,
     });
+    if (
+      ready &&
+      entered &&
+      !tour &&
+      !initializing &&
+      !flying &&
+      !document.hidden
+    )
+      doll.update(camera);
     if (body) {
       if (tour || flying || s.original || s.pass !== "beauty")
         body.root.visible = false;
@@ -599,6 +626,20 @@ export function makeWorld(
   // A phone user can start walking on the stick without touching the canvas.
   // Some mobile browsers first grant audio playback on touch release.
   const stageElement = canvas.parentElement ?? canvas;
+  function interact() {
+    if (
+      !ready ||
+      tour ||
+      initializing ||
+      flying ||
+      document.hidden ||
+      stageElement.querySelector("aside")
+    )
+      return;
+    sound.unlock();
+    doll.interact();
+    request();
+  }
   function unlockOnGesture(event: Event) {
     if (!ready || tour || initializing) return;
     if (
@@ -613,6 +654,10 @@ export function makeWorld(
   canvas.addEventListener(
     "pointerdown",
     (e) => {
+      if (document.pointerLockElement === canvas && e.button === 0) {
+        interact();
+        return;
+      }
       if (
         !ready ||
         pointer !== null ||
@@ -677,7 +722,10 @@ export function makeWorld(
     "pointerlockchange",
     () => {
       const locked = document.pointerLockElement === canvas;
-      if (!locked && canvas.hasAttribute("data-locked")) pauseControls();
+      if (!locked && canvas.hasAttribute("data-locked")) {
+        pauseControls();
+        doll.cancel();
+      }
       canvas.toggleAttribute("data-locked", locked);
       request();
     },
@@ -695,13 +743,22 @@ export function makeWorld(
     "keydown",
     (e) => {
       const code = controlCode(e);
-      if (e.ctrlKey || e.altKey || e.metaKey || !ready) return;
+      if (e.ctrlKey || e.altKey || e.metaKey || !ready || !entered) return;
       if (tour || initializing) {
         if (code === "Escape") finish(null);
         return;
       }
-      if (e.target instanceof HTMLElement && e.target.closest("aside")) return;
+      if (
+        e.target instanceof HTMLElement &&
+        e.target.closest("aside, [role=dialog]")
+      )
+        return;
       if (!e.repeat) {
+        if (code === "KeyX" || (code === "KeyE" && !flying)) {
+          interact();
+          return;
+        }
+        if (code === "Escape") doll.cancel();
         sound.unlock();
         if (code === "KeyV")
           configure({ ...settings, original: !settings.original });
@@ -727,6 +784,7 @@ export function makeWorld(
       last = metricsAt = 0;
       if (document.hidden) {
         pauseControls();
+        doll.leave();
         sound.update(false, false);
         finish(null);
       } else request();
@@ -848,6 +906,8 @@ export function makeWorld(
     if (signal.aborted) return;
     ground.heights = new Uint16Array(floor);
     fx.setGroundMist(buildGroundMistMap(ground.heights));
+    // Leave room for two bodies even when walking directly into the Doll.
+    ground.block(dollPosition, 0.68);
     void unpack("surface.bin", signal)
       .then((data) => {
         if (!signal.aborted && data.byteLength === ground.heights.length)
@@ -918,9 +978,6 @@ export function makeWorld(
       fail();
     }
   });
-  const qaEnabled =
-    typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).has("qa");
   const qaApi = qaEnabled
     ? {
         setPose(
@@ -929,6 +986,7 @@ export function makeWorld(
           fov = 56,
         ) {
           if (tour || initializing) return;
+          doll.leave();
           flying = true;
           walker.stop();
           sound.resetMovement();
@@ -992,8 +1050,27 @@ export function makeWorld(
     renderer.dispose();
   }
   return {
+    enter(lockPointer = false) {
+      entered = true;
+      sound.unlock();
+      if (
+        lockPointer &&
+        !matchMedia("(pointer: coarse)").matches &&
+        typeof canvas.requestPointerLock === "function"
+      ) {
+        try {
+          const pending = canvas.requestPointerLock() as unknown;
+          if (pending instanceof Promise) pending.catch(() => {});
+        } catch {
+          // Embedded browsers or denied gestures fall back to drag-to-look.
+        }
+      }
+      request();
+    },
     setView,
     toggle,
+    interact,
+    cancelDialogue: doll.cancel,
     stick,
     setBodyMotion,
     setSound: sound.setEnabled,

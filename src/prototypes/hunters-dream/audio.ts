@@ -1,5 +1,6 @@
 import type { createAmbience, ListenerPose } from "./ambience";
 import type { createScore } from "./music";
+import type { createDoll } from "./doll";
 
 export type StepEvent = {
   surface: number;
@@ -97,9 +98,11 @@ export function createDreamAudio(
   loadFootsteps: () => Promise<ArrayBuffer>,
   score?: ReturnType<typeof createScore>,
   ambience?: ReturnType<typeof createAmbience>,
+  doll?: ReturnType<typeof createDoll>,
 ) {
   let ctx: AudioContext | null = null;
   let master: GainNode | null = null;
+  let music: GainNode | null = null;
   let garden: GainNode | null = null;
   let workshop: GainNode | null = null;
   let indoors = false;
@@ -209,6 +212,9 @@ export function createDreamAudio(
       }
       garden = reflections(ctx, master, data, false);
       workshop = reflections(ctx, master, data, true);
+      music = ctx.createGain();
+      music.connect(master);
+      doll?.connect(ctx, master, garden, music);
     }
     if (ctx.state !== "running" && ctx.state !== "closed") {
       void ctx
@@ -216,13 +222,14 @@ export function createDreamAudio(
         .then(startAmbience)
         .catch(() => {});
     } else void startAmbience();
-    if (active && master) score?.play(ctx, master);
+    if (active && music) score?.play(ctx, music);
   }
 
   function setEnabled(next: boolean) {
     if (disposed) return;
     const unmuting = next && !enabled;
     enabled = next;
+    doll?.setEnabled(next);
     if (unmuting) unlock();
     if (!next) {
       ambienceRequested = false;
@@ -242,7 +249,7 @@ export function createDreamAudio(
       if (!active) resetMovement();
       else if (score) unlock();
       syncVolume();
-    } else if (crossed && enabled && ctx && master) score?.play(ctx, master);
+    } else if (crossed && enabled && ctx && music) score?.play(ctx, music);
     if (!enabled || !active || ctx?.state !== "running") return;
     if (listener) ambience?.update(inside, listener);
   }
@@ -348,13 +355,14 @@ export function createDreamAudio(
   function dispose() {
     disposed = true;
     active = false;
+    doll?.dispose();
     score?.dispose();
     ambience?.dispose();
     if (ctx) {
       void ctx.close().catch(() => {});
       ctx = null;
     }
-    master = null;
+    music = master = null;
     garden = workshop = null;
     voices.clear();
     bank = null;

@@ -2,7 +2,7 @@
 
 ## What It Does
 
-Walk through @120NAP’s supplied Blender scene in Three.js with a chest-mounted camera. Look down to see the coat part over the stepping legs, or switch to flight for a wider view of the island.
+Walk through @120NAP’s supplied Blender scene in Three.js with a chest-mounted camera. Approach the Doll beside the stairs to hear her greeting, or switch to flight for a wider view of the island.
 
 ## Architecture
 
@@ -21,6 +21,7 @@ Hunter’s Dream Blender project + textures
     → tailored meshes + boot.glb → first-person body → scene depth + shadows
 
 Environmental recordings → ambience.py → ambience-v1.mp3 → spatial audio → shared mixer
+Walking camera → Doll proximity and visibility → Talk → localized subtitles + two voice clips
 Supplied extended MP3s → music.py → dream.m4a + first-hunter.m4a
     → listener position → streamed music with a pause between tracks → shared mixer
 ```
@@ -41,6 +42,14 @@ The view arrows and number keys select a starting point. The three walking start
 | 4   | Overlook     | Fly                |
 
 The iron gate between the garden and the flower field opens automatically when you approach from either side. It remains open until the viewer reloads. With reduced motion enabled, the gate opens immediately.
+
+### Talking to the Doll
+
+From view 2, walk toward the Doll beside the lantern at the foot of the workshop stairs. Face her within 2.55 m to reveal **Talk**. Press X or E, click or tap the prompt, or left-click with the mouse captured. The same action advances a line. Both lines play automatically if you wait. Escape, walking away, changing views, entering flight or opening Graphics ends the conversation. You can talk again as soon as the prompt returns.
+
+The walker leaves room around the Doll. The prompt checks the camera’s horizontal and vertical framing and stays visible to 2.85 m so footsteps do not make it flicker. Once the greeting starts you can look around. Moving 3.5 m away ends playback. The Doll keeps her original pose.
+
+With sound enabled, approaching loads the supplied `doll_welcome_home.mp3` and `doll_desire.mp3` through the scene cache. The files are stored unchanged as `doll-welcome-home.mp3` and `doll-desire.mp3`. Web Audio plays 2.4 s from 0.20 s and 2.2 s from 0.45 s, preserving the pause between phrases. The voice uses stereo positioning and garden reflections. A separate gain node lowers the music during playback without changing its position or the volume of other sounds.
 
 ### Walking and the body camera
 
@@ -212,13 +221,16 @@ HuntersDreamPrototype
   Dream
     WebGL canvas
     Web Audio mixer with location-based music
-    Gallery link, sound, flight, reset and fullscreen controls
+    Contextual Talk button and live subtitles
+    Gallery link, graphics and sound controls
     View selector and touch stick
     Graphics panel and benchmark controls
     Optional WebGPU test canvas
 ```
 
 ## Error Handling
+
+Muted visits use the timed subtitles without fetching voice clips. If audio is unavailable, subtitles still advance. Playback retries failed recordings on the next conversation. Skipping or leaving invalidates pending audio so late downloads cannot start a stale line.
 
 If the environmental bank fails to load or decode, music and movement still work. Enabling sound again retries the bank. Without a panner the mixer keeps the same distance and wall filtering for the continuous sources.
 
@@ -229,7 +241,8 @@ A missing WebGL 2 context, context loss or required asset failure shows a locali
 ## File Structure
 
 - `hunters-dream-prototype.tsx` and `metadata.ts` register the client entry and gallery metadata.
-- `dream.tsx` and `dream.module.css` provide the controls and loading state.
+- `dream.tsx`, `dream.module.css`, `entry-dialog.tsx`, and `entry-dialog.module.css` provide the Bloodborne-inspired ornate wrought-iron loading & entry dialog (“Return to the Hunter’s Dream?” with YES/NO selection and audio unlock) and the minimal in-world HUD controls.
+- `doll.ts` checks interaction range and view, advances the greeting and mixes the two supplied voice lines.
 - `world.ts` loads the scene and handles navigation, camera placement, rendering and disposal.
 - `walking.ts` resolves ground contact, locomotion, gait and camera motion. `body.ts` poses the first-person rig. `outfit.ts` and `outfit-material.ts` build and shade the clothing.
 - `materials.ts` preserves the original shading. `surfaces.ts`, `effects.ts` and `atmosphere.ts` implement the enhanced renderer, including half-resolution depth-aware volumetric ground mist driven by `ground.bin` terrain hollows and the luminous abyss cloud sea beyond the fence.

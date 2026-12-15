@@ -1,20 +1,12 @@
 "use client";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Button } from "@ui-sdk/react/button";
-import {
-  ArrowLeft,
-  Footprints,
-  Feather,
-  RotateCcw,
-  Expand,
-  Shrink,
-  SlidersHorizontal,
-  Volume2,
-  VolumeX,
-} from "lucide-react";
+import { ArrowLeft, SlidersHorizontal, Volume2, VolumeX } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { controlCode, makeWorld } from "./world";
+import type { DollState } from "./doll";
+import EntryDialog from "./entry-dialog";
 import Panel from "./panel";
 import { defaults, empty } from "./graphics";
 import type { Report } from "./benchmark";
@@ -32,16 +24,19 @@ export default function Dream() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const game = useRef<ReturnType<typeof makeWorld> | null>(null);
+  const exitTimer = useRef<number | null>(null);
+  const enteredRef = useRef(false);
   const [step, progress] = useState(0);
-  const [view, select] = useState(1);
+  const [entered, setEntered] = useState(false);
+  const [exiting, setExiting] = useState(false);
   const [flying, mode] = useState(false);
   const [hidden, hide] = useState(false);
-  const [full, fullscreen] = useState(false);
   const [panel, show] = useState(false);
   const [bodyMotion, setBodyMotion] = useState(() =>
     readPreference(preferenceKey),
   );
   const [sound, setSound] = useState(() => readPreference(soundKey));
+  const [dialogue, showDialogue] = useState<DollState>(null);
   const [reduced, setReduced] = useState(false);
   const [settings, configure] = useState(() => defaults());
   const [stats, measure] = useState(empty);
@@ -70,7 +65,8 @@ export default function Dream() {
 
   useEffect(() => {
     const hideControls = (e: KeyboardEvent) => {
-      if (root.current?.dataset.testing === "true") return;
+      if (!enteredRef.current || root.current?.dataset.testing === "true")
+        return;
       const code = controlCode(e);
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
       if (
@@ -90,7 +86,6 @@ export default function Dream() {
       if (code === "Escape") show(false);
       if (code === "KeyH") hide((on) => !on);
     };
-    const change = () => fullscreen(Boolean(document.fullscreenElement));
     const fail = () => progress(-1);
     const el = canvas.current!;
     if (
@@ -107,7 +102,7 @@ export default function Dream() {
       el,
       progress,
       mode,
-      select,
+      () => {},
       fail,
       measure,
       () => disable(true),
@@ -118,22 +113,31 @@ export default function Dream() {
         hide(false);
       },
       configure,
+      showDialogue,
     );
     game.current = world;
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("qa") && !params.has("entry")) {
+      enteredRef.current = true;
+      setEntered(true);
+      world.enter();
+    }
     const preference = matchMedia("(prefers-reduced-motion: reduce)");
     const updatePreference = () => setReduced(preference.matches);
     updatePreference();
     preference.addEventListener("change", updatePreference);
-    document.addEventListener("fullscreenchange", change);
     window.addEventListener("keydown", hideControls);
     return () => {
+      if (exitTimer.current !== null) window.clearTimeout(exitTimer.current);
       preference.removeEventListener("change", updatePreference);
       window.removeEventListener("keydown", hideControls);
-      document.removeEventListener("fullscreenchange", change);
       world.dispose();
       game.current = null;
     };
   }, []);
+  useEffect(() => {
+    if (panel) game.current?.cancelDialogue();
+  }, [panel]);
   useEffect(() => {
     game.current?.setBodyMotion(bodyMotion);
     try {
@@ -146,16 +150,34 @@ export default function Dream() {
       localStorage.setItem(soundKey, String(sound));
     } catch {}
   }, [sound]);
+  function handleEnter() {
+    if (exiting || entered) return;
+    enteredRef.current = true;
+    game.current?.enter(true);
+    if (reduced) {
+      setEntered(true);
+      return;
+    }
+    setExiting(true);
+    exitTimer.current = window.setTimeout(() => {
+      setEntered(true);
+      setExiting(false);
+      exitTimer.current = null;
+    }, 620);
+  }
   return (
     <div
       ref={root}
-      data-clean={hidden && step === 6}
+      data-clean={hidden && step === 6 && entered}
       data-testing={running}
       className={`dark ${css.stage}`}
     >
       <canvas
         onDoubleClick={() =>
-          !running && !document.pointerLockElement && hide((on) => !on)
+          entered &&
+          !running &&
+          !document.pointerLockElement &&
+          hide((on) => !on)
         }
         onPointerDown={() => show(false)}
         tabIndex={0}
@@ -163,72 +185,111 @@ export default function Dream() {
         ref={canvas}
       />
       <div className={css.shade} />
+      {!entered && (
+        <EntryDialog
+          step={step}
+          exiting={exiting}
+          labels={{
+            loading: t("loading"),
+            failed: t("failed"),
+            prompt: t("entryPrompt"),
+            yes: t("yes"),
+            no: t("no"),
+            retry: t("retry"),
+          }}
+          leaveHref="/skill-hunter"
+          onEnter={handleEnter}
+          onLeave={() => game.current?.dispose()}
+          onRetry={() => window.location.reload()}
+        />
+      )}
+      {step === 6 && entered && dialogue && !running && !panel && (
+        <div className={css.dialogue} data-speaking={dialogue !== "talk"}>
+          <Button
+            className={css.speech}
+            aria-keyshortcuts="X E"
+            onClick={() => game.current?.interact()}
+          >
+            {dialogue === "talk" && (
+              <>
+                <span className={css.filigree} aria-hidden="true" />
+                <span className={css.filigree} aria-hidden="true" />
+                <span className={css.cross} aria-hidden="true" />
+              </>
+            )}
+            <span aria-live="polite" aria-atomic="true">
+              <span key={dialogue}>{t(dialogue)}</span>
+            </span>
+          </Button>
+        </div>
+      )}
       {running && (
         <Button className={css.stop} onClick={() => game.current?.cancel()}>
           {t("stop")} · {stats.section ? t(stats.section) : t("streaming")}
         </Button>
       )}
-      <div className={css.top}>
-        <Link
-          href="/skill-hunter"
-          aria-label="Skill Hunter"
-          className={css.back}
-        >
-          <ArrowLeft size={17} />
-        </Link>
-        {step === 6 && (
-          <div className={css.controls}>
-            <Button
-              title={t("graphics") + " (G)"}
-              aria-label={t("graphics")}
-              aria-expanded={panel}
-              onClick={() => show((v) => !v)}
-            >
-              <SlidersHorizontal />
-            </Button>
-            <Button
-              title={t(sound ? "mute" : "unmute")}
-              aria-label={t(sound ? "mute" : "unmute")}
-              onClick={() => setSound((on) => !on)}
-            >
-              {sound ? <Volume2 /> : <VolumeX />}
-            </Button>
-            <Button
-              title={t(flying ? "walk" : "fly")}
-              aria-label={t(flying ? "walk" : "fly")}
-              onClick={() => game.current?.toggle()}
-            >
-              {flying ? <Footprints /> : <Feather />}
-            </Button>
-            <Button
-              aria-label={t("reset")}
-              title={t("reset")}
-              onClick={() => game.current?.setView(view)}
-            >
-              <RotateCcw />
-            </Button>
-            {document.fullscreenEnabled && (
+      {entered && (
+        <div className={css.top}>
+          <Link
+            href="/skill-hunter"
+            aria-label="Skill Hunter"
+            className={css.back}
+          >
+            <ArrowLeft size={17} />
+          </Link>
+          {step === 6 && (
+            <div className={css.controls}>
               <Button
-                aria-label={t(full ? "exit" : "full")}
-                title={t(full ? "exit" : "full")}
-                onClick={() =>
-                  full
-                    ? document.exitFullscreen()
-                    : root.current?.requestFullscreen()
-                }
+                title={t("graphics") + " (G)"}
+                aria-label={t("graphics")}
+                aria-expanded={panel}
+                onClick={() => show((v) => !v)}
               >
-                {full ? <Shrink /> : <Expand />}
+                <SlidersHorizontal />
               </Button>
-            )}
-          </div>
-        )}
-      </div>
-      {step !== 6 ? (
-        <div className={css.loading}>
-          {step < 0 ? t("failed") : t("loading")}{" "}
-          {step >= 0 && <progress value={step + 1} max={7} />}
+              <Button
+                title={t(sound ? "mute" : "unmute")}
+                aria-label={t(sound ? "mute" : "unmute")}
+                onClick={() => setSound((on) => !on)}
+              >
+                {sound ? <Volume2 /> : <VolumeX />}
+              </Button>
+            </div>
+          )}
         </div>
-      ) : (
+      )}
+      {((!entered && step >= 0 && !exiting) || (step === 6 && entered)) && (
+        <div className={css.hints}>
+          <span>
+            <kbd>WASD</kbd>
+            {t("move")}
+          </span>
+          <span>
+            <kbd>Shift</kbd>
+            {t("run")}
+          </span>
+          <span>
+            <kbd>1–4</kbd>
+            {t("views")}
+          </span>
+          <span>
+            <kbd>F</kbd>
+            {t(flying ? "walk" : "fly")}
+          </span>
+          {flying && (
+            <span>
+              <kbd>Q E</kbd>
+              {t("height")}
+            </span>
+          )}
+          <span>
+            <kbd>H</kbd>
+            {t("hide")}
+          </span>
+          <span className={css.lookHint}>{t("look")}</span>
+        </div>
+      )}
+      {step === 6 && entered && (
         <>
           {panel && (
             <Panel
@@ -253,35 +314,6 @@ export default function Dream() {
               }}
             />
           )}
-          <div className={css.hints}>
-            <span>
-              <kbd>WASD</kbd>
-              {t("move")}
-            </span>
-            <span>
-              <kbd>Shift</kbd>
-              {t("run")}
-            </span>
-            <span>
-              <kbd>1–4</kbd>
-              {t("views")}
-            </span>
-            <span>
-              <kbd>F</kbd>
-              {t(flying ? "walk" : "fly")}
-            </span>
-            {flying && (
-              <span>
-                <kbd>Q E</kbd>
-                {t("height")}
-              </span>
-            )}
-            <span>
-              <kbd>H</kbd>
-              {t("hide")}
-            </span>
-            <span className={css.lookHint}>{t("look")}</span>
-          </div>
           <div
             className={css.stick}
             onPointerDown={(e) => {

@@ -38,6 +38,16 @@ export class Ground {
     return this.surfaces[cell(x, z)] || 0;
   }
 
+  block(center: T.Vector3, radius: number) {
+    const cells = Math.ceil(radius * 10);
+    for (let i = -cells; i <= cells; i++) {
+      for (let j = -cells; j <= cells; j++) {
+        if (i * i + j * j <= (radius * 10) ** 2)
+          this.heights[cell(center.x + i / 10, center.z + j / 10)] = 0;
+      }
+    }
+  }
+
   // Average only the support under the soles. Keep the full-resolution grid
   // for collision so neither a blocked cell nor a ledge becomes a ramp.
   support(x: number, z: number, center: number) {
