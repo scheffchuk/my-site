@@ -2,7 +2,7 @@
   --folio-u: clamp(
     0.45px,
     min(calc((100dvh - 160px) / 560), calc((100vw - 32px) / 560)),
-    0.8px
+    0.7px
   );
   --folio-blur: 20px;
   --folio-backdrop: blur(20px);
@@ -155,13 +155,14 @@
   cursor: pointer;
   z-index: 60;
   appearance: none;
+  outline: none;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
+.folderHitArea:focus,
 .folderHitArea:focus-visible {
-  outline: 2px solid hsl(var(--ring));
-  outline-offset: 6px;
+  outline: none;
 }
 
 /* Flat stacking keeps z-index exact in WebKit; direct perspective drives the cover hinge. */
