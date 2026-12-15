@@ -39,7 +39,214 @@ export const profiles = {
   high: [1024, 1, 0.35, 0.8, 0.8, 29],
   cinematic: [2048, 1, 0.45, 1, 1, 60],
 };
-export function defaults(preset: keyof typeof profiles = "balanced"): Settings {
+export type ProfilePreset = keyof typeof profiles;
+
+export type DeviceProfile = {
+  adapter: string;
+  coarsePointer: boolean;
+  maxTextureSize?: number;
+  hdr?: boolean;
+  hardwareConcurrency?: number;
+  deviceMemory?: number;
+  saveData?: boolean;
+};
+
+const SOFTWARE_OR_LOW_GPU =
+  /swiftshader|llvmpipe|softpipe|lavapipe|basic render|\bwarp\b|software renderer|mesa offscreen|virgl|vmware|virtualbox|svga3d|videocore|powervr|mali-|adreno(?:\(tm\)|\s)+[2-6]\d{2}|tegra/;
+
+function classifyGpu(
+  adapter: string,
+  hardwareConcurrency?: number,
+): ProfilePreset {
+  const gpu = adapter.toLowerCase();
+  if (!gpu) return "balanced";
+  if (SOFTWARE_OR_LOW_GPU.test(gpu)) return "performance";
+
+  const laptop = /\b(laptop|mobile|max-q)\b/.test(gpu);
+
+  // Apple Silicon (explicit model in Chromium/ANGLE, or masked "Apple GPU" in Safari/Firefox)
+  const appleM = gpu.match(/\bapple\s+m(\d+)(?:\s+(pro|max|ultra))?\b/);
+  if (appleM) {
+    const gen = Number(appleM[1]);
+    const tier = appleM[2];
+    if (tier === "ultra" || (tier === "max" && gen >= 3)) return "cinematic";
+    if (tier === "max" || tier === "pro") return "high";
+    return "balanced";
+  }
+  if (/\bapple\s+gpu\b/.test(gpu)) {
+    return typeof hardwareConcurrency === "number" && hardwareConcurrency >= 12
+      ? "high"
+      : "balanced";
+  }
+
+  // NVIDIA RTX (workstation vs GeForce)
+  const rtx = gpu.match(/\brtx\s*(?:pro\s+)?a?(\d{4})\b/);
+  if (rtx) {
+    const num = Number(rtx[1]);
+    const workstation =
+      /\b(quadro|ada|rtx\s+pro|rtx\s+a\d{4})\b/.test(gpu) || num % 100 === 0;
+    if (workstation) {
+      if (num >= 5000 && !laptop) return "cinematic";
+      if (num >= 3000) return "high";
+      return "balanced";
+    }
+    const series = Math.floor(num / 1000);
+    const model = num % 1000;
+    const boosted = /\b(ti|super)\b/.test(gpu);
+    if (series >= 5) {
+      if (model >= 70) return laptop ? "high" : "cinematic";
+      if (model >= 60) return "high";
+      return laptop ? "balanced" : "high";
+    }
+    if (series === 4) {
+      if (model >= 80 || (model === 70 && boosted))
+        return laptop ? "high" : "cinematic";
+      if (model >= 60) return "high";
+      return laptop ? "balanced" : "high";
+    }
+    if (series === 3) {
+      if (model >= 80) return laptop ? "high" : "cinematic";
+      if (model >= 60) return "high";
+      return "balanced";
+    }
+    if (series === 2) {
+      if (model >= 70) return laptop ? "balanced" : "high";
+      return "balanced";
+    }
+  }
+  if (/\btitan\s+(?:rtx|v|xp)\b/.test(gpu)) return "high";
+
+  // NVIDIA GTX / GT / MX / Quadro
+  const gtx = gpu.match(/\bgtx\s*(\d{3,4})\b/);
+  if (gtx) {
+    const num = Number(gtx[1]);
+    if (num === 1080 || (num === 1070 && /\bti\b/.test(gpu)))
+      return laptop ? "balanced" : "high";
+    if (num >= 1050 || num === 970 || num === 980) return "balanced";
+    return "performance";
+  }
+  const quadroP = gpu.match(/\bquadro\s+p(\d{3,4})\b/);
+  if (quadroP) return Number(quadroP[1]) >= 2000 ? "balanced" : "performance";
+  if (
+    /\b(?:geforce\s+(?:gt|mx)|mx\s*\d{3}|gt\s*\d{3,4}|quadro\s+[km]\d|nvidia\s+t(?:400|600|1000))\b/.test(
+      gpu,
+    )
+  ) {
+    return "performance";
+  }
+
+  // AMD Radeon discrete & workstation
+  const rx4 = gpu.match(/\brx\s*(\d{4})([ms])?\b/);
+  if (rx4) {
+    const num = Number(rx4[1]);
+    const amdLaptop = laptop || Boolean(rx4[2]);
+    const series = Math.floor(num / 1000);
+    const model = num % 1000;
+    if (series >= 9) {
+      if (model >= 70) return amdLaptop ? "high" : "cinematic";
+      return "high";
+    }
+    if (series >= 7) {
+      if (model >= 900) return amdLaptop ? "high" : "cinematic";
+      if (model >= 600) return "high";
+      return "balanced";
+    }
+    if (series === 6) {
+      if (model >= 900) return amdLaptop ? "high" : "cinematic";
+      if (model >= 600) return "high";
+      return "balanced";
+    }
+    if (series === 5) {
+      if (model >= 700) return amdLaptop ? "balanced" : "high";
+      return "balanced";
+    }
+  }
+  const radeonProW = gpu.match(/\bradeon\s+pro\s+w(\d{4})\b/);
+  if (radeonProW) {
+    const num = Number(radeonProW[1]);
+    if (num >= 7800 && !laptop) return "cinematic";
+    if (num >= 6600) return "high";
+    return "balanced";
+  }
+  if (/\bradeon\b.*\b80[56]0s\b/.test(gpu)) return "high";
+  const rx3 = gpu.match(/\brx\s*(\d{3})\b/);
+  if (rx3) {
+    const num = Number(rx3[1]);
+    return num >= 570 || num === 480 || num === 470
+      ? "balanced"
+      : "performance";
+  }
+  if (/\b(?:radeon\s+vii|vega\s*(?:56|64))\b/.test(gpu)) return "balanced";
+  if (/\bradeon\b.*\b(?:r[23457]\b|hd\s*\d{4}|vega\s*[36]\b)/.test(gpu))
+    return "performance";
+  // Mesa radeonsi codenames when marketing name is omitted
+  if (/\bnavi31\b/.test(gpu)) return laptop ? "high" : "cinematic";
+  if (/\b(?:navi32|navi21|navi22|gfx1201)\b/.test(gpu)) return "high";
+
+  // Intel Arc / Iris / UHD / HD
+  const arcDiscrete = gpu.match(/\barc(?:\(tm\))?\s+([abc])(\d{3})\b/);
+  if (arcDiscrete) {
+    const gen = arcDiscrete[1];
+    const num = Number(arcDiscrete[2]);
+    if ((gen === "a" && num >= 750) || (gen >= "b" && num >= 570))
+      return laptop ? "balanced" : "high";
+    return "balanced";
+  }
+  if (/\b(?:iris|arc)\b/.test(gpu)) return "balanced";
+  if (
+    /\bintel\b.*\b(?:uhd|hd\s+graphics|gma|bay\s+trail|cherry|braswell|apollo|gemini|jasper)\b/.test(
+      gpu,
+    )
+  ) {
+    return "performance";
+  }
+
+  return "balanced";
+}
+
+export function detectDefaultPreset(device: DeviceProfile): ProfilePreset {
+  if (device.saveData || device.coarsePointer || device.hdr === false) {
+    return "performance";
+  }
+  if (
+    typeof device.maxTextureSize === "number" &&
+    device.maxTextureSize > 0 &&
+    device.maxTextureSize < 4096
+  ) {
+    return "performance";
+  }
+  if (
+    typeof device.deviceMemory === "number" &&
+    device.deviceMemory > 0 &&
+    device.deviceMemory <= 2
+  ) {
+    return "performance";
+  }
+  if (
+    typeof device.hardwareConcurrency === "number" &&
+    device.hardwareConcurrency > 0 &&
+    device.hardwareConcurrency <= 2
+  ) {
+    return "performance";
+  }
+
+  const preset = classifyGpu(device.adapter, device.hardwareConcurrency);
+  if (preset === "performance") return preset;
+
+  const constrained =
+    (typeof device.deviceMemory === "number" &&
+      device.deviceMemory > 0 &&
+      device.deviceMemory <= 4) ||
+    (typeof device.hardwareConcurrency === "number" &&
+      device.hardwareConcurrency > 0 &&
+      device.hardwareConcurrency <= 4);
+  if (constrained && (preset === "high" || preset === "cinematic")) {
+    return "balanced";
+  }
+  return preset;
+}
+
+export function defaults(preset: ProfilePreset = "balanced"): Settings {
   const [shadows, fog, bloom, ao, reflection, foliage] = profiles[preset];
   return {
     preset,
