@@ -19,17 +19,20 @@ export const fieldShader = /* glsl */ `
 // casting arched floor/wall moonlight pools with mullion shadows and slanting
 // volumetric moonbeams matching the real window openings.
 export const workshopMoonShader = /* glsl */ `
+ const vec3 roomMin=vec3(-3.5,43.,-29.3);
+ const vec3 roomMax=vec3(5.7,50.5,-8.8);
  float workshopArch(vec2 q, float hw, float hh, float softness) {
-   float shape = q.y > 0.
-     ? length(vec2(q.x / hw, q.y / hh))
-     : max(abs(q.x) / hw, max(-q.y / hh, 0.));
+   vec2 pane=q/vec2(hw,hh);
+   float edge=max(abs(pane.x),abs(pane.y));
+   if (edge >= 1.+softness) return 0.;
+   float shape = pane.y > 0. ? length(pane) : edge;
    float open = 1. - smoothstep(1. - softness, 1. + softness, shape);
-   float mullion = smoothstep(.04, .105, abs(q.x / hw)) *
-                   smoothstep(.038, .10, abs((q.y + hh * .12) / hh));
+   float mullion = smoothstep(.04, .105, abs(pane.x)) *
+                   smoothstep(.038, .10, abs(pane.y + .12));
    return open * mix(.36, 1., mullion);
  }
  float workshopMoon(vec3 p) {
-   if (p.x < -3.5 || p.x > 5.7 || p.y < 43.0 || p.y > 50.5 || p.z < -29.3 || p.z > -8.8)
+   if (any(lessThan(p,roomMin)) || any(greaterThan(p,roomMax)))
      return 0.;
    float roomMask = smoothstep(-3.45, -2.55, p.x) * (1. - smoothstep(4.95, 5.65, p.x));
    float beam = 0.;
@@ -37,7 +40,7 @@ export const workshopMoonShader = /* glsl */ `
    {
      vec3 l = normalize(vec3(-.08, .48, -1.));
      float t = (-29.11 - p.z) / l.z;
-     if (t > .06 && t < 18.5) {
+     if (t > .15 && t < 17.5) {
        vec2 hit = p.xy + l.xy * t;
        float soft = .07 + .018 * t;
        float wb = workshopArch(hit - vec2(.82, 47.70), .56, .96, soft);
@@ -49,7 +52,7 @@ export const workshopMoonShader = /* glsl */ `
    {
      vec3 lr = normalize(vec3(.84, .54, -.12));
      float t1 = (5.17 - p.x) / lr.x;
-     if (t1 > .05 && t1 < 9.5) {
+     if (t1 > .08 && t1 < 9.) {
        vec2 hit = p.zy + lr.zy * t1;
        float soft = .08 + .024 * t1;
        float wr1 = workshopArch(hit - vec2(-23.06, 47.82), .54, .94, soft);
@@ -57,7 +60,7 @@ export const workshopMoonShader = /* glsl */ `
        beam = max(beam, wr1 * falloff * .82);
      }
      float t2 = (5.58 - p.x) / lr.x;
-     if (t2 > .05 && t2 < 9.5) {
+     if (t2 > .08 && t2 < 9.) {
        vec2 hit = p.zy + lr.zy * t2;
        float soft = .08 + .024 * t2;
        float wr2 = workshopArch(hit - vec2(-13.98, 47.86), .54, .94, soft);
@@ -69,7 +72,7 @@ export const workshopMoonShader = /* glsl */ `
    {
      vec3 ll = normalize(vec3(-.84, .54, -.12));
      float t1 = (-3.04 - p.x) / ll.x;
-     if (t1 > .05 && t1 < 9.5) {
+     if (t1 > .08 && t1 < 9.) {
        vec2 hit = p.zy + ll.zy * t1;
        float soft = .08 + .024 * t1;
        float wl1 = workshopArch(hit - vec2(-22.93, 48.05), .82, .60, soft);
@@ -77,7 +80,7 @@ export const workshopMoonShader = /* glsl */ `
        beam = max(beam, wl1 * falloff * .82);
      }
      float t2 = (-2.49 - p.x) / ll.x;
-     if (t2 > .05 && t2 < 9.5) {
+     if (t2 > .08 && t2 < 9.) {
        vec2 hit = p.zy + ll.zy * t2;
        float soft = .08 + .024 * t2;
        float wl2 = workshopArch(hit - vec2(-13.85, 47.50), .62, .52, soft);
@@ -89,7 +92,7 @@ export const workshopMoonShader = /* glsl */ `
    {
      vec3 lf = normalize(vec3(0., .58, .81));
      float tf = (-9.08 - p.z) / lf.z;
-     if (tf > .05 && tf < 9.5) {
+     if (tf > .08 && tf < 9.2) {
        vec2 hit = p.xy + lf.xy * tf;
        float soft = .09 + .022 * tf;
        float wf = workshopArch(hit - vec2(1.70, 48.10), .86, .62, soft);
@@ -120,7 +123,7 @@ export function loadRadiance(field: ArrayBuffer, grain: ArrayBuffer) {
 }
 
 // Downsample the 1024x1024 ground.bin heightfield into a 256x256 RGBA8 lookup
-// texture for half-res volumetric ground mist:
+// texture for reduced-resolution volumetric ground mist:
 //   R = normalized terrain elevation in [24m, 52m]
 //   G = island coverage mask (1 over the Dream, 0 in outer abyss)
 //   B = local hollowness (peaks in sunken garden beds, Messenger Bath, stair bases)

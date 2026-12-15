@@ -10,6 +10,7 @@ import { atmosphere } from "./atmosphere";
 import {
   defaults,
   detectDefaultPreset,
+  drawingPixelRatio,
   profiles,
   type ProfilePreset,
   type Settings,
@@ -77,7 +78,7 @@ export function makeWorld(
 ) {
   const renderer = new T.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: false,
     alpha: false,
     powerPreference: "high-performance",
   });
@@ -395,8 +396,7 @@ export function makeWorld(
       h = canvas.clientHeight;
     if (!w || !h) return;
     if (tour) {
-      renderer.setPixelRatio(1);
-      renderer.setSize(1920, 1080, false);
+      renderer.setDrawingBufferSize(1920, 1080, 1);
       request();
       return;
     }
@@ -409,16 +409,19 @@ export function makeWorld(
         )
       : walkingFov(camera.aspect);
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(
-      Math.min(
-        devicePixelRatio,
-        2,
-        Math.sqrt(
-          (settings.original && interacting ? 820000 : 2800000) / (w * h),
-        ),
-      ) * current().scale,
+    const s = current();
+    const taau =
+      !s.original &&
+      s.pass === "beauty" &&
+      fx.canUpscale &&
+      s.temporal &&
+      s.animate &&
+      !reducedMotion.matches;
+    renderer.setDrawingBufferSize(
+      w,
+      h,
+      drawingPixelRatio(s, w, h, devicePixelRatio, interacting, taau),
     );
-    renderer.setSize(w, h, false);
     request();
   }
   function setView(n: number) {
@@ -984,7 +987,7 @@ export function makeWorld(
     },
     { signal },
   );
-  reducedMotion.addEventListener("change", request, { signal });
+  reducedMotion.addEventListener("change", resize, { signal });
   const fail = () => {
     if (!signal.aborted) {
       destroy();
@@ -1041,10 +1044,8 @@ export function makeWorld(
         scene.add(gltf.scene);
         detail.add(gltf.scene);
         freezeStatic(gltf.scene);
-        if (parallelCompile && typeof renderer.compileAsync === "function") {
-          await renderer
-            .compileAsync(gltf.scene, camera, scene)
-            .catch(() => {});
+        if (parallelCompile) {
+          await fx.compileSurfaces(gltf.scene, camera).catch(() => {});
           if (signal.aborted) return;
         }
         interiorLoaded = true;
@@ -1188,6 +1189,8 @@ export function makeWorld(
 
     // Limit simultaneous image decoding and mesh decompression to 2 workers on smaller GPUs.
     let loaded = 0;
+    // Queue each part as it arrives so shader compilation overlaps GLB decoding.
+    const compiling: Promise<unknown>[] = [];
     async function attachPart(fetched: ReturnType<typeof prefetchPart>) {
       const result = await fetched;
       if (signal.aborted) return;
@@ -1207,16 +1210,17 @@ export function makeWorld(
       detail.add(gltf.scene, instData);
       freezeStatic(gltf.scene);
       loaded++;
+      if (parallelCompile && loaded <= coreParts.length) {
+        compiling.push(fx.compileSurfaces(gltf.scene, camera).catch(() => {}));
+      }
       if (part in parseWeights) {
         parseScore += parseWeights[part];
         emitProgress(true);
       }
-      if (loaded === 3) {
+      if (loaded === coreParts.length) {
         setView(1);
-        if (parallelCompile && typeof renderer.compileAsync === "function") {
-          await renderer.compileAsync(scene, camera).catch(() => {});
-          if (signal.aborted) return;
-        }
+        await Promise.all(compiling);
+        if (signal.aborted) return;
         ready = true;
         loadMs = performance.now() - started;
         progress(6);
@@ -1299,6 +1303,7 @@ export function makeWorld(
         },
         status() {
           const st = detail.stats();
+          const rs = fx.renderSize();
           return {
             ready,
             interiorLoaded,
@@ -1308,6 +1313,11 @@ export function makeWorld(
             stage,
             calls: renderer.info.render.calls,
             triangles: renderer.info.render.triangles,
+            width: gl.drawingBufferWidth,
+            height: gl.drawingBufferHeight,
+            renderWidth: rs.width,
+            renderHeight: rs.height,
+            upscaled: fx.features.upscaled,
             pos: camera.position.toArray(),
           };
         },

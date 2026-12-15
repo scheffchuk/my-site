@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "hunters-dream-assets-";
-export const ASSET_VERSION = "v11";
+export const ASSET_VERSION = "v12";
 export const CACHE_NAME = `${CACHE_PREFIX}${ASSET_VERSION}`;
 
 let cleaned = false;

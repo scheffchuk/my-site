@@ -59,7 +59,7 @@ export default function Dream() {
     const el = canvas.current!;
     if (
       !el.getContext("webgl2", {
-        antialias: true,
+        antialias: false,
         alpha: false,
         powerPreference: "high-performance",
       })
