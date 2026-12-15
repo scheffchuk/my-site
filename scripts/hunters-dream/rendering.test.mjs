@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { gunzipSync } from "node:zlib";
+import { read as readKtx } from "ktx-parse";
 import * as T from "three";
 import {
   bindFinishes,
@@ -19,7 +20,10 @@ import { temporalResolve } from "../../src/prototypes/hunters-dream/temporal.ts"
 import {
   attachBatchLods,
   batchSectors,
+  cameraDepthLayer,
+  isShadowCaster,
   setBatchOffscreenCasters,
+  shadowLayer,
 } from "../../src/prototypes/hunters-dream/batching.ts";
 import {
   attachMeshSwayWeights,
@@ -40,6 +44,33 @@ const unpack = (name) => {
     bytes.byteOffset + bytes.byteLength,
   );
 };
+
+test("every streamed KTX2 normal map has a valid mip index after stripping", () => {
+  const dir = new URL(
+    "../../public/prototypes/hunters-dream/detail/",
+    import.meta.url,
+  );
+  const index = JSON.parse(readFileSync(new URL("index.json", dir), "utf8"));
+  const ids = new Set(
+    Object.values(index)
+      .map(({ n }) => n)
+      .filter(Number.isInteger),
+  );
+  assert.ok(ids.size > 0);
+  for (const id of ids) {
+    const file = `${id}.ktx2`;
+    const { pixelWidth, pixelHeight, levels } = readKtx(
+      readFileSync(new URL(file, dir)),
+    );
+    const maxLevels =
+      1 + Math.floor(Math.log2(Math.max(pixelWidth, pixelHeight)));
+    assert.ok(levels.length > 0 && levels.length <= maxLevels, file);
+    assert.ok(
+      levels.every((level) => level.levelData.byteLength > 0),
+      file,
+    );
+  }
+});
 
 test("the baked masks match the browser texture formats and parallax inputs", () => {
   const data = unpack("finish.bin");
@@ -131,7 +162,7 @@ test("temporal reprojection preserves the lens and forgets history at cuts and r
   const resolve = temporalResolve(source);
   const sample = () => {
     let blend, transform;
-    resolve.begin(lens);
+    const phase = resolve.begin(lens);
     assert.notDeepEqual(lens.projectionMatrix.elements, original.elements);
     resolve.finish(lens, (material, target) => {
       blend = material.uniforms.blend.value;
@@ -140,11 +171,20 @@ test("temporal reprojection preserves the lens and forgets history at cuts and r
       assert.equal(target.width, source.width);
     });
     assert.deepEqual(lens.projectionMatrix.elements, original.elements);
-    return { blend, transform };
+    assert.equal(resolve.reprojection.blend.value, blend);
+    assert.deepEqual(resolve.reprojection.toPrevious.value, transform);
+    return { blend, transform, phase };
   };
-  assert.equal(sample().blend, 0);
+  const initial = sample();
+  assert.equal(initial.blend, 0);
+  assert.equal(initial.phase, 0);
   const stable = sample();
   assert.ok(stable.blend > 0);
+  const phases = [initial.phase, stable.phase];
+  for (let i = 2; i < 8; ++i) phases.push(sample().phase);
+  assert.equal(new Set(phases).size, 8);
+  assert.ok(phases.every((p) => p >= 0 && p < 1));
+  assert.equal(sample().phase, 0);
   const point = new T.Vector3(0.24, -0.18, 0.96);
   assert.ok(
     point.distanceTo(point.clone().applyMatrix4(stable.transform)) < 1e-8,
@@ -155,10 +195,62 @@ test("temporal reprojection preserves the lens and forgets history at cuts and r
     point.distanceTo(point.clone().applyMatrix4(sample().transform)) > 0.01,
   );
   resolve.reset();
+  assert.equal(resolve.reprojection.blend.value, 0);
   assert.equal(sample().blend, 0);
   sample();
   source.setSize(1440, 900);
-  assert.equal(sample().blend, 0);
+  const resized = sample();
+  assert.equal(resized.blend, 0);
+  assert.equal(resized.phase, 0);
+  resolve.dispose();
+  source.dispose();
+});
+
+test("temporalResolve supports TAAU upscaling into a full-resolution 4K history buffer", () => {
+  const source = new T.WebGLRenderTarget(2700, 1519, {
+    depthTexture: new T.DepthTexture(2700, 1519),
+  });
+  const lens = new T.PerspectiveCamera(60, 16 / 9, 0.055, 4200);
+  lens.position.set(-14, 39, 6);
+  lens.lookAt(0, 44, -15);
+  lens.updateMatrixWorld();
+  const original = lens.projectionMatrix.clone();
+  const resolve = temporalResolve(source);
+
+  const jitters = new Set();
+  for (let i = 0; i < 16; i++) {
+    resolve.begin(lens, 3840, 2160);
+    const dx = lens.projectionMatrix.elements[8] - original.elements[8];
+    const dy = lens.projectionMatrix.elements[9] - original.elements[9];
+    jitters.add(`${dx.toFixed(8)},${dy.toFixed(8)}`);
+    resolve.finish(lens, (material, target) => {
+      assert.equal(target.width, 3840);
+      assert.equal(target.height, 2160);
+      assert.equal(material.uniforms.upscaling.value, 1);
+      assert.ok(
+        Math.abs(material.uniforms.jitterUv.value.x + dx / 2) < 1e-9,
+        "jitterUv.x should cancel the NDC shift",
+      );
+      assert.ok(
+        Math.abs(material.uniforms.jitterUv.value.y + dy / 2) < 1e-9,
+        "jitterUv.y should cancel the NDC shift",
+      );
+      assert.equal(material.uniforms.historyPixel.value.x, 1 / 3840);
+      assert.equal(material.uniforms.historyPixel.value.y, 1 / 2160);
+    });
+    assert.deepEqual(lens.projectionMatrix.elements, original.elements);
+  }
+  assert.equal(jitters.size, 16);
+
+  // Changing internal render resolution resets history cleanly even at the same 4K output
+  source.setSize(3840, 2160);
+  resolve.begin(lens, 3840, 2160);
+  resolve.finish(lens, (material, target) => {
+    assert.equal(material.uniforms.blend.value, 0);
+    assert.equal(material.uniforms.upscaling.value, 0);
+    assert.equal(target.width, 3840);
+    assert.equal(target.height, 2160);
+  });
   resolve.dispose();
   source.dispose();
 });
@@ -234,6 +326,9 @@ test("static sectors merge into BatchedMesh groups by material and UV layout wit
   ];
   const { groups, unbatched } = batchSectors(root, candidates);
   assert.equal(groups.length, 1);
+  assert.equal(groups[0].batch.material, next);
+  assert.ok(groups[0].batch.layers.isEnabled(shadowLayer));
+  assert.ok(groups[0].batch.layers.isEnabled(cameraDepthLayer));
   assert.equal(groups[0].sectors.length, 2);
   assert.equal(unbatched.length, 1);
   assert.equal(unbatched[0].mesh.name, "main_3");
@@ -265,6 +360,27 @@ test("static sectors merge into BatchedMesh groups by material and UV layout wit
   unbatched[0].mesh.geometry.dispose();
   old.dispose();
   next.dispose();
+});
+
+test("only opaque depth-writing scene materials cast solid depth", () => {
+  const material = new T.ShaderMaterial({
+    uniforms: { kind: { value: 0 }, cutout: { value: 0 } },
+  });
+  assert.ok(isShadowCaster(material));
+  for (const kind of [1, 2, 3, 4, 5]) {
+    material.uniforms.kind.value = kind;
+    assert.equal(isShadowCaster(material), false);
+  }
+  material.uniforms.kind.value = 0;
+  material.uniforms.cutout.value = 0.35;
+  assert.equal(isShadowCaster(material), false);
+  material.uniforms.cutout.value = 0;
+  material.transparent = true;
+  assert.equal(isShadowCaster(material), false);
+  material.transparent = false;
+  material.depthWrite = false;
+  assert.equal(isShadowCaster(material), false);
+  material.dispose();
 });
 
 test("GPU-instanced flower buffer unpacks and builds spatial InstancedMesh chunks", () => {

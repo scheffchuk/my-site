@@ -11,6 +11,7 @@ type Rendering = {
   temporal: boolean;
   volumetric: boolean;
   ao?: boolean;
+  upscaled?: boolean;
   batchedSectors?: number;
   batchGroups?: number;
 };

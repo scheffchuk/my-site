@@ -1,5 +1,20 @@
 import * as T from "three";
 
+// Shadow maps include off-camera casters. The Z prepass must only see solids
+// that will actually render with the identical transform in the colour pass.
+export const shadowLayer = 3;
+export const cameraDepthLayer = 4;
+
+export function isShadowCaster(mat: T.ShaderMaterial) {
+  const kind = mat.uniforms.kind?.value ?? 0;
+  return (
+    mat.depthWrite &&
+    !mat.transparent &&
+    !(mat.uniforms.cutout?.value > 0) &&
+    !(kind > 0 && kind <= 5)
+  );
+}
+
 export type SectorInput = {
   mesh: T.Mesh;
   old: T.ShaderMaterial;
@@ -151,7 +166,7 @@ export function batchSectors(root: T.Group, candidates: SectorInput[]) {
       items.length,
       totalVertices,
       totalIndices,
-      first.old,
+      first.next,
     );
     batch.name = `batch_${first.old.name}`;
     batch.frustumCulled = false;
@@ -159,13 +174,9 @@ export function batchSectors(root: T.Group, candidates: SectorInput[]) {
     batch.sortObjects = false;
     batch.matrixAutoUpdate = false;
     batch.updateMatrix();
-    const kind = first.old.uniforms.kind?.value ?? 0;
-    if (
-      !first.old.transparent &&
-      !(first.old.uniforms.cutout?.value > 0) &&
-      !(kind > 0 && kind <= 5)
-    ) {
-      batch.layers.enable(3);
+    if (isShadowCaster(first.old)) {
+      batch.layers.enable(shadowLayer);
+      if (!first.plants) batch.layers.enable(cameraDepthLayer);
     }
 
     const sectors: BatchedSector[] = [];

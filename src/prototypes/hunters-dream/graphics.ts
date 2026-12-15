@@ -41,6 +41,80 @@ export const profiles = {
 };
 export type ProfilePreset = keyof typeof profiles;
 
+const pixelBudget = {
+  performance: 1_500_000,
+  balanced: 2_800_000,
+  high: 8_300_000,
+  cinematic: 8_300_000,
+  custom: 8_300_000,
+};
+
+// High targets mid-range discrete and Apple Pro/Max GPUs: cap internal 3D
+// scene pixels around ~1512p (~70% linear of 4K) and reconstruct native 4K
+// via TAAU, cutting fragment shading in half while staying 1:1 at <= 1440p.
+const taauSceneBudget: Partial<Record<Settings["preset"], number>> = {
+  high: 4_100_000,
+};
+
+export function drawingPixelRatio(
+  settings: Settings,
+  width: number,
+  height: number,
+  dpr: number,
+  interacting: boolean,
+  temporalUpscale = false,
+) {
+  const budget =
+    settings.original && interacting ? 820_000 : pixelBudget[settings.preset];
+  const base = Math.min(dpr, 2, Math.sqrt(budget / (width * height)));
+  return temporalUpscale ? base : base * settings.scale;
+}
+
+export function sceneRenderSize(
+  outputWidth: number,
+  outputHeight: number,
+  settings: Settings,
+  temporalActive: boolean,
+) {
+  if (!temporalActive) return [outputWidth, outputHeight] as const;
+  const userScale = Math.min(1, Math.max(0.5, settings.scale));
+  const internalBudget = taauSceneBudget[settings.preset];
+  const budgetScale =
+    internalBudget && outputWidth * outputHeight > internalBudget
+      ? Math.sqrt(internalBudget / (outputWidth * outputHeight))
+      : 1;
+  const ratio = Math.min(userScale, budgetScale);
+  if (ratio >= 0.995) return [outputWidth, outputHeight] as const;
+  return [
+    Math.max(1, Math.round(outputWidth * ratio)),
+    Math.max(1, Math.round(outputHeight * ratio)),
+  ] as const;
+}
+
+export function effectSizes(
+  width: number,
+  height: number,
+  preset: Settings["preset"],
+) {
+  // Use one divisor for both axes so wide or portrait views keep square texels.
+  function fit(divisor: number, maxWidth: number, maxHeight: number) {
+    const scale = Math.max(divisor, width / maxWidth, height / maxHeight);
+    return [
+      Math.min(maxWidth, Math.max(1, Math.ceil(width / scale))),
+      Math.min(maxHeight, Math.max(1, Math.ceil(height / scale))),
+    ] as const;
+  }
+  const quarter = fit(4, 960, 540);
+  return {
+    ao: fit(2, 1280, 720),
+    mist:
+      preset === "balanced" || preset === "performance"
+        ? quarter
+        : fit(2, 960, 540),
+    glow: quarter,
+  };
+}
+
 export type DeviceProfile = {
   adapter: string;
   coarsePointer: boolean;

@@ -4,7 +4,10 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import {
   attachBatchLods,
   batchSectors,
+  cameraDepthLayer,
+  isShadowCaster,
   setBatchOffscreenCasters,
+  shadowLayer,
   type BatchedSector,
   type BatchGroup,
   type SectorInput,
@@ -41,14 +44,6 @@ type Sector = {
   shadowCaster: boolean;
 };
 
-function isShadowCaster(mat: T.ShaderMaterial) {
-  const kind = mat.uniforms.kind?.value ?? 0;
-  return (
-    !mat.transparent &&
-    !(mat.uniforms.cutout?.value > 0) &&
-    !(kind > 0 && kind <= 5)
-  );
-}
 type Binding = { uniform: { value: T.Texture }; preview: T.Texture };
 type Upgrade = {
   bindings: Binding[];
@@ -211,8 +206,11 @@ export function detailManager(
     const candidates: SectorInput[] = [];
     const newSectorNames: string[] = [];
     const registerUnbatched = (item: SectorInput, fixed: boolean) => {
+      // Prepare the enhanced shader even for surfaces outside the first view.
+      // update() selects Original when requested before any actual draws.
+      item.mesh.material = item.next;
       const shadowCaster = isShadowCaster(item.old);
-      if (shadowCaster) item.mesh.layers.enable(3);
+      if (shadowCaster) item.mesh.layers.enable(shadowLayer);
       newSectorNames.push(item.mesh.name);
       sectors.set(item.mesh.name, {
         mesh: item.mesh,
@@ -463,10 +461,12 @@ export function detailManager(
           !(!inside && !isSky && occludedFromRoom(bounds, dist)) &&
           (!plants || dist < s.foliage * 3.1 + 18));
       mesh.visible = visible;
-      // Layer 1 still contributes to shadows and reflections; layer 3 tags
-      // opaque non-sky shadow casters so cascades skip full-scene traversals.
+      // Layer 1 still contributes to reflections, but never to camera depth.
       mesh.layers.set(inView || s.original ? 0 : 1);
-      if (entry.shadowCaster) mesh.layers.enable(3);
+      if (entry.shadowCaster) {
+        mesh.layers.enable(shadowLayer);
+        if (inView && !plants) mesh.layers.enable(cameraDepthLayer);
+      }
       mesh.material = s.original ? old : next;
       // Draw nearby solid surfaces before distant alpha-tested vegetation.
       // Transparent sky layers have their own ordering.

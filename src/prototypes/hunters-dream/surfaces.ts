@@ -24,6 +24,7 @@ export function lighting() {
     depthNear: { value: null as T.Texture | null },
     depthFar: { value: null as T.Texture | null },
     shadowSize: { value: 0 },
+    mipBias: { value: 0 },
     lens: { value: new T.Vector2() },
   };
 }
@@ -46,6 +47,7 @@ export function updateLights(
 }
 
 const vertex = /* glsl */ `
+invariant gl_Position;
 uniform float clock,wind;
 uniform vec2 lens;
 const int kind=SURFACE_KIND;
@@ -104,6 +106,22 @@ void main(){
   gl_Position=projectionMatrix*viewMatrix*p;
  #endif
 }`;
+
+// MeshDepthMaterial uses a different order of matrix multiplications. Reusing
+// the exact surface shader (including Three's draw-ID lookup for BatchedMesh)
+// keeps depth invariant through projection jitter and quantized transforms.
+export function opaqueDepthMaterial() {
+  return new T.ShaderMaterial({
+    name: "Opaque camera depth",
+    vertexShader: vertex,
+    vertexColors: true,
+    defines: { SURFACE_KIND: 0 },
+    fragmentShader: "void main(){ gl_FragColor=vec4(0.); }",
+    side: T.DoubleSide,
+    colorWrite: false,
+  });
+}
+
 const fragment = /* glsl */ `
 ${fieldShader}
 ${workshopMoonShader}
@@ -116,9 +134,9 @@ uniform float hasProbe;
 uniform sampler2D albedo, relief;
 uniform highp sampler2DShadow depthNear,depthFar;
 uniform mat4 cascadeNear,cascadeFar;
-uniform float cutout,clock,moonPower,mist,heat,specularGain,shadowSize;
+uniform float cutout,clock,moonPower,mist,heat,specularGain,shadowSize,mipBias;
 const int kind=SURFACE_KIND;
-uniform int variant,debugPass;
+uniform int variant,debugPass,emission;
 uniform vec3 finish;
 varying vec3 world,surface;
 varying vec4 bake;
@@ -155,28 +173,35 @@ vec2 displace(vec2 uv,mat3 frame,vec3 eye,float distanceToEye){
  vec2 viewShift=local.xy*(amount/max(.23,local.z));
  vec2 dx=dFdx(uv),dy=dFdy(uv);
  if(amount<=0.)return uv;
- // Track the sign change, then interpolate within the last interval. Using
- // the original UV derivatives keeps the mip level stable at the crossing.
- int steps=shadowSize>0.?12:5;
+ // Bracket the first crossing. Reuse the original UV derivatives throughout
+ // so neither the coarse steps nor the bisections change the mip level.
+ int steps=shadowSize>0.?6:5;
  float dz=1./float(steps);
  vec2 p=uv+viewShift*.46;
- float above=1.;
- for(int i=1;i<=12;i++){
+ float above=1.,diff=0.,layer=1.;
+ for(int i=1;i<=6;i++){
    p-=viewShift*dz;
-   float diff=1.-float(i)*dz-textureGrad(finishMap,p,dx,dy).g;
-   if(diff<=0.||i==steps) {
-     return p+viewShift*dz*clamp(-diff/max(above-diff,.0001),0.,1.);
-   }
+   layer=1.-float(i)*dz;
+   diff=layer-textureGrad(finishMap,p,dx,dy).g;
+   if(diff<=0.||i==steps)break;
    above=diff;
  }
- return p;
+ if(shadowSize>0.){
+   for(int i=0;i<2;i++){
+     dz*=.5;
+     vec2 mid=p+viewShift*dz;
+     float delta=layer+dz-textureGrad(finishMap,mid,dx,dy).g;
+     if(delta>0.)above=delta;
+     else{p=mid;layer+=dz;diff=delta;}
+   }
+ }
+ return p+viewShift*dz*clamp(-diff/max(above-diff,.0001),0.,1.);
 }
-float parallaxShadow(vec2 uv,mat3 frame,vec3 lightDir,float distanceToEye){
+float parallaxShadow(vec2 uv,float h0,mat3 frame,vec3 lightDir,float distanceToEye){
   vec3 localL=lightDir*frame;
   float fade=(1.-smoothstep(3.5,10.,distanceToEye))*smoothstep(.08,.36,localL.z);
   if(fade<=.01)return 1.;
   vec2 stepUv=localL.xy*(heightScale*.36/max(.28,localL.z))/3.;
-  float h0=texture2D(finishMap,uv).g;
   float occ=0.;
   for(int i=1;i<=3;i++){
     float fi=float(i);
@@ -187,7 +212,7 @@ float parallaxShadow(vec2 uv,mat3 frame,vec3 lightDir,float distanceToEye){
   return 1.-clamp(occ*2.1*fade,0.,.52);
 }
 vec3 bump(mat3 frame,vec2 uv,vec2 pores){
- vec2 encoded=texture2D(relief,uv).rg;
+ vec2 encoded=texture2D(relief,uv,mipBias).rg;
  // The extracted BC1 red/green channels were saved through an sRGB transform.
  // Blue contains masks on some objects. Rebuild the positive hemisphere.
  #ifdef SRGB_SLOPES
@@ -207,39 +232,15 @@ vec3 barkWeights(vec3 gn){
   return w/max(w.x+w.y+w.z,1.e-5);
 }
 vec3 barkNormal(vec3 gn,vec3 w,vec2 uvX,vec2 uvY,vec2 uvZ,float strength){
-  vec2 sX=(texture2D(relief,uvX).rg*2.-1.)*strength;
-  vec2 sY=(texture2D(relief,uvY).rg*2.-1.)*strength;
-  vec2 sZ=(texture2D(relief,uvZ).rg*2.-1.)*strength;
+  vec2 sX=(texture2D(relief,uvX,mipBias).rg*2.-1.)*strength;
+  vec2 sY=(texture2D(relief,uvY,mipBias).rg*2.-1.)*strength;
+  vec2 sZ=(texture2D(relief,uvZ,mipBias).rg*2.-1.)*strength;
   vec3 nX=vec3(gn.x,gn.y+sX.y,gn.z+sX.x);
   vec3 nY=vec3(gn.x+sY.x,gn.y,gn.z+sY.y);
   vec3 nZ=vec3(gn.x+sZ.x,gn.y+sZ.y,gn.z);
   return normalize(nX*w.x+nY*w.y+nZ*w.z);
 }
 #endif
-float skyHash(vec2 p){
-  vec3 p3=fract(vec3(p.xyx)*.1031);
-  p3+=dot(p3,p3.yzx+33.33);
-  return fract((p3.x+p3.y)*p3.z);
-}
-float skyNoise(vec2 p){
-  vec2 i=floor(p),f=fract(p);
-  vec2 u=f*f*(3.-2.*f);
-  return mix(
-    mix(skyHash(i),skyHash(i+vec2(1.,0.)),u.x),
-    mix(skyHash(i+vec2(0.,1.)),skyHash(i+vec2(1.,1.)),u.x),
-    u.y
-  );
-}
-float skyFbm(vec2 p){
-  float v=0.,a=.5;
-  mat2 rot=mat2(.8,-.6,.6,.8);
-  for(int i=0;i<5;i++){
-    v+=a*skyNoise(p);
-    p=rot*p*2.03+vec2(17.1,31.7);
-    a*=.5;
-  }
-  return v;
-}
 void main(){
  vec2 uv=coord;
  if(kind==3)uv.x+=clock*.00078;
@@ -252,13 +253,17 @@ void main(){
   vec2 barkUvX=vec2(world.z*.72,world.y*.56);
   vec2 barkUvY=world.xz*.65;
   vec2 barkUvZ=vec2(world.x*.72,world.y*.56);
-  vec4 texel=texture2D(albedo,barkUvX)*barkW.x+texture2D(albedo,barkUvY)*barkW.y+texture2D(albedo,barkUvZ)*barkW.z;
+  vec4 texel=texture2D(albedo,barkUvX,mipBias)*barkW.x+texture2D(albedo,barkUvY,mipBias)*barkW.y+texture2D(albedo,barkUvZ,mipBias)*barkW.z;
  #else
   #ifdef RELIEF
    mat3 frame=frameAt(geometric,coord);
    if(fine>.5 && heightScale>0. && debugPass==0)uv=displace(coord,frame,v,d);
   #endif
-  vec4 texel=sampleSky(uv);
+  #if SURFACE_KIND >= 1 && SURFACE_KIND <= 5
+   vec4 texel=sampleSky(uv);
+  #else
+   vec4 texel=texture2D(albedo,uv,mipBias);
+  #endif
  #endif
  #ifdef CUTOUT
   if(texel.a<cutout)discard;
@@ -289,8 +294,11 @@ void main(){
      // Gently shear along the horizon wind axis to match Bloodborne's sweeping sky.
      vec2 windUv=vec2(cp.x*.72+cp.y*.28,-cp.x*.28+cp.y*.72)*vec2(1.15,2.15);
      vec2 drift=vec2(clock*.009,-clock*.0035);
-     float base=skyFbm(windUv+drift);
-     float detail=skyFbm(windUv*1.85-drift*.6+vec2(base*.45,-base*.25));
+     // The gloss channel already contains several seamless noise scales.
+     // Two drifting patches match the broad cover and finer crosswind wisps.
+     float base=.05+.92*textureLod(grainMap,(windUv+drift)*.085+vec2(.883,.367),2.).a;
+     vec2 shear=windUv*1.85-drift*.6+vec2(base*.45,-base*.25);
+     float detail=.09+.88*textureLod(grainMap,shear*.135+vec2(.906,.297),2.).a;
      float cover=smoothstep(.36,.78,base*.62+detail*.38);
      vec3 moonDir=normalize(vec3(-.10,.52,-1.));
      float moonSide=pow(max(0.,dot(skyDir,moonDir)),2.6);
@@ -332,16 +340,19 @@ void main(){
    n=bump(frame,uv,grain.xy*.48);
   #endif
   vec3 l=normalize(vec3(-.10,.52,-1.));
-  float winMoon=workshopMoon(world);
+  float nl=max(dot(n,l),0.);
+  float winMoon=0.;
+  if(debugPass==4 || (debugPass==0 && nl>0. && moonPower>0.))
+    winMoon=workshopMoon(world);
   float shade=max(moonShadow(geometric),winMoon*.92);
-  #if defined(RELIEF) && !defined(TREE_BARK)
-   if(fine>.5 && heightScale>0. && shade>.02 && d<10. && debugPass==0){
-     shade*=parallaxShadow(uv,frame,l,d);
-   }
-  #endif
   float mask=0.;
   if(fine>.5 && finishMean>=0.){
     vec2 finishData=texture2D(finishMap,uv).rg;
+    #if defined(RELIEF) && !defined(TREE_BARK)
+     if(heightScale>0. && shade>.02 && d<10. && debugPass==0){
+       shade*=parallaxShadow(uv,finishData.g,frame,l,d);
+     }
+    #endif
     mask=(finishData.r-finishMean)*3.;
     if(heightScale>0.) mask+=.55*(finishData.g-.56);
     mask=clamp(mask,-.8,.75);
@@ -353,7 +364,6 @@ void main(){
     return;
   }
   bool plant=kind==6||kind==8;
-  float nl=max(dot(n,l),0.);
   float nv=max(dot(n,v),.001);
   float gray=dot(c,vec3(.26,.62,.12));
   // World-space macro breakup de-tiles long stone walls, stairs, and cobbles
@@ -451,9 +461,10 @@ void main(){
     result+=c*gray*ao*(.43+petal*transmission);
     result+=centre*c*vec3(.18,.093,.019)*ao;
   }
-  if(kind==7)result+=texel.rgb*warm*(1.5*heat)*pulse;
-  if(kind==10)result+=texel.rgb*warm*(.24+2.8*smoothstep(.07,.44,gray))*pulse*heat;
-  if(kind==11){
+  #if SURFACE_KIND == 7
+  if(emission==7)result+=texel.rgb*warm*(1.5*heat)*pulse;
+  if(emission==10)result+=texel.rgb*warm*(.24+2.8*smoothstep(.07,.44,gray))*pulse*heat;
+  if(emission==11){
     // Workshop clerestory & fanlight window glass — glows from both inside and outside.
     bool camIn=cameraPosition.x>-4.2 && cameraPosition.x<6.4 && cameraPosition.z<-8.6 && cameraPosition.z>-29.6 && cameraPosition.y>42.5 && cameraPosition.y<51.5;
     vec3 paneGlow=mix(vec3(.78,.89,1.),ice,.58);
@@ -468,14 +479,14 @@ void main(){
       result=result*.28+(paneGlow*(1.75*moonPower+.24)+warm*(.30*heat))*paneMask*facing;
     }
   }
-  if(kind==12){
+  if(emission==12){
     // Burning wood & glowing coals inside the Workshop fireplace iron brazier.
     float coals=smoothstep(.04,.42,gray);
     float flicker=.82+.18*sin(clock*5.4+world.z*9.2)+.12*cos(clock*10.8+world.x*13.0);
     vec3 ember=mix(vec3(1.2,.16,.012),vec3(3.6,1.35,.22),coals);
     result+=ember*(.65+1.45*coals)*flicker*heat;
   }
-  if(kind==13){
+  if(emission==13){
     // Exterior Workshop windows (mat_239: doorway fanlights, side windows, roof tower lancets).
     vec3 paneGlow=mix(vec3(.72,.86,1.),ice,.55);
     if(variant==1)paneGlow=mix(vec3(1.15,.26,.18),ice,.5);
@@ -486,6 +497,7 @@ void main(){
     vec3 tint=paneGlow*(.58*moonPower+.14)+warm*(.26*heat*lower);
     result=result*.45+tint*paneMask*facing;
   }
+  #endif
   float veil=1.-exp(-.00014*pow(max(0.,d-4.),1.84));
   float bank=0.;
   if(mist>.01 && d>4. && world.y<41.){
@@ -545,7 +557,9 @@ export function enhanced(source: T.ShaderMaterial, light: Lighting) {
     depthWrite: source.depthWrite,
     defines: {
       ...source.defines,
-      SURFACE_KIND: kind,
+      // Lamps, windows and coals only differ in their emissive term. Share a
+      // program per layout, with the specific effect uniform across a draw.
+      SURFACE_KIND: kind >= 10 && kind <= 13 ? 7 : kind,
       ...(source.uniforms.cutout.value > 0 ? { CUTOUT: 1 } : {}),
       ...(treeBark ? { TREE_BARK: 1 } : {}),
       ...(!linearSlopes ? { SRGB_SLOPES: 1 } : {}),
@@ -557,6 +571,7 @@ export function enhanced(source: T.ShaderMaterial, light: Lighting) {
       relief: { value: source.uniforms.relief.value },
       cutout: source.uniforms.cutout,
       kind: { value: kind },
+      emission: { value: kind },
       finishMap: { value: null },
       finishMean: { value: -1 },
       heightScale: { value: 0 },

@@ -1,8 +1,9 @@
 import * as T from "three";
-import type { Settings } from "./graphics";
+import { cameraDepthLayer, shadowLayer } from "./batching";
+import { effectSizes, sceneRenderSize, type Settings } from "./graphics";
 import { temporalResolve } from "./temporal";
 import { fieldShader, workshopMoonShader } from "./radiance";
-import type { Lighting } from "./surfaces";
+import { opaqueDepthMaterial, type Lighting } from "./surfaces";
 import type { Walker } from "./walking";
 
 function inWorkshop(p: T.Vector3) {
@@ -28,7 +29,7 @@ export function effects(
   const sun = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 220);
   // Layer 3 holds only opaque, non-cutout, non-sky shadow casters so cascades
   // render directly without per-refresh scene traversals or visibility flips.
-  sun.layers.set(3);
+  sun.layers.set(shadowLayer);
   const sunOffset = new T.Vector3(-10, 52, -100);
   const farCenter = new T.Vector3(12, 36, -4);
   const snappedCenter = new T.Vector3();
@@ -103,6 +104,31 @@ export function effects(
     depthTexture: new T.DepthTexture(1, 1),
   });
   const temporal = temporalResolve(target);
+  const cameraDepth = opaqueDepthMaterial();
+  function drawScene(camera: T.PerspectiveCamera) {
+    const mask = camera.layers.mask;
+    const override = scene.overrideMaterial;
+    const clearColor = renderer.autoClearColor;
+    const clearDepth = renderer.autoClearDepth;
+    // A solid scene background forces a clear even with autoClear disabled.
+    // Clear each attachment once and keep the same jittered camera and LODs.
+    try {
+      camera.layers.set(cameraDepthLayer);
+      scene.overrideMaterial = cameraDepth;
+      renderer.autoClearColor = false;
+      renderer.render(scene, camera);
+    } finally {
+      camera.layers.mask = mask;
+      scene.overrideMaterial = override;
+      renderer.autoClearColor = clearColor;
+    }
+    try {
+      renderer.autoClearDepth = false;
+      renderer.render(scene, camera);
+    } finally {
+      renderer.autoClearDepth = clearDepth;
+    }
+  }
   let bodyReady = false;
   const quadScene = new T.Scene(),
     ortho = new T.OrthographicCamera(-1, 1, 1, -1, 0, 2);
@@ -118,44 +144,55 @@ export function effects(
       ray=rays*vec3(position.xy,-1.);
       gl_Position=vec4(position.xy,0.,1.);
     }`;
-  // Half-resolution horizon-based ambient occlusion (GTAO) sampled from the
-  // existing scene depth texture, paired with normalized depth for bilateral upsampling.
-  const aoTarget = new T.WebGLRenderTarget(1, 1, {
+  // Two RG8 targets cost as much as one RGBA8 target. Store occlusion and
+  // normalized depth for both history rejection and bilateral upsampling.
+  let aoTarget = new T.WebGLRenderTarget(1, 1, {
     depthBuffer: false,
+    format: T.RGFormat,
     minFilter: T.LinearFilter,
     magFilter: T.LinearFilter,
   });
+  let aoHistory = aoTarget.clone();
+  const aoPixel = { value: new T.Vector2() };
+  const mistPixel = { value: new T.Vector2() };
   const aoPass = new T.ShaderMaterial({
     depthTest: false,
     depthWrite: false,
     uniforms: {
       depth: { value: target.depthTexture },
       projScale: { value: new T.Vector2(1, 1) },
-      aoPixel: { value: new T.Vector2() },
+      aoPixel,
+      phase: { value: 0 },
+      sliceCount: { value: 3 },
+      previousAo: { value: null as T.Texture | null },
+      ...temporal.reprojection,
     },
     vertexShader: `
       varying vec2 coord;
       void main(){ coord=uv; gl_Position=vec4(position.xy,0.,1.); }
     `,
     fragmentShader: `
-      uniform sampler2D depth;
+      uniform sampler2D depth,previousAo;
+      uniform mat4 toPrevious;
+      uniform float phase,blend;
+      uniform int sliceCount;
       uniform vec2 projScale, aoPixel;
       varying vec2 coord;
-      float linearDepth(vec2 uv){
-        float d=texture2D(depth,uv).r;
+      float linearDepth(float d){
         return .055/max(.000013,1.-d*(1.-.055/4200.));
       }
       vec3 viewPos(vec2 uv){
-        float z=linearDepth(uv);
+        float z=linearDepth(texture2D(depth,uv).r);
         return vec3((2.*uv-1.)*projScale*z,-z);
       }
       void main(){
-        vec3 pC=viewPos(coord);
-        float z=-pC.z;
+        float raw=texture2D(depth,coord).r;
+        float z=linearDepth(raw);
         if(z>34.){
           gl_FragColor=vec4(1.,1.,0.,1.);
           return;
         }
+        vec3 pC=vec3((2.*coord-1.)*projScale*z,-z);
         vec3 pR=viewPos(coord+vec2(aoPixel.x,0.));
         vec3 pL=viewPos(coord-vec2(aoPixel.x,0.));
         vec3 pU=viewPos(coord+vec2(0.,aoPixel.y));
@@ -171,11 +208,12 @@ export function effects(
         float contactScreenR=clamp(.5*contactR/(projScale.y*z),1.25*aoPixel.y,.026);
         float contactWeight=1.-smoothstep(6.,14.,z);
         vec2 aspectScale=vec2(projScale.y/max(.001,projScale.x),1.);
-        float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+        float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+phase);
+        float weight=1./float(sliceCount);
         float occ=0.;
         float contactOcc=0.;
-        for(int s=0;s<3;s++){
-          float phi=(float(s)+ign)*1.04719755;
+        for(int s=0;s<sliceCount;s++){
+          float phi=(float(s)+ign)*(3.14159265*weight);
           vec2 dir=vec2(cos(phi),sin(phi))*aspectScale;
           float h1=-1., h2=-1.;
           for(int k=1;k<=3;k++){
@@ -227,9 +265,21 @@ export function effects(
           );
           occ+=clamp(vis*projLen,0.,1.);
         }
-        float broadAo=clamp(occ/3.,0.,1.);
-        float tightAo=clamp(1.-(contactOcc/6.)*1.25*contactWeight,.38,1.);
+        float broadAo=clamp(occ*weight,0.,1.);
+        float tightAo=clamp(1.-contactOcc*(.5*weight)*1.25*contactWeight,.38,1.);
         float ao=mix(broadAo*tightAo,1.,smoothstep(24.,34.,z));
+        if(blend>0.){
+          vec4 clip=toPrevious*vec4(2.*coord-1.,2.*raw-1.,1.);
+          vec2 prior=.5+.5*clip.xy/max(.0001,clip.w);
+          if(clip.w>0. && all(lessThan(abs(prior-.5),vec2(.5)))){
+            vec2 old=texture2D(previousAo,prior).rg;
+            // Allow half a depth bin (36 m / 255), reject disocclusions and
+            // limit the influence of animated surfaces without motion vectors.
+            float error=abs(old.g*36.-clip.w*z);
+            float valid=1.-smoothstep(.075,.17+.012*z,error);
+            ao=mix(ao,clamp(old.r,ao-.22,ao+.22),min(blend,.75)*valid);
+          }
+        }
         gl_FragColor=vec4(ao,clamp(z/36.,0.,1.),0.,1.);
       }
     `,
@@ -427,21 +477,28 @@ export function effects(
       float scatter(){
         if(shafts<=0.)return 0.;
         float z=.055/max(.000013,1.-texture2D(depth,coord).r);
-        float span=min(z*length(ray),46.);
-        vec3 stepRay=normalize(ray)*(span/12.);
+        float rayLength=length(ray);
+        float span=min(z*rayLength,46.);
+        vec3 stepRay=ray*(span/(12.*rayLength));
+        // Cull entire segments that cannot reach the room, including rays
+        // facing away. Keep beams visible from outside through open doorways.
+        vec3 endPoint=eye+stepRay*12.;
+        bool crossesRoom=all(greaterThanEqual(max(eye,endPoint),roomMin))
+                      && all(lessThanEqual(min(eye,endPoint),roomMax));
         float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
         vec3 p=eye+stepRay*jitter;
         float optical=0.;
         for(int i=0;i<12;++i){
+          if(p.y>=54. && stepRay.y>=0.) break;
           float density=1.-smoothstep(37.,54.,p.y);
+          float win=crossesRoom?workshopMoon(p):0.;
           float wisps=1.;
-          if(mist>.5){
+          if(mist>.91 || (mist>.5 && win>0.)){
             vec2 drift=vec2(.022,-.013)*clock;
             float n=textureLod(turbulence,(p.xz+drift)*.028,3.).a;
             wisps=1.+(n-.5)*(mist>.91?1.55:.85);
             if(mist>.91) density*=wisps;
           }
-          float win=workshopMoon(p);
           optical+=lightAt(p).r*density+win*1.55*wisps;
           p+=stepRay;
         }
@@ -481,6 +538,8 @@ export function effects(
       shafts,
       variant: light.variant,
       aoMap: { value: aoTarget.texture },
+      aoPixel,
+      mistPixel,
       aoStrength: { value: 0 },
       mistMap: { value: mistTarget.texture },
       mistStrength: { value: 0 },
@@ -522,7 +581,7 @@ export function effects(
      return (.72*contact+.27*penumbra)*(1.-smoothstep(.01,.07,d.y));
    }
    uniform int variant;
-   uniform vec2 pixel,lens,shutter;
+   uniform vec2 pixel,lens,shutter,aoPixel,mistPixel;
    uniform mat3 rays;
    uniform float bloom,exposure,grainPhase,sharpness;
    varying vec3 ray;
@@ -530,7 +589,7 @@ export function effects(
    float distanceAt(vec2 uv){return .055/max(.000013,1.-texture2D(depth,uv).r);}
    float sampleAo(vec2 uv,float centerZ){
      float cDepth=clamp(centerZ/36.,0.,1.);
-     vec2 s=pixel*2.;
+     vec2 s=aoPixel;
      vec2 offsets[5]=vec2[5](vec2(0.),vec2(s.x,s.y),vec2(-s.x,s.y),vec2(s.x,-s.y),vec2(-s.x,-s.y));
      float sum=0., wSum=0.;
      for(int i=0;i<5;i++){
@@ -543,7 +602,7 @@ export function effects(
    }
    vec3 sampleMist(vec2 uv,float centerZ){
      float cDepth=clamp(centerZ/48.,0.,1.);
-     vec2 s=pixel*2.2;
+     vec2 s=mistPixel*1.1;
      vec2 offsets[5]=vec2[5](vec2(0.),vec2(s.x,s.y),vec2(-s.x,s.y),vec2(s.x,-s.y),vec2(-s.x,-s.y));
      vec3 sum=vec3(0.);
      float wSum=0.;
@@ -587,22 +646,16 @@ export function effects(
       vec3 trail=texture2D(frame,p-shutter).rgb+texture2D(frame,p+shutter).rgb;
       c=mix(c,trail*.5,.46);
     }
-    if(feetVisible){
-      float depthZ=distanceAt(p);
-      if(depthZ<2.6){
-        vec3 point=eye+(rays*vec3(2.*p-1.,-1.))*depthZ;
-        c*=(1.-footprint(point,soleLeft))*(1.-footprint(point,soleRight));
-      }
+    float z=distanceAt(p);
+    if(feetVisible && z<2.6){
+      vec3 point=eye+(rays*vec3(2.*p-1.,-1.))*z;
+      c*=(1.-footprint(point,soleLeft))*(1.-footprint(point,soleRight));
     }
-    if(aoStrength>0.){
-      float z=distanceAt(p);
-      if(z<34.){
-        float ao=sampleAo(p,z);
-        c*=mix(1.,pow(ao,1.22),aoStrength*.66);
-      }
+    if(aoStrength>0. && z<34.){
+      float ao=sampleAo(p,z);
+      c*=mix(1.,pow(ao,1.22),aoStrength*.66);
     }
     if(mistStrength>.01){
-      float z=distanceAt(p);
       vec3 m=sampleMist(p,z);
       vec3 groundTint=variant==1?vec3(.15,.05,.048)
         :variant==2?vec3(.25,.17,.12)
@@ -629,7 +682,7 @@ export function effects(
        float mu=max(0.,dot(normalize(direction),normalize(vec3(-.10,.52,-1.))));
        float phase=.035+.11*pow(mu,8.)+.22*pow(mu,72.);
        vec3 tint=variant==1?vec3(1.,.14,.085):variant==2?vec3(1.,.67,.36):vec3(.52,.74,1.);
-       float visibility=min(softA,distanceAt(p)*.029);
+       float visibility=min(softA,z*.029);
        c+=shafts*visibility*phase*tint;
      }
     }
@@ -661,11 +714,15 @@ export function effects(
   quad.frustumCulled = false;
   quadScene.add(quad);
   const resolution = new T.Vector2();
+  let lastOutW = 0,
+    lastOutH = 0;
+  let sizedFor: Settings["preset"] | undefined;
   const features = {
     hdr: false,
     temporal: false,
     volumetric: false,
     ao: false,
+    upscaled: false,
   };
   function pass(
     material: T.ShaderMaterial,
@@ -691,7 +748,9 @@ export function effects(
       features.temporal =
       features.volumetric =
       features.ao =
+      features.upscaled =
         false;
+    light.mipBias.value = 0;
     if (s.original || s.pass !== "beauty") tracking = false;
     if (s.original) {
       renderer.setRenderTarget(null);
@@ -810,25 +869,59 @@ export function effects(
       return;
     }
     renderer.getDrawingBufferSize(resolution);
-    target.setSize(resolution.x, resolution.y);
-    u.pixel.value.set(1 / resolution.x, 1 / resolution.y);
+    const [sceneW, sceneH] = sceneRenderSize(
+      resolution.x,
+      resolution.y,
+      s,
+      accumulate,
+    );
+    if (target.width !== sceneW || target.height !== sceneH) {
+      target.setSize(sceneW, sceneH);
+    }
+    if (
+      lastOutW !== resolution.x ||
+      lastOutH !== resolution.y ||
+      sizedFor !== s.preset
+    ) {
+      lastOutW = resolution.x;
+      lastOutH = resolution.y;
+      sizedFor = s.preset;
+      const sizes = effectSizes(resolution.x, resolution.y, s.preset);
+      aoTarget.setSize(...sizes.ao);
+      aoHistory.setSize(...sizes.ao);
+      mistTarget.setSize(...sizes.mist);
+      glow.setSize(...sizes.glow);
+      aoPixel.value.set(1 / aoTarget.width, 1 / aoTarget.height);
+      mistPixel.value.set(1 / mistTarget.width, 1 / mistTarget.height);
+      u.pixel.value.set(1 / resolution.x, 1 / resolution.y);
+    }
+    const upscaled =
+      accumulate && (sceneW < resolution.x || sceneH < resolution.y);
+    light.mipBias.value = upscaled
+      ? Math.max(-0.75, Math.log2(sceneW / resolution.x))
+      : 0;
     u.bloom.value = s.bloom;
     u.grainPhase.value =
       light.wind.value > 0 ? Math.floor(light.clock.value * 24) % 97 : 0;
     u.spatial.value = !accumulate && !(walking && s.preset === "performance");
-    u.sharpness.value = accumulate
-      ? 0.45
-      : s.preset === "performance"
-        ? 0
-        : 0.25;
+    u.sharpness.value = upscaled
+      ? 0.55
+      : accumulate
+        ? 0.45
+        : s.preset === "performance"
+          ? 0
+          : 0.25;
     features.hdr = hdr;
     features.temporal = accumulate;
     features.volumetric = shafts.value > 0;
     features.ao = s.ao > 0;
-    if (accumulate) temporal.begin(camera);
-    else temporal.reset();
+    features.upscaled = upscaled;
+    const phase = accumulate
+      ? temporal.begin(camera, resolution.x, resolution.y)
+      : 0;
+    if (!accumulate) temporal.reset();
     renderer.setRenderTarget(target);
-    renderer.render(scene, camera);
+    drawScene(camera);
     const frame = accumulate ? temporal.finish(camera, pass) : target.texture;
     highlights.uniforms.frame.value = u.frame.value = frame;
     // Unproject the screen corners to world-space rays of unit view depth.
@@ -840,27 +933,25 @@ export function effects(
     }
     eye.value.copy(camera.position);
     if (s.ao > 0) {
-      const aoW = Math.max(1, Math.ceil(resolution.x / 2));
-      const aoH = Math.max(1, Math.ceil(resolution.y / 2));
-      aoTarget.setSize(aoW, aoH);
       aoPass.uniforms.projScale.value.set(projection[0], projection[5]);
-      aoPass.uniforms.aoPixel.value.set(1 / aoW, 1 / aoH);
+      aoPass.uniforms.phase.value = phase;
+      aoPass.uniforms.sliceCount.value =
+        accumulate && s.preset === "balanced" ? 2 : 3;
+      aoPass.uniforms.previousAo.value =
+        temporal.reprojection.blend.value > 0 ? aoHistory.texture : null;
       pass(aoPass, aoTarget);
+      u.aoMap.value = aoTarget.texture;
+      if (accumulate) [aoTarget, aoHistory] = [aoHistory, aoTarget];
     }
     const highQualityFx =
       s.preset === "high" || s.preset === "cinematic" || s.preset === "custom";
     if (s.fog > 0.01 && !mistOccluded) {
-      const mW = Math.max(1, Math.ceil(resolution.x / 2));
-      const mH = Math.max(1, Math.ceil(resolution.y / 2));
-      mistTarget.setSize(mW, mH);
       mistPass.uniforms.steps.value = highQualityFx ? 16 : 12;
       pass(mistPass, mistTarget);
     }
     highlights.uniforms.bloom.value = s.bloom;
     if (s.bloom > 0 || shafts.value > 0) {
-      const gW = Math.max(1, Math.ceil(resolution.x / 4));
-      const gH = Math.max(1, Math.ceil(resolution.y / 4));
-      glow.setSize(gW, gH);
+      const { width: gW, height: gH } = glow;
       pass(highlights, glow);
       if (s.bloom > 0) {
         // Dual Kawase bloom pyramid: 5 passes (to 1/32 res) on High/Cinematic/Custom,
@@ -910,6 +1001,20 @@ export function effects(
   return {
     draw,
     features,
+    canUpscale: hdr,
+    renderSize: () => ({ width: target.width, height: target.height }),
+    compileSurfaces(root: T.Object3D, camera: T.Camera) {
+      // Three keys programs by output colour space. Queue the linear-target
+      // variants used by the forward pass, then restore the target immediately
+      // so ongoing frames can draw while the Workshop finishes compiling.
+      const previous = renderer.getRenderTarget();
+      renderer.setRenderTarget(target);
+      try {
+        return renderer.compileAsync(root, camera, scene);
+      } finally {
+        renderer.setRenderTarget(previous);
+      }
+    },
     setGroundMist(map: T.DataTexture) {
       const prev = mistPass.uniforms.groundMap.value as T.DataTexture;
       if (prev && prev !== emptyGround && prev !== map) prev.dispose();
@@ -947,11 +1052,13 @@ export function effects(
       }
       emptyDepth.dispose();
       depth.dispose();
+      cameraDepth.dispose();
       probeTarget.dispose();
       target.depthTexture?.dispose();
       target.dispose();
       temporal.dispose();
       aoTarget.dispose();
+      aoHistory.dispose();
       aoPass.dispose();
       const gm = mistPass.uniforms.groundMap.value as T.DataTexture;
       if (gm && gm !== emptyGround) gm.dispose();

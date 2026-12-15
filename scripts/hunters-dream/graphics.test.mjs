@@ -1,6 +1,88 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { detectDefaultPreset } from "../../src/prototypes/hunters-dream/graphics.ts";
+import {
+  defaults,
+  detectDefaultPreset,
+  drawingPixelRatio,
+  effectSizes,
+  sceneRenderSize,
+} from "../../src/prototypes/hunters-dream/graphics.ts";
+
+test("tier budgets allow native 4K, preserve scale and cap interactive Original", () => {
+  const settings = defaults("high");
+  const ratio = (w, h, dpr, moving = false) =>
+    drawingPixelRatio(settings, w, h, dpr, moving);
+  for (const preset of ["high", "cinematic", "custom"]) {
+    settings.preset = preset;
+    assert.equal(ratio(3840, 2160, 1), 1);
+    assert.equal(ratio(1920, 1080, 2), 2);
+    assert.equal(ratio(7680, 4320, 1), Math.sqrt(8_300_000 / (7680 * 4320)));
+  }
+  settings.preset = "balanced";
+  assert.equal(ratio(1920, 1080, 1), 1);
+  assert.equal(ratio(3840, 2160, 1), Math.sqrt(2_800_000 / (3840 * 2160)));
+  settings.preset = "performance";
+  assert.equal(ratio(1920, 1080, 1), Math.sqrt(1_500_000 / (1920 * 1080)));
+  settings.scale = 0.8;
+  assert.equal(ratio(320, 640, 3), 1.6);
+  // With temporal upscaling active, output canvas stays full-res while scale applies to sceneRenderSize.
+  assert.equal(drawingPixelRatio(settings, 320, 640, 3, false, true), 2);
+  settings.original = true;
+  assert.equal(
+    ratio(1920, 1080, 1, true),
+    Math.sqrt(820_000 / (1920 * 1080)) * 0.8,
+  );
+});
+
+test("sceneRenderSize engages TAAU on High at 4K and respects scale while staying 1:1 below 1440p or without TAA", () => {
+  const high = defaults("high");
+  // High at 1080p and 1440p stays 1:1 native
+  assert.deepEqual(sceneRenderSize(1920, 1080, high, true), [1920, 1080]);
+  assert.deepEqual(sceneRenderSize(2560, 1440, high, true), [2560, 1440]);
+  // High at 4K renders 3D internally around ~4.1 MP (~70% linear) for 4K TAAU output
+  const [hw, hh] = sceneRenderSize(3840, 2160, high, true);
+  assert.ok(hw < 3840 && hh < 2160);
+  assert.ok(hw >= 2680 && hw <= 2720);
+  assert.ok(hh >= 1508 && hh <= 1530);
+  assert.ok(Math.abs(hw / hh - 16 / 9) < 0.01);
+  // Without TAA active, render size stays 1:1 with output
+  assert.deepEqual(sceneRenderSize(3840, 2160, high, false), [3840, 2160]);
+
+  // Cinematic stays native 4K at scale = 1, and upscales cleanly when scale < 1
+  const cine = defaults("cinematic");
+  assert.deepEqual(sceneRenderSize(3840, 2160, cine, true), [3840, 2160]);
+  cine.scale = 0.75;
+  assert.deepEqual(sceneRenderSize(3840, 2160, cine, true), [2880, 1620]);
+
+  // Balanced at 1080p stays 1:1 at scale = 1, and upscales internally when scale < 1
+  const bal = defaults("balanced");
+  assert.deepEqual(sceneRenderSize(1920, 1080, bal, true), [1920, 1080]);
+  bal.scale = 0.8;
+  assert.deepEqual(sceneRenderSize(1920, 1080, bal, true), [1536, 864]);
+});
+
+test("AO, mist and glow preserve aspect within their individual budgets", () => {
+  assert.deepEqual(effectSizes(1920, 1080, "balanced"), {
+    ao: [960, 540],
+    mist: [480, 270],
+    glow: [480, 270],
+  });
+  for (const preset of ["high", "cinematic", "custom"]) {
+    assert.deepEqual(effectSizes(1920, 1080, preset).mist, [960, 540]);
+    assert.deepEqual(effectSizes(3840, 2160, preset), {
+      ao: [1280, 720],
+      mist: [960, 540],
+      glow: [960, 540],
+    });
+  }
+  assert.deepEqual(effectSizes(5120, 2160, "high"), {
+    ao: [1280, 540],
+    mist: [960, 405],
+    glow: [960, 405],
+  });
+  assert.deepEqual(effectSizes(375, 813, "balanced").mist, [94, 204]);
+  assert.deepEqual(effectSizes(1, 1, "performance").glow, [1, 1]);
+});
 
 const desktop = (adapter, extra = {}) =>
   detectDefaultPreset({

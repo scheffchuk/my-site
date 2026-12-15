@@ -737,6 +737,8 @@ function optimizeDetailKtx2(
     let outBytes: Uint8Array;
     if (stripTop) {
       ktx.levels.shift();
+      // ktx-parse writes the header count separately from the level index.
+      ktx.levelCount = ktx.levels.length;
       ktx.pixelWidth = targetW;
       ktx.pixelHeight = targetH;
       outBytes = writeKtx(ktx);
