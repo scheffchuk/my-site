@@ -4,6 +4,7 @@ import { hasLocale } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { GuestbookBoard } from "@/components/guestbook/guestbook-board";
 import { routing } from "@/i18n/routing";
+import { pageSeoMetadata } from "@/lib/seo";
 
 export async function generateMetadata({
   params,
@@ -13,9 +14,12 @@ export async function generateMetadata({
     notFound();
   }
   const t = await getTranslations({ locale, namespace: "Metadata" });
+  const title = t("guestbookTitle");
+  const description = t("guestbookDescription");
   return {
-    title: t("guestbookTitle"),
-    description: t("guestbookDescription"),
+    title,
+    description,
+    ...pageSeoMetadata({ locale, path: "/guestbook", title, description }),
   };
 }
 

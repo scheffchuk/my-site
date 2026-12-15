@@ -12,7 +12,9 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
+  type RefObject,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import styles from "./archive-folder.module.css";
@@ -37,37 +39,58 @@ interface ArchiveFolderStageProps {
   stamps: readonly [ArchiveStampAsset, ArchiveStampAsset];
 }
 
+const BASE_FOLIO_WIDTH = 320;
+const DEFAULT_FOLIO_SCALE = 0.7;
+
 const GLASS_SURFACE_STYLE: CSSProperties = {
   WebkitBackdropFilter: "var(--folio-backdrop)",
 };
 
-function useFolioScale(): number {
-  const [scale, setScale] = useState(1);
+function useFolioLayout(slotRef: RefObject<HTMLDivElement | null>): {
+  scale: number;
+  centerOnOpen: boolean;
+} {
+  const [scale, setScale] = useState(DEFAULT_FOLIO_SCALE);
+  const [centerOnOpen, setCenterOnOpen] = useState(false);
 
   useEffect(() => {
     const mobileQuery = window.matchMedia("(max-width: 767px)");
-    const compactQuery = window.matchMedia("(max-width: 380px)");
+    const syncBreakpoint = () => setCenterOnOpen(mobileQuery.matches);
+    syncBreakpoint();
+    mobileQuery.addEventListener("change", syncBreakpoint);
 
-    const update = () => {
-      if (compactQuery.matches) {
-        setScale(0.6);
-      } else if (mobileQuery.matches) {
-        setScale(0.64);
-      } else {
-        setScale(1);
+    const slot = slotRef.current;
+    const syncScale = (width: number) => {
+      if (width > 0) {
+        setScale(width / BASE_FOLIO_WIDTH);
       }
     };
 
-    update();
-    mobileQuery.addEventListener("change", update);
-    compactQuery.addEventListener("change", update);
-    return () => {
-      mobileQuery.removeEventListener("change", update);
-      compactQuery.removeEventListener("change", update);
-    };
-  }, []);
+    if (slot) {
+      syncScale(slot.getBoundingClientRect().width);
+    }
 
-  return scale;
+    const observer =
+      slot && typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver((entries) => {
+            const entry = entries[0];
+            if (!entry) return;
+            const width =
+              entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width;
+            syncScale(width);
+          })
+        : null;
+    if (observer && slot) {
+      observer.observe(slot);
+    }
+
+    return () => {
+      mobileQuery.removeEventListener("change", syncBreakpoint);
+      observer?.disconnect();
+    };
+  }, [slotRef]);
+
+  return { scale, centerOnOpen };
 }
 
 function FolioStamp({
@@ -154,7 +177,8 @@ export function ArchiveFolderStage({
   stamps,
 }: ArchiveFolderStageProps) {
   const reduceMotion = useReducedMotion() ?? false;
-  const scale = useFolioScale();
+  const slotRef = useRef<HTMLDivElement>(null);
+  const { scale, centerOnOpen } = useFolioLayout(slotRef);
   const [isHovered, setIsHovered] = useState(false);
   const [hoveredStamp, setHoveredStamp] = useState<
     "primary" | "secondary" | null
@@ -216,6 +240,7 @@ export function ArchiveFolderStage({
     isOpen,
     isHovered: effectiveHovered,
     scale,
+    centerOnOpen,
     knobs,
   });
 
@@ -227,6 +252,7 @@ export function ArchiveFolderStage({
 
   return (
     <m.div
+      ref={slotRef}
       className={styles.folderSlot}
       data-open={isOpen ? "true" : undefined}
       initial={false}

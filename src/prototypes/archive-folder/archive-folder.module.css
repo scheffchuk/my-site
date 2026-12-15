@@ -1,5 +1,9 @@
 .stage {
-  --folio-scale: 1;
+  --folio-u: clamp(
+    0.45px,
+    min(calc((100dvh - 160px) / 560), calc((100vw - 32px) / 560)),
+    0.7px
+  );
   --folio-blur: 20px;
   --folio-backdrop: blur(20px);
   --folio-front-opacity: 75%;
@@ -41,7 +45,7 @@
   align-items: center;
   justify-content: center;
   overflow-x: clip;
-  padding: 2rem 1rem 1.5rem;
+  padding: 1.5rem 1rem 1.75rem;
   background-color: var(--folio-stage-bg);
   transition: background-color 0.5s ease;
 }
@@ -123,9 +127,10 @@
 
 .folderSlot {
   position: relative;
-  width: calc(320px * var(--folio-scale));
-  height: calc(400px * var(--folio-scale));
-  margin-bottom: 100px;
+  width: calc(320 * var(--folio-u));
+  height: calc(400 * var(--folio-u));
+  margin-top: calc(64 * var(--folio-u));
+  margin-bottom: calc(92 * var(--folio-u));
   flex-shrink: 0;
   user-select: none;
 }
@@ -134,7 +139,7 @@
   position: relative;
   width: 100%;
   height: 100%;
-  perspective: 1200px;
+  perspective: calc(1200 * var(--folio-u));
   perspective-origin: 50% 50%;
 }
 
@@ -145,18 +150,19 @@
   height: 100%;
   padding: 0;
   border: 0;
-  border-radius: calc(28px * var(--folio-scale));
+  border-radius: calc(28 * var(--folio-u));
   background: transparent;
   cursor: pointer;
   z-index: 60;
   appearance: none;
+  outline: none;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
+.folderHitArea:focus,
 .folderHitArea:focus-visible {
-  outline: 2px solid hsl(var(--ring));
-  outline-offset: 6px;
+  outline: none;
 }
 
 /* Flat stacking keeps z-index exact in WebKit; direct perspective drives the cover hinge. */
@@ -164,14 +170,14 @@
   position: relative;
   width: 100%;
   height: 100%;
-  perspective: 1200px;
+  perspective: calc(1200 * var(--folio-u));
   perspective-origin: 50% 50%;
 }
 
 .folderBack {
   position: absolute;
   inset: 0;
-  border-radius: calc(28px * var(--folio-scale));
+  border-radius: calc(28 * var(--folio-u));
   background: var(--folio-back);
   box-shadow: 0 10px 40px rgb(0 0 0 / 0.1);
   z-index: 1;
@@ -189,7 +195,7 @@
 .folderFront {
   position: absolute;
   inset: 0;
-  border-radius: calc(28px * var(--folio-scale));
+  border-radius: calc(28 * var(--folio-u));
   color: var(--folio-ink);
   z-index: 40;
   transform-origin: left center;
@@ -219,17 +225,17 @@
   width: 100%;
   flex-direction: column;
   justify-content: flex-end;
-  padding: calc(30px * var(--folio-scale));
+  padding: calc(30 * var(--folio-u));
 }
 
 .stamp {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: calc(176px * var(--folio-scale));
-  height: calc(240px * var(--folio-scale));
-  margin-left: calc(-88px * var(--folio-scale));
-  margin-top: calc(-120px * var(--folio-scale));
+  width: calc(176 * var(--folio-u));
+  height: calc(240 * var(--folio-u));
+  margin-left: calc(-88 * var(--folio-u));
+  margin-top: calc(-120 * var(--folio-u));
   z-index: 10;
   pointer-events: none;
   touch-action: manipulation;
@@ -249,10 +255,10 @@
 
 .stampBase {
   position: absolute;
-  top: calc(-6px * var(--folio-scale));
-  left: calc(-6px * var(--folio-scale));
-  width: calc(100% + 12px * var(--folio-scale));
-  height: calc(100% + 12px * var(--folio-scale));
+  top: calc(-6 * var(--folio-u));
+  left: calc(-6 * var(--folio-u));
+  width: calc(100% + 12 * var(--folio-u));
+  height: calc(100% + 12 * var(--folio-u));
   display: block;
   pointer-events: none;
   z-index: 1;
@@ -260,7 +266,7 @@
 
 .stampFrame {
   position: absolute;
-  inset: calc(2px * var(--folio-scale));
+  inset: calc(2 * var(--folio-u));
   overflow: hidden;
   z-index: 2;
 }
@@ -273,24 +279,24 @@
 }
 
 .labelPrimary {
-  font-size: calc(24px * var(--folio-scale));
+  font-size: calc(24 * var(--folio-u));
   line-height: 1.25;
   font-weight: 500;
-  margin-bottom: calc(4px * var(--folio-scale));
+  margin-bottom: calc(4 * var(--folio-u));
   letter-spacing: 0.5px;
 }
 
 .labelSecondary {
-  font-size: calc(14px * var(--folio-scale));
+  font-size: calc(14 * var(--folio-u));
   line-height: 1.35;
   opacity: 0.7;
-  margin-bottom: calc(24px * var(--folio-scale));
+  margin-bottom: calc(24 * var(--folio-u));
 }
 
 .hairline {
   height: 1px;
   width: 100%;
-  margin-top: calc(8px * var(--folio-scale));
+  margin-top: calc(8 * var(--folio-u));
   background: rgb(255 255 255 / 0.3);
   opacity: 0.5;
 }
@@ -350,32 +356,6 @@
 
 .swatch[data-finish="obsidian"] {
   background: var(--folio-swatch-obsidian);
-}
-
-@media (max-width: 767px) {
-  .stage {
-    --folio-scale: 0.64;
-  }
-
-  .folderContainer,
-  .folderAssembly {
-    perspective: 768px;
-  }
-
-  .folderSlot {
-    margin-bottom: 64px;
-  }
-}
-
-@media (max-width: 380px) {
-  .stage {
-    --folio-scale: 0.6;
-  }
-
-  .folderContainer,
-  .folderAssembly {
-    perspective: 720px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

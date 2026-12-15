@@ -81,18 +81,20 @@ export function computeFolioTargets({
   isOpen,
   isHovered,
   scale,
+  centerOnOpen,
   knobs,
 }: {
   isOpen: boolean;
   isHovered: boolean;
   scale: number;
+  centerOnOpen: boolean;
   knobs: Pick<FolioKnobValues, "peekAngle" | "openAngle" | "stampSpread">;
 }): FolioTargets {
   const spreadScale = knobs.stampSpread * scale;
 
   if (isOpen) {
     return {
-      slotX: scale < 1 ? -107 * scale : 0,
+      slotX: centerOnOpen ? -107 * scale : 0,
       coverRotateY: -knobs.openAngle,
       primaryStamp: {
         x: 280 * spreadScale,

@@ -4,7 +4,7 @@ import "dialkit/styles.css";
 import { DialRoot, useDialKitController } from "dialkit";
 import { MotionConfig } from "motion/react";
 import { useTheme } from "next-themes";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import styles from "./archive-folder.module.css";
 import { ArchiveFolderStage } from "./archive-folder-stage";
 import {
@@ -27,6 +27,7 @@ export default function ArchiveFolderPrototype({
   const [isDark, setIsDark] = useState(resolvedTheme === "dark");
   const [isOpen, setIsOpen] = useState(false);
   const [finish, setFinish] = useState<FolioFinishId>("obsidian");
+  const pointerDownOnBackdropRef = useRef(false);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -75,6 +76,26 @@ export default function ArchiveFolderPrototype({
         className={styles.stage}
         data-finish={finish}
         style={buildFolioCssVars(knobs)}
+        onPointerDown={(event) => {
+          pointerDownOnBackdropRef.current =
+            isOpen && event.target === event.currentTarget;
+        }}
+        onPointerUp={(event) => {
+          if (event.target !== event.currentTarget) {
+            pointerDownOnBackdropRef.current = false;
+          }
+        }}
+        onClick={(event) => {
+          const startedOnBackdrop = pointerDownOnBackdropRef.current;
+          pointerDownOnBackdropRef.current = false;
+          if (
+            startedOnBackdrop &&
+            isOpen &&
+            event.target === event.currentTarget
+          ) {
+            setIsOpen(false);
+          }
+        }}
       >
         <ArchiveFolderStage
           isOpen={isOpen}

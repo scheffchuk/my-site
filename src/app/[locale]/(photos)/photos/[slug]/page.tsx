@@ -4,6 +4,7 @@ import { hasLocale } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { PhotoGallery } from "@/components/photos/photo-gallery";
 import { routing } from "@/i18n/routing";
+import { pageSeoMetadata } from "@/lib/seo";
 import { photoBySlug, photos } from "@/lib/photos";
 
 export function generateStaticParams() {
@@ -25,8 +26,12 @@ export async function generateMetadata({
   if (!photo) {
     return { title: tMeta("photoFallbackTitle") };
   }
+  const title = tMeta("photoTitle", { title: tPhotos(photo.slug) });
   return {
-    title: tMeta("photoTitle", { title: tPhotos(photo.slug) }),
+    title,
+    // Photo pages have no description of their own; the layout's
+    // homeDescription is inherited for <meta name="description"> and Open Graph.
+    ...pageSeoMetadata({ locale, path: `/photos/${photo.slug}`, title }),
   };
 }
 

@@ -24,8 +24,8 @@
     "name": "Scheff Chuk",
     "role": "Software engineer",
     "aboutHeading": "About",
-    "aboutIntro": "I'm always learning to build fast, thoughtful things with code. In my spare time, I cook, take photos, and enjoy books, music, and movies. Recently, I picked up the drums.",
-    "aboutCorner": "This site is my corner of the internet. Have a look at the <photos>photos I've taken</photos>, explore prototypes in <skillHunter>Skill Hunter</skillHunter>, or leave a note in the guestbook!",
+    "aboutIntro": "A guy with a lot of interests. Crafting things with code that are good to use and performant. I've been learning to play the drums recently.",
+    "aboutCorner": "This site is my corner of the internet. Have a look at the <photos>photos I've taken</photos>, explore <skillHunter>Skill Hunter</skillHunter>, or leave a note in my guestbook!",
     "guestbookCta": "Guestbook",
     "skillHunterEntry": {
       "heading": "Skill Hunter",
