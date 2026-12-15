@@ -1,0 +1,143 @@
+{
+  "Stone Wall": {
+    "c": "0.webp",
+    "n": 1
+  },
+  "mat_21": {
+    "n": 3
+  },
+  "Tombstone": {
+    "n": 2
+  },
+  "mat_43.001": {
+    "n": 2
+  },
+  "Lamp": {
+    "n": 3
+  },
+  "Creature Bath": {
+    "c": "4.webp",
+    "n": 5
+  },
+  "Creature Water": {
+    "c": "4.webp",
+    "n": 5
+  },
+  "Stone Patch": {
+    "n": 6
+  },
+  "Stone Path Small": {
+    "n": 7
+  },
+  "CREATURE": {
+    "n": 8
+  },
+  "Doors 2": {
+    "n": 9
+  },
+  "mat_31.001": {
+    "c": "38.webp",
+    "n": 39
+  },
+  "Doors 1": {
+    "n": 9
+  },
+  "mat_35.001": {
+    "c": "10.webp",
+    "n": 11
+  },
+  "mat_37.001": {
+    "c": "12.webp",
+    "n": 13
+  },
+  "mat_38.001": {
+    "n": 14
+  },
+  "mat_39.001": {
+    "c": "15.webp",
+    "n": 16
+  },
+  "mat_50.001": {
+    "c": "17.webp",
+    "n": 18
+  },
+  "Glass": {
+    "n": 19
+  },
+  "mat_114.001": {
+    "n": 9
+  },
+  "mat_148.001": {
+    "n": 9
+  },
+  "mat_142.001": {
+    "c": "20.webp",
+    "n": 21
+  },
+  "mat_143.001": {
+    "c": "22.webp",
+    "n": 23
+  },
+  "mat_144.001": {
+    "c": "24.webp",
+    "n": 25
+  },
+  "mat_145.001": {
+    "c": "26.webp",
+    "n": 27
+  },
+  "mat_172.001": {
+    "c": "10.webp",
+    "n": 11
+  },
+  "mat_36.001": {
+    "c": "28.webp",
+    "n": 29
+  },
+  "mat_213": {
+    "c": "30.webp",
+    "n": 31
+  },
+  "mat_212": {
+    "c": "32.webp",
+    "n": 33
+  },
+  "mat_217": {
+    "c": "34.webp",
+    "n": 35
+  },
+  "mat_218": {
+    "c": "36.webp",
+    "n": 37
+  },
+  "mat_239": {
+    "c": "38.webp",
+    "n": 39
+  },
+  "mat_219": {
+    "n": 40
+  },
+  "Doll Stand Hair": {
+    "c": "41.webp",
+    "n": 42
+  },
+  "Doll Stand Face": {
+    "c": "43.webp",
+    "n": 44
+  },
+  "Doll Stand Cloak": {
+    "c": "45.webp",
+    "n": 46
+  },
+  "Doll Stand Hat": {
+    "c": "47.webp",
+    "n": 48
+  },
+  "Doll Stand Gloves": {
+    "n": 49
+  },
+  "Doll Stand Skirt": {
+    "c": "50.webp",
+    "n": 51
+  }
+}

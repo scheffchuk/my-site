@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 
 import { metadata as archiveFolderMetadata } from "@/prototypes/archive-folder/metadata";
 import { metadata as skillHunterBookMetadata } from "@/prototypes/skill-hunter-book/metadata";
+import { metadata as dreamMetadata } from "@/prototypes/hunters-dream/metadata";
 
 export interface PrototypeMetadata {
   title: string;
@@ -13,6 +14,11 @@ export interface PrototypeMetadata {
 }
 
 const prototypes = [
+  {
+    slug: "hunters-dream",
+    metadata: dreamMetadata,
+    load: () => import("@/prototypes/hunters-dream/hunters-dream-prototype"),
+  },
   {
     slug: "archive-folder",
     metadata: archiveFolderMetadata,

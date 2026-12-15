@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  "tags": [
-    "-lintignore"
-  ]
+  "entry": ["scripts/hunters-dream/*.mjs"],
+  "ignore": ["public/prototypes/hunters-dream/basis/basis_transcoder.js"],
+  "tags": ["-lintignore"]
 }

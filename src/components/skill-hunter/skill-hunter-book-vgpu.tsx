@@ -126,45 +126,35 @@ function uploadMipmappedTexture(
   return tex;
 }
 
-export function SkillHunterBookVgpu({
-  view = "front",
-  viewNonce = 0,
-  onOpen,
-  onViewChange,
-  onUnavailable,
-  ariaLabel = "Skill Hunter 3D book",
-  className = "",
-}: SkillHunterBookVgpuProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [gpuReady, setGpuReady] = useState(false);
-  const [gpuFailed, setGpuFailed] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
-
-  const onOpenRef = useRef(onOpen);
-  const onViewChangeRef = useRef(onViewChange);
-  const onUnavailableRef = useRef(onUnavailable);
-  onOpenRef.current = onOpen;
-  onViewChangeRef.current = onViewChange;
-  onUnavailableRef.current = onUnavailable;
-
+function mountVgpuBook(
+  container: HTMLDivElement,
+  canvas: HTMLCanvasElement,
+  view: BookViewAngle,
+  callbacks: {
+    setGpuReady: (ready: boolean) => void;
+    setGpuFailed: (failed: boolean) => void;
+    setIsDragging: (dragging: boolean) => void;
+    onOpenRef: React.RefObject<(() => void) | undefined>;
+    onViewChangeRef: React.RefObject<((face: BookViewAngle) => void) | undefined>;
+    onUnavailableRef: React.RefObject<(() => void) | undefined>;
+    targetCommandRef: React.MutableRefObject<{
+      snapToView: (face: BookViewAngle) => void;
+    } | null>;
+  },
+) {
+  const {
+    setGpuReady,
+    setGpuFailed,
+    setIsDragging,
+    onOpenRef,
+    onViewChangeRef,
+    onUnavailableRef,
+    targetCommandRef,
+  } = callbacks;
   const markUnavailable = () => {
     setGpuFailed(true);
     onUnavailableRef.current?.();
   };
-
-  const targetCommandRef = useRef<{
-    snapToView: (face: BookViewAngle) => void;
-  } | null>(null);
-
-  useEffect(() => {
-    targetCommandRef.current?.snapToView(view);
-  }, [view, viewNonce]);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    const canvas = canvasRef.current;
-    if (!container || !canvas) return;
 
     if (typeof navigator === "undefined" || !("gpu" in navigator)) {
       markUnavailable();
@@ -977,6 +967,53 @@ export function SkillHunterBookVgpu({
       canvas.removeEventListener("pointerleave", onPointerLeave);
       gpu?.dispose();
     };
+}
+
+export function SkillHunterBookVgpu({
+  view = "front",
+  viewNonce = 0,
+  onOpen,
+  onViewChange,
+  onUnavailable,
+  ariaLabel = "Skill Hunter 3D book",
+  className = "",
+}: SkillHunterBookVgpuProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [gpuReady, setGpuReady] = useState(false);
+  const [gpuFailed, setGpuFailed] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const onOpenRef = useRef(onOpen);
+  const onViewChangeRef = useRef(onViewChange);
+  const onUnavailableRef = useRef(onUnavailable);
+  const targetCommandRef = useRef<{
+    snapToView: (face: BookViewAngle) => void;
+  } | null>(null);
+
+  useEffect(() => {
+    onOpenRef.current = onOpen;
+    onViewChangeRef.current = onViewChange;
+    onUnavailableRef.current = onUnavailable;
+  }, [onOpen, onViewChange, onUnavailable]);
+
+  useEffect(() => {
+    targetCommandRef.current?.snapToView(view);
+  }, [view, viewNonce]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+    return mountVgpuBook(container, canvas, view, {
+      setGpuReady,
+      setGpuFailed,
+      setIsDragging,
+      onOpenRef,
+      onViewChangeRef,
+      onUnavailableRef,
+      targetCommandRef,
+    });
     // Initial view is read once on mount; subsequent view changes animate via targetCommandRef
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -994,6 +1031,9 @@ export function SkillHunterBookVgpu({
       role="link"
       tabIndex={0}
       aria-label={ariaLabel}
+      onClick={() => {
+        if (gpuFailed) onOpen?.();
+      }}
       onKeyDown={handleKeyDown}
       className={`focus-visible:ring-ring relative rounded-sm select-none focus-visible:ring-2 focus-visible:outline-none ${
         isDragging ? "cursor-grabbing" : "cursor-pointer"
@@ -1001,12 +1041,9 @@ export function SkillHunterBookVgpu({
     >
       <div
         aria-hidden={gpuReady && !gpuFailed}
-        onClick={() => {
-          if (gpuFailed) onOpen?.();
-        }}
-        className={`absolute inset-0 flex items-center justify-center transition-opacity duration-200 ease-out ${
-          gpuFailed ? "pointer-events-auto" : "pointer-events-none"
-        } ${gpuReady && !gpuFailed ? "opacity-0" : "opacity-100"}`}
+        className={`pointer-events-none absolute inset-0 flex items-center justify-center transition-opacity duration-200 ease-out ${
+          gpuReady && !gpuFailed ? "opacity-0" : "opacity-100"
+        }`}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img

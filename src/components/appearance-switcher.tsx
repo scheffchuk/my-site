@@ -3,10 +3,11 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { Button } from "./ui/button";
 
 const APPEARANCES = ["light", "dark", "system"] as const;
+const emptySubscribe = () => () => {};
 
 function AppearanceIcon({ appearance }: { appearance: string }) {
   if (appearance === "dark") {
@@ -21,11 +22,11 @@ function AppearanceIcon({ appearance }: { appearance: string }) {
 export function AppearanceSwitcher() {
   const t = useTranslations("Controls");
   const { theme, setTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false,
+  );
 
   if (!mounted) {
     return (

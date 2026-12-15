@@ -1,7 +1,7 @@
 "use client";
 
 import { Radio, RadioGroup } from "@ui-sdk/react/radio";
-import { motion, useReducedMotion } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
 import styles from "./archive-folder.module.css";
 import { FOLIO_COPY, FOLIO_FINISHES } from "./data";
@@ -51,7 +51,7 @@ export function FinishSwatchGroup({
             data-finish={option.id}
             className={styles.swatch}
             render={
-              <motion.button
+              <m.button
                 whileHover={
                   canHover && !reduceMotion ? { scale: 1.1 } : undefined
                 }
@@ -61,7 +61,7 @@ export function FinishSwatchGroup({
             }
           >
             {isSelected ? (
-              <motion.span
+              <m.span
                 layoutId="archive-folder-swatch-ring"
                 className={styles.swatchRing}
                 transition={ringTransition}

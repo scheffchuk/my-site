@@ -43,9 +43,11 @@ export const moderateAndCreate = action({
         },
         body: JSON.stringify({ input: args.message }),
       });
-      const data = (await res.json()) as { results?: { flagged?: boolean }[] };
-      if (data.results?.[0]?.flagged) {
-        return { success: false, errors: { message: ["let's keep it clean"] } };
+      if (res.ok) {
+        const data = (await res.json()) as { results?: { flagged?: boolean }[] };
+        if (data.results?.[0]?.flagged) {
+          return { success: false, errors: { message: ["let's keep it clean"] } };
+        }
       }
     }
 

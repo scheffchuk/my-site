@@ -54,39 +54,29 @@ function classifyFace(rotY: number): BookViewAngle {
   return "back";
 }
 
-export function SkillHunterBook({
-  view = "front",
-  viewNonce = 0,
-  onOpen,
-  onViewChange,
-  ariaLabel = "Skill Hunter 3D book",
-  className = "",
-}: SkillHunterBookProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [webglReady, setWebglReady] = useState(false);
-  const [webglFailed, setWebglFailed] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
-
-  // Keep latest callbacks in refs so the WebGL effect never re-initializes on prop identity changes
-  const onOpenRef = useRef(onOpen);
-  const onViewChangeRef = useRef(onViewChange);
-  onOpenRef.current = onOpen;
-  onViewChangeRef.current = onViewChange;
-
-  // Imperative target command ref shared between React props and Three.js loop
-  const targetCommandRef = useRef<{
-    snapToView: (face: BookViewAngle) => void;
-  } | null>(null);
-
-  useEffect(() => {
-    targetCommandRef.current?.snapToView(view);
-  }, [view, viewNonce]);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    const canvas = canvasRef.current;
-    if (!container || !canvas) return;
+function mountWebGLBook(
+  container: HTMLDivElement,
+  canvas: HTMLCanvasElement,
+  view: BookViewAngle,
+  callbacks: {
+    setWebglReady: (ready: boolean) => void;
+    setWebglFailed: (failed: boolean) => void;
+    setIsDragging: (dragging: boolean) => void;
+    onOpenRef: React.RefObject<(() => void) | undefined>;
+    onViewChangeRef: React.RefObject<((face: BookViewAngle) => void) | undefined>;
+    targetCommandRef: React.MutableRefObject<{
+      snapToView: (face: BookViewAngle) => void;
+    } | null>;
+  },
+) {
+  const {
+    setWebglReady,
+    setWebglFailed,
+    setIsDragging,
+    onOpenRef,
+    onViewChangeRef,
+    targetCommandRef,
+  } = callbacks;
 
     let disposed = false;
     let rafId = 0;
@@ -551,6 +541,49 @@ export function SkillHunterBook({
       envTex.dispose();
       renderer.dispose();
     };
+}
+
+export function SkillHunterBook({
+  view = "front",
+  viewNonce = 0,
+  onOpen,
+  onViewChange,
+  ariaLabel = "Skill Hunter 3D book",
+  className = "",
+}: SkillHunterBookProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [webglReady, setWebglReady] = useState(false);
+  const [webglFailed, setWebglFailed] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const onOpenRef = useRef(onOpen);
+  const onViewChangeRef = useRef(onViewChange);
+  const targetCommandRef = useRef<{
+    snapToView: (face: BookViewAngle) => void;
+  } | null>(null);
+
+  useEffect(() => {
+    onOpenRef.current = onOpen;
+    onViewChangeRef.current = onViewChange;
+  }, [onOpen, onViewChange]);
+
+  useEffect(() => {
+    targetCommandRef.current?.snapToView(view);
+  }, [view, viewNonce]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+    return mountWebGLBook(container, canvas, view, {
+      setWebglReady,
+      setWebglFailed,
+      setIsDragging,
+      onOpenRef,
+      onViewChangeRef,
+      targetCommandRef,
+    });
     // Initial view is read once on mount; subsequent view changes animate via targetCommandRef
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -568,6 +601,9 @@ export function SkillHunterBook({
       role="link"
       tabIndex={0}
       aria-label={ariaLabel}
+      onClick={() => {
+        if (webglFailed) onOpen?.();
+      }}
       onKeyDown={handleKeyDown}
       className={`focus-visible:ring-ring relative rounded-sm select-none focus-visible:ring-2 focus-visible:outline-none ${
         isDragging ? "cursor-grabbing" : "cursor-pointer"
@@ -576,12 +612,9 @@ export function SkillHunterBook({
       {/* Crisp vector cover fallback shown during hydration or if WebGL is unavailable */}
       <div
         aria-hidden={webglReady && !webglFailed}
-        onClick={() => {
-          if (webglFailed) onOpen?.();
-        }}
-        className={`absolute inset-0 flex items-center justify-center transition-opacity duration-200 ease-out ${
-          webglFailed ? "pointer-events-auto" : "pointer-events-none"
-        } ${webglReady && !webglFailed ? "opacity-0" : "opacity-100"}`}
+        className={`pointer-events-none absolute inset-0 flex items-center justify-center transition-opacity duration-200 ease-out ${
+          webglReady && !webglFailed ? "opacity-0" : "opacity-100"
+        }`}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img

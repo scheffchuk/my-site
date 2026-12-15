@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { motion, type PanInfo, useAnimation } from "motion/react";
+import { m, type PanInfo, useAnimation } from "motion/react";
 import { cn, getRandomRotation } from "@/lib/utils";
 import useMaxZIndex from "@/hooks/useMaxZIndex";
 
@@ -42,7 +42,7 @@ export function Drag({ children, className, initialX, initialY }: DragProps) {
   };
 
   return (
-    <motion.div
+    <m.div
       className={cn("absolute select-none touch-none cursor-grab active:cursor-grabbing", className)}
       style={{ zIndex }}
       drag
@@ -55,6 +55,6 @@ export function Drag({ children, className, initialX, initialY }: DragProps) {
       animate={controls}
     >
       {children}
-    </motion.div>
+    </m.div>
   );
 }

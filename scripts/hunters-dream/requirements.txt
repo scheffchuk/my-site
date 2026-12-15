@@ -1,0 +1,6 @@
+bpy==4.4.0
+numpy==1.26.4
+pillow==13.0.0
+scipy==1.17.1
+meshoptimizer==0.2.30a0
+embreex==4.4.0.post1

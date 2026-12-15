@@ -2,13 +2,15 @@
 
 import { Toggle } from "@ui-sdk/react/toggle";
 import {
-  motion,
+  m,
   useMotionValue,
   useReducedMotion,
   useSpring,
+  type Transition,
 } from "motion/react";
 import {
   type CSSProperties,
+  type KeyboardEvent,
   type PointerEvent,
   type RefObject,
   useEffect,
@@ -91,6 +93,83 @@ function useFolioLayout(slotRef: RefObject<HTMLDivElement | null>): {
   return { scale, centerOnOpen };
 }
 
+function FolioStamp({
+  stamp,
+  primary,
+  isOpen,
+  hovered,
+  reduceMotion,
+  liftOffset,
+  target,
+  transition,
+  onHoverChange,
+  onClose,
+}: {
+  stamp: ArchiveStampAsset;
+  primary?: boolean;
+  isOpen: boolean;
+  hovered: boolean;
+  reduceMotion: boolean;
+  liftOffset: number;
+  target: { x: number; y: number; rotate: number };
+  transition: Transition;
+  onHoverChange: (active: boolean) => void;
+  onClose: () => void;
+}) {
+  const lifted = isOpen && hovered;
+  const animate = {
+    x: target.x,
+    y: target.y - (lifted ? liftOffset : 0),
+    rotate: target.rotate,
+    scale: lifted && !reduceMotion ? 1.03 : 1,
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!isOpen) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onClose();
+    }
+  };
+
+  return (
+    <m.div
+      className={
+        primary ? `${styles.stamp} ${styles.stampPrimary}` : styles.stamp
+      }
+      role={isOpen ? "button" : undefined}
+      tabIndex={isOpen ? 0 : undefined}
+      aria-label={isOpen ? FOLIO_COPY.toggleAriaLabel : undefined}
+      initial={false}
+      animate={animate}
+      transition={lifted ? STAMP_HOVER_SPRING : transition}
+      onPointerEnter={(event) => {
+        if (isOpen && event.pointerType === "mouse") onHoverChange(true);
+      }}
+      onPointerLeave={() => onHoverChange(false)}
+      onClick={isOpen ? onClose : undefined}
+      onKeyDown={handleKeyDown}
+    >
+      <svg
+        className={styles.stampBase}
+        viewBox={STAMP_SILHOUETTE_VIEWBOX}
+        preserveAspectRatio="none"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path d={STAMP_SILHOUETTE_PATH} fill="#ffffff" />
+      </svg>
+      <div
+        className={styles.stampFrame}
+        style={{ backgroundColor: stamp.backdropColor }}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={stamp.src} alt={stamp.alt} className={styles.stampImage} />
+      </div>
+    </m.div>
+  );
+}
+
 export function ArchiveFolderStage({
   isOpen,
   onOpenChange,
@@ -116,12 +195,10 @@ export function ArchiveFolderStage({
       rawRotateX.set(0);
       rawRotateY.set(0);
     }
-    if (isOpen) {
-      setIsHovered(false);
-    } else {
-      setHoveredStamp(null);
-    }
   }, [isOpen, reduceMotion, knobs.tiltStrength, rawRotateX, rawRotateY]);
+
+  const effectiveHovered = !isOpen && isHovered;
+  const effectiveHoveredStamp = isOpen ? hoveredStamp : null;
 
   const handlePointerEnter = (event: PointerEvent<HTMLDivElement>) => {
     if (isOpen || event.pointerType !== "mouse") return;
@@ -161,51 +238,20 @@ export function ArchiveFolderStage({
 
   const targets = computeFolioTargets({
     isOpen,
-    isHovered,
+    isHovered: effectiveHovered,
     scale,
     centerOnOpen,
     knobs,
   });
 
   const slotTransition = toMotionTransition(knobs.motion, reduceMotion, 0);
-  const coverDelay = isOpen ? 0 : isHovered ? 0 : 0.035;
-  const primaryDelay = isOpen ? 0.035 : isHovered ? 0.02 : 0;
-  const secondaryDelay = isOpen ? 0.07 : isHovered ? 0.04 : 0;
-
-  const coverTransition = toMotionTransition(
-    knobs.motion,
-    reduceMotion,
-    coverDelay,
-  );
-  const primaryTransition =
-    isOpen && hoveredStamp === "primary"
-      ? STAMP_HOVER_SPRING
-      : toMotionTransition(knobs.motion, reduceMotion, primaryDelay);
-  const secondaryTransition =
-    isOpen && hoveredStamp === "secondary"
-      ? STAMP_HOVER_SPRING
-      : toMotionTransition(knobs.motion, reduceMotion, secondaryDelay);
-
+  const coverDelay = isOpen || effectiveHovered ? 0 : 0.035;
+  const primaryDelay = isOpen ? 0.035 : effectiveHovered ? 0.02 : 0;
+  const secondaryDelay = isOpen ? 0.07 : effectiveHovered ? 0.04 : 0;
   const liftOffset = reduceMotion ? 0 : 6 * scale;
-  const primaryAnimate = {
-    x: targets.primaryStamp.x,
-    y:
-      targets.primaryStamp.y -
-      (isOpen && hoveredStamp === "primary" ? liftOffset : 0),
-    rotate: targets.primaryStamp.rotate,
-    scale: isOpen && hoveredStamp === "primary" && !reduceMotion ? 1.03 : 1,
-  };
-  const secondaryAnimate = {
-    x: targets.secondaryStamp.x,
-    y:
-      targets.secondaryStamp.y -
-      (isOpen && hoveredStamp === "secondary" ? liftOffset : 0),
-    rotate: targets.secondaryStamp.rotate,
-    scale: isOpen && hoveredStamp === "secondary" && !reduceMotion ? 1.03 : 1,
-  };
 
   return (
-    <motion.div
+    <m.div
       ref={slotRef}
       className={styles.folderSlot}
       data-open={isOpen ? "true" : undefined}
@@ -217,103 +263,65 @@ export function ArchiveFolderStage({
       onPointerLeave={handlePointerLeave}
     >
       <div className={styles.folderContainer}>
-        <motion.div
+        <m.div
           className={styles.folderAssembly}
           style={
-            reduceMotion
-              ? undefined
-              : {
-                  rotateX: tiltX,
-                  rotateY: tiltY,
-                }
+            reduceMotion ? undefined : { rotateX: tiltX, rotateY: tiltY }
           }
         >
           <div className={styles.folderBack} aria-hidden="true" />
 
-          <motion.div
-            className={styles.stamp}
-            initial={false}
-            animate={secondaryAnimate}
-            transition={secondaryTransition}
-            onPointerEnter={(event) => {
-              if (isOpen && event.pointerType === "mouse") {
-                setHoveredStamp("secondary");
-              }
-            }}
-            onPointerLeave={() => {
+          <FolioStamp
+            stamp={secondaryStamp}
+            isOpen={isOpen}
+            hovered={effectiveHoveredStamp === "secondary"}
+            reduceMotion={reduceMotion}
+            liftOffset={liftOffset}
+            target={targets.secondaryStamp}
+            transition={toMotionTransition(
+              knobs.motion,
+              reduceMotion,
+              secondaryDelay,
+            )}
+            onHoverChange={(active) =>
               setHoveredStamp((current) =>
-                current === "secondary" ? null : current,
-              );
-            }}
-            onClick={isOpen ? () => handlePressedChange(false) : undefined}
-          >
-            <svg
-              className={styles.stampBase}
-              viewBox={STAMP_SILHOUETTE_VIEWBOX}
-              preserveAspectRatio="none"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path d={STAMP_SILHOUETTE_PATH} fill="#ffffff" />
-            </svg>
-            <div
-              className={styles.stampFrame}
-              style={{ backgroundColor: secondaryStamp.backdropColor }}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={secondaryStamp.src}
-                alt={secondaryStamp.alt}
-                className={styles.stampImage}
-              />
-            </div>
-          </motion.div>
+                active ? "secondary" : current === "secondary" ? null : current,
+              )
+            }
+            onClose={() => handlePressedChange(false)}
+          />
 
-          <motion.div
-            className={`${styles.stamp} ${styles.stampPrimary}`}
-            initial={false}
-            animate={primaryAnimate}
-            transition={primaryTransition}
-            onPointerEnter={(event) => {
-              if (isOpen && event.pointerType === "mouse") {
-                setHoveredStamp("primary");
-              }
-            }}
-            onPointerLeave={() => {
+          <FolioStamp
+            stamp={primaryStamp}
+            primary
+            isOpen={isOpen}
+            hovered={effectiveHoveredStamp === "primary"}
+            reduceMotion={reduceMotion}
+            liftOffset={liftOffset}
+            target={targets.primaryStamp}
+            transition={toMotionTransition(
+              knobs.motion,
+              reduceMotion,
+              primaryDelay,
+            )}
+            onHoverChange={(active) =>
               setHoveredStamp((current) =>
-                current === "primary" ? null : current,
-              );
-            }}
-            onClick={isOpen ? () => handlePressedChange(false) : undefined}
-          >
-            <svg
-              className={styles.stampBase}
-              viewBox={STAMP_SILHOUETTE_VIEWBOX}
-              preserveAspectRatio="none"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path d={STAMP_SILHOUETTE_PATH} fill="#ffffff" />
-            </svg>
-            <div
-              className={styles.stampFrame}
-              style={{ backgroundColor: primaryStamp.backdropColor }}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={primaryStamp.src}
-                alt={primaryStamp.alt}
-                className={styles.stampImage}
-              />
-            </div>
-          </motion.div>
+                active ? "primary" : current === "primary" ? null : current,
+              )
+            }
+            onClose={() => handlePressedChange(false)}
+          />
 
           {/* Separate rotating 3D plane from backdrop-filter surface for WebKit. */}
-          <motion.div
+          <m.div
             className={styles.folderFront}
             initial={false}
             animate={{ rotateY: targets.coverRotateY }}
-            transition={coverTransition}
+            transition={toMotionTransition(
+              knobs.motion,
+              reduceMotion,
+              coverDelay,
+            )}
           >
             <div
               className={styles.folderFrontSurface}
@@ -328,8 +336,8 @@ export function ArchiveFolderStage({
               <div className={styles.hairline} aria-hidden="true" />
               <div className={styles.hairline} aria-hidden="true" />
             </div>
-          </motion.div>
-        </motion.div>
+          </m.div>
+        </m.div>
       </div>
 
       <Toggle
@@ -338,6 +346,6 @@ export function ArchiveFolderStage({
         aria-label={FOLIO_COPY.toggleAriaLabel}
         className={styles.folderHitArea}
       />
-    </motion.div>
+    </m.div>
   );
 }

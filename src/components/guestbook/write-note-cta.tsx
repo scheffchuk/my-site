@@ -5,14 +5,17 @@ import { useForm } from "@tanstack/react-form-nextjs";
 import { useTranslations } from "next-intl";
 import { api } from "../../../convex/_generated/api";
 import useClickOutside from "@/hooks/useClickOutside";
-import useMeasure from "react-use-measure";
-import { AnimatePresence, motion, MotionConfig } from "motion/react";
-import Signature, { type SignatureRef } from "@uiw/react-signature";
+import { AnimatePresence, m, MotionConfig } from "motion/react";
+import type { SignatureRef } from "@uiw/react-signature";
 import { cn } from "@/lib/utils";
-import { Field, FieldContent, FieldError, FieldLabel } from "@/components/ui/field";
 import type { OptimisticEntry } from "./guestbook-entries";
 import { useAction } from "convex/react";
 import { Loader2 } from "lucide-react";
+import {
+  GuestbookFormStep,
+  GuestbookSignatureStep,
+  type ServerValidationErrors,
+} from "./write-note-steps";
 
 const transition = {
   type: "spring",
@@ -21,20 +24,31 @@ const transition = {
 } as const;
 
 type Step = "idle" | "form" | "signature" | "success";
-type ServerValidationErrors = {
-  name?: string;
-  message?: string;
-};
 
 type WriteNoteCTAProps = {
   onEntryCreated: (entry: OptimisticEntry) => void;
 };
 
+function getRandomPosition(min: number, max: number) {
+  return Math.random() * (max - min) + min;
+}
+
+function captureSignatureSvg(signature: SignatureRef | null): string | null {
+  const svgEl = signature?.svg?.cloneNode(true) as SVGSVGElement | undefined;
+  if (!svgEl) return null;
+  const w = signature?.svg?.clientWidth;
+  const h = signature?.svg?.clientHeight;
+  if (!w || !h) return null;
+  svgEl.removeAttribute("style");
+  svgEl.setAttribute("width", `${w}px`);
+  svgEl.setAttribute("height", `${h}px`);
+  svgEl.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  return svgEl.outerHTML;
+}
+
 export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
   const t = useTranslations("Guestbook.cta");
   const [step, setStep] = useState<Step>("idle");
-  const [contentRef, { height: heightContent }] = useMeasure();
-  const [menuRef] = useMeasure();
   const [serverValidationErrors, setServerValidationErrors] = useState<ServerValidationErrors>({});
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -59,11 +73,6 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
           ? t("thanks")
           : t("idleOpen");
 
-  const inputClassName = cn(
-    "w-full rounded-md border border-input bg-background px-3 py-2 text-base",
-    "shadow-[rgba(0,0,0,0.06)_0px_2px_4px_0px_inset]",
-    "placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-  );
   const translateServerError = (error?: string) => {
     if (!error) return undefined;
     switch (error) {
@@ -109,22 +118,6 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
     return () => window.removeEventListener("keydown", handleEscape);
   }, [isOpen]);
 
-  const captureSignature = (): string | null => {
-    const svgEl = signatureRef.current?.svg?.cloneNode(true) as SVGSVGElement | undefined;
-    if (!svgEl) return null;
-    const w = signatureRef.current?.svg?.clientWidth;
-    const h = signatureRef.current?.svg?.clientHeight;
-    if (!w || !h) return null;
-    svgEl.removeAttribute("style");
-    svgEl.setAttribute("width", `${w}px`);
-    svgEl.setAttribute("height", `${h}px`);
-    svgEl.setAttribute("viewBox", `0 0 ${w} ${h}`);
-    return svgEl.outerHTML;
-  };
-
-  const getRandomPosition = (min: number, max: number) =>
-    Math.random() * (max - min) + min;
-
   const clearServerErrors = () => setServerValidationErrors({});
   const setServerErrors = (errors?: Record<string, string[]>) => {
     setServerValidationErrors({
@@ -157,61 +150,63 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
     }
 
     setLoading(true);
-    const result = await moderateAndCreate({
-      name,
-      message,
-      validateOnly: true,
-    });
-    setLoading(false);
-    if (!result.success) {
-      setServerErrors(result.errors);
-      return false;
+    try {
+      const result = await moderateAndCreate({
+        name,
+        message,
+        validateOnly: true,
+      });
+      if (!result.success) {
+        setServerErrors(result.errors);
+        return false;
+      }
+      clearServerErrors();
+      return true;
+    } finally {
+      setLoading(false);
     }
-    clearServerErrors();
-    return true;
   };
   const submitStep = async () => {
     setLoading(true);
-    const sig = captureSignature();
-    if (!sig) {
+    try {
+      const sig = captureSignatureSvg(signatureRef.current);
+      if (!sig) return;
+
+      const localEntryId = crypto.randomUUID();
+      const { name, message } = getTrimmedValues();
+      const result = await moderateAndCreate({
+        name,
+        message,
+        signature: sig,
+        localEntryId,
+      });
+
+      if (!result.success) {
+        setServerErrors(result.errors);
+        return;
+      }
+
+      const initialX = getRandomPosition(100, typeof window !== "undefined" ? window.innerWidth - 150 : 800);
+      const initialY = getRandomPosition(100, typeof window !== "undefined" ? window.innerHeight - 150 : 600);
+
+      onEntryCreated({
+        id: crypto.randomUUID(),
+        localEntryId,
+        name,
+        message,
+        signature: sig,
+        initialX,
+        initialY,
+      });
+
+      setStep("success");
+      setIsOpen(false);
+      clearServerErrors();
+      form.reset();
+      signatureRef.current?.clear?.();
+    } finally {
       setLoading(false);
-      return;
     }
-
-    const localEntryId = crypto.randomUUID();
-    const { name, message } = getTrimmedValues();
-    const result = await moderateAndCreate({
-      name,
-      message,
-      signature: sig,
-      localEntryId,
-    });
-
-    if (!result.success) {
-      setServerErrors(result.errors);
-      setLoading(false);
-      return;
-    }
-
-    const initialX = getRandomPosition(100, typeof window !== "undefined" ? window.innerWidth - 150 : 800);
-    const initialY = getRandomPosition(100, typeof window !== "undefined" ? window.innerHeight - 150 : 600);
-
-    onEntryCreated({
-      id: crypto.randomUUID(),
-      localEntryId,
-      name,
-      message,
-      signature: sig,
-      initialX,
-      initialY,
-    });
-
-    setStep("success");
-    setIsOpen(false);
-    setLoading(false);
-    clearServerErrors();
-    form.reset();
-    signatureRef.current?.clear?.();
   };
   const handleClick = async () => {
     if (loading) return;
@@ -240,117 +235,6 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
 
   useClickOutside(ref, () => setIsOpen(false));
 
-  const getFieldError = (formError: unknown, serverError?: string) =>
-    (typeof formError === "string" ? formError : undefined) ?? serverError;
-
-  const stepContent = () => {
-    switch (step) {
-      case "form":
-        return (
-          <div className="space-y-3">
-            <form.Field
-              name="name"
-              validators={{
-                onSubmit: () => validateName(form.state.values.name) ?? serverValidationErrors.name,
-              }}
-            >
-              {(field) => {
-                const nameError = getFieldError(field.state.meta.errors[0], serverValidationErrors.name);
-                return (
-                  <Field data-invalid={!!nameError}>
-                    <FieldLabel htmlFor="guestbook-created-by">{t("nameLabel")}</FieldLabel>
-                    <FieldContent>
-                      <input
-                        id="guestbook-created-by"
-                        name="name"
-                        value={field.state.value}
-                        onBlur={field.handleBlur}
-                        onChange={(e) => {
-                          clearServerError("name");
-                          field.handleChange(e.target.value);
-                        }}
-                        placeholder={t("namePlaceholder")}
-                        autoComplete="name"
-                        enterKeyHint="next"
-                        className={cn(inputClassName, nameError && "border-destructive focus-visible:ring-destructive")}
-                        aria-invalid={!!nameError}
-                      />
-                      <FieldError errors={nameError ? [{ message: nameError }] : undefined} />
-                    </FieldContent>
-                  </Field>
-                );
-              }}
-            </form.Field>
-            <form.Field
-              name="message"
-              validators={{
-                onSubmit: () => validateMessage(form.state.values.message) ?? serverValidationErrors.message,
-              }}
-            >
-              {(field) => {
-                const messageError = getFieldError(field.state.meta.errors[0], serverValidationErrors.message);
-                return (
-                  <Field data-invalid={!!messageError}>
-                    <FieldLabel htmlFor="guestbook-entry">{t("messageLabel")}</FieldLabel>
-                    <FieldContent>
-                      <textarea
-                        id="guestbook-entry"
-                        name="message"
-                        value={field.state.value}
-                        onBlur={field.handleBlur}
-                        onChange={(e) => {
-                          clearServerError("message");
-                          field.handleChange(e.target.value);
-                        }}
-                        onKeyDown={(e) => {
-                          if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                            e.preventDefault();
-                            void handleClick();
-                          }
-                        }}
-                        placeholder={t("messagePlaceholder")}
-                        rows={3}
-                        className={cn(
-                          inputClassName,
-                          "min-h-[80px] resize-none",
-                          messageError && "border-destructive focus-visible:ring-destructive",
-                        )}
-                        aria-invalid={!!messageError}
-                      />
-                      <FieldError errors={messageError ? [{ message: messageError }] : undefined} />
-                    </FieldContent>
-                  </Field>
-                );
-              }}
-            </form.Field>
-          </div>
-        );
-      case "signature":
-        return (
-          <div className="space-y-2">
-            <div className="relative flex h-36 w-full touch-none flex-col overflow-hidden overscroll-contain rounded-md border border-input bg-background select-none">
-              <Signature
-                ref={signatureRef}
-                options={{
-                  size: 10,
-                  thinning: 0.25,
-                }}
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => signatureRef.current?.clear?.()}
-              className="press-feedback text-muted-foreground hover:text-foreground text-sm"
-            >
-              {t("clear")}
-            </button>
-          </div>
-        );
-      default:
-        return null;
-    }
-  };
-
   return (
     <MotionConfig transition={transition}>
       <div
@@ -358,46 +242,32 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
         className="absolute bottom-4 right-4 z-50 w-72 max-w-[calc(100%-2rem)] sm:bottom-8 sm:right-8 sm:max-w-[calc(100%-4rem)]"
       >
         <form onSubmit={handleSubmit} aria-busy={loading}>
-          <div
-            ref={menuRef}
-            className="flex max-h-[calc(100dvh-4rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] w-full flex-col overflow-hidden rounded-lg border border-border bg-background/95 shadow-lg backdrop-blur-sm"
-          >
-            <AnimatePresence initial={false} mode="sync">
+          <div className="flex max-h-[calc(100dvh-4rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] w-full flex-col overflow-hidden rounded-lg border border-border bg-background/95 shadow-lg backdrop-blur-sm">
+            <AnimatePresence initial={false} mode="wait">
               {isOpen ? (
-                <motion.div
+                <m.div
                   key="content"
-                  initial={{ height: 0 }}
-                  animate={{ height: heightContent || 0 }}
-                  exit={{ height: 0 }}
-                  className="min-h-0 overflow-y-auto overscroll-contain"
+                  initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 8, scale: 0.98 }}
+                  className="min-h-0 origin-bottom overflow-y-auto overscroll-contain"
                 >
-                  <div ref={contentRef} className="p-4">
+                  <div className="p-4">
                     {step === "form" && (
-                      <form.Subscribe
-                        selector={(state) => [
-                          state.fieldMeta.name?.errors?.[0],
-                          state.fieldMeta.message?.errors?.[0],
-                        ]}
-                      >
-                        {([nameError, messageError]) => (
-                          <p className="text-muted-foreground mb-3 text-sm">
-                            {(typeof nameError === "string" ? nameError : serverValidationErrors.name) ??
-                              (typeof messageError === "string"
-                                ? messageError
-                                : serverValidationErrors.message) ??
-                              t("formPrompt")}
-                          </p>
-                        )}
-                      </form.Subscribe>
+                      <GuestbookFormStep
+                        form={form}
+                        serverValidationErrors={serverValidationErrors}
+                        validateName={validateName}
+                        validateMessage={validateMessage}
+                        clearServerError={clearServerError}
+                        onQuickSubmit={() => void handleClick()}
+                      />
                     )}
                     {step === "signature" && (
-                      <p className="text-muted-foreground mb-3 text-sm">
-                        {t("signaturePrompt")}
-                      </p>
+                      <GuestbookSignatureStep signatureRef={signatureRef} />
                     )}
-                    {stepContent()}
                   </div>
-                </motion.div>
+                </m.div>
               ) : null}
             </AnimatePresence>
 

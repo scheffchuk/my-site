@@ -439,7 +439,7 @@ function GalleryThumbnailStrip({
     <ThumbnailStrip className="max-md:hidden">
       <ThumbnailStripTrack aria-label={ariaLabel}>
         {items.map((item, i) => (
-          <Thumbnail key={item.id ?? i} index={i}>
+          <Thumbnail key={item.id ?? item.src} index={i}>
             <Image
               src={item.thumb}
               alt={item.alt}
@@ -457,6 +457,123 @@ function GalleryThumbnailStrip({
         className="border-accent pointer-events-none absolute top-1/2 left-1/2 size-[calc(var(--lb-thumb-size)_+_10px)] -translate-x-1/2 -translate-y-1/2 rounded-[calc(0.5rem_+_3px)] border-2"
       />
     </ThumbnailStrip>
+  );
+}
+
+function GallerySlide({
+  item,
+  index,
+  total,
+  snug,
+  solo,
+  formatCounter,
+}: {
+  item: LightboxItem;
+  index: number;
+  total: number;
+  snug: boolean;
+  solo: boolean;
+  formatCounter: (current: number, total: number) => string;
+}) {
+  const ratio = itemAspectRatio(item);
+  const slideStyle: React.CSSProperties & Record<string, number> = {
+    "--lb-snug-ratio": ratio,
+  };
+  const fittedSizes = `(min-width: 768px) min(calc(100vw - ${snug ? 4 : 6}rem), calc((100vh - ${solo ? 9 : 13.125}rem) * ${ratio})), min(100vw, calc((100vh - 8rem) * ${ratio}))`;
+  return (
+    <Slide
+      className={snug ? snugSlideClass : undefined}
+      style={snug ? slideStyle : undefined}
+    >
+      <Item
+        index={index}
+        caption={item.caption ?? item.alt}
+        className={snug ? snugItemClass : undefined}
+        aria-roledescription="slide"
+        {...(solo ? { "aria-label": formatCounter(index + 1, total) } : {})}
+      >
+        {({ active }) => (
+          <Zoom maxZoom={6}>
+            {({ zoom }) => (
+              <Media width={item.width} height={item.height}>
+                <Image
+                  width={item.width}
+                  height={item.height}
+                  src={item.src}
+                  alt={item.alt}
+                  sizes={
+                    zoom > 1
+                      ? "100vw"
+                      : active
+                        ? fittedSizes
+                        : `auto, ${fittedSizes}`
+                  }
+                  loading={active ? "eager" : "lazy"}
+                  draggable={false}
+                />
+              </Media>
+            )}
+          </Zoom>
+        )}
+      </Item>
+    </Slide>
+  );
+}
+
+function GalleryToolbar({
+  snug,
+  labels,
+  onToggleLayout,
+}: {
+  snug: boolean;
+  labels?: {
+    close?: string;
+    zoomIn?: string;
+    zoomOut?: string;
+    switchToTheater?: string;
+    switchToPeek?: string;
+  };
+  onToggleLayout: () => void;
+}) {
+  return (
+    <div
+      className={cn(
+        "absolute end-3 top-[calc(0.75rem_+_env(safe-area-inset-top,0px))] z-[1] flex gap-2",
+        chromeGestureHideClass,
+        "max-md:group-data-zoomed/lb:invisible max-md:group-data-zoomed/lb:opacity-0",
+        "max-md:group-data-zoomed/lb:[transition:opacity_200ms,visibility_0s_linear_200ms]",
+      )}
+    >
+      <button
+        type="button"
+        className={cn(controlClass, "max-md:hidden [&_svg]:size-4.5")}
+        aria-pressed={snug}
+        aria-label={
+          snug
+            ? (labels?.switchToTheater ?? "Switch to theater layout")
+            : (labels?.switchToPeek ?? "Switch to peek layout")
+        }
+        onClick={onToggleLayout}
+      >
+        {snug ? (
+          <GalleryHorizontalIcon strokeWidth={2.25} />
+        ) : (
+          <RectangleHorizontalIcon strokeWidth={2.25} />
+        )}
+      </button>
+
+      <div className={cn(controlGroupClass, "max-md:hidden")}>
+        <ZoomOut
+          className={controlSegmentClass}
+          aria-label={labels?.zoomOut ?? "Zoom out"}
+        />
+        <ZoomIn
+          className={cn(controlSegmentClass, controlSegmentDividerClass)}
+          aria-label={labels?.zoomIn ?? "Zoom in"}
+        />
+      </div>
+      <Close aria-label={labels?.close ?? "Close"} />
+    </div>
   );
 }
 
@@ -485,7 +602,8 @@ function Gallery({
   onSlidesLayoutChange?: (layout: SlidesLayout) => void;
 }) {
   const formatCounter =
-    labels?.counter ?? ((current: number, total: number) => `${current} of ${total}`);
+    labels?.counter ??
+    ((current: number, total: number) => `${current} of ${total}`);
   const storedSlidesLayout = React.useSyncExternalStore(
     subscribeToSlidesLayout,
     readStoredSlidesLayout,
@@ -498,7 +616,8 @@ function Gallery({
   const snug = slidesLayout === "snug";
   const solo = items.length <= 1;
 
-  const setSlidesLayout = (next: SlidesLayout) => {
+  const toggleSlidesLayout = () => {
+    const next: SlidesLayout = snug ? "bleed" : "snug";
     storeSlidesLayout(next);
     onSlidesLayoutChange?.(next);
     if (slidesLayoutProp === undefined) {
@@ -506,24 +625,13 @@ function Gallery({
     }
   };
 
-  const toggleSlidesLayout = () => {
-    setSlidesLayout(slidesLayout === "snug" ? "bleed" : "snug");
-  };
-
-  const snugEdgeRatios =
+  const edgeStyle: React.CSSProperties & Record<string, number> =
     snug && items.length > 0
       ? {
-          start: itemAspectRatio(items[0]),
-          end: itemAspectRatio(items[items.length - 1]),
+          "--lb-snug-ratio-start": itemAspectRatio(items[0]),
+          "--lb-snug-ratio-end": itemAspectRatio(items[items.length - 1]),
         }
-      : null;
-
-  const edgeStyle: React.CSSProperties & Record<string, number> = snugEdgeRatios
-    ? {
-        "--lb-snug-ratio-start": snugEdgeRatios.start,
-        "--lb-snug-ratio-end": snugEdgeRatios.end,
-      }
-    : {};
+      : {};
 
   return (
     <Portal {...portalProps}>
@@ -544,93 +652,24 @@ function Gallery({
           className={snug ? snugSlidesClass : undefined}
           style={edgeStyle}
         >
-          {items.map((item, i) => {
-            const slideStyle: React.CSSProperties & Record<string, number> = {
-              "--lb-snug-ratio": itemAspectRatio(item),
-            };
-            const fittedSizes = `(min-width: 768px) min(calc(100vw - ${snug ? 4 : 6}rem), calc((100vh - ${solo ? 9 : 13.125}rem) * ${itemAspectRatio(item)})), min(100vw, calc((100vh - 8rem) * ${itemAspectRatio(item)}))`;
-            return (
-              <Slide
-                key={item.id ?? i}
-                className={snug ? snugSlideClass : undefined}
-                style={snug ? slideStyle : undefined}
-              >
-                <Item
-                  index={i}
-                  caption={item.caption ?? item.alt}
-                  className={snug ? snugItemClass : undefined}
-                  aria-roledescription="slide"
-                  {...(solo
-                    ? { "aria-label": formatCounter(i + 1, items.length) }
-                    : {})}
-                >
-                  {({ active }) => (
-                    <Zoom maxZoom={6}>
-                      {({ zoom }) => (
-                        <Media width={item.width} height={item.height}>
-                          <Image
-                            width={item.width}
-                            height={item.height}
-                            src={item.src}
-                            alt={item.alt}
-                            sizes={
-                              zoom > 1
-                                ? "100vw"
-                                : active
-                                  ? fittedSizes
-                                  : `auto, ${fittedSizes}`
-                            }
-                            loading={active ? "eager" : "lazy"}
-                            draggable={false}
-                          />
-                        </Media>
-                      )}
-                    </Zoom>
-                  )}
-                </Item>
-              </Slide>
-            );
-          })}
+          {items.map((item, i) => (
+            <GallerySlide
+              key={item.id ?? item.src}
+              item={item}
+              index={i}
+              total={items.length}
+              snug={snug}
+              solo={solo}
+              formatCounter={formatCounter}
+            />
+          ))}
         </Slides>
 
-        <div
-          className={cn(
-            "absolute end-3 top-[calc(0.75rem_+_env(safe-area-inset-top,0px))] z-[1] flex gap-2",
-            chromeGestureHideClass,
-            "max-md:group-data-zoomed/lb:invisible max-md:group-data-zoomed/lb:opacity-0",
-            "max-md:group-data-zoomed/lb:[transition:opacity_200ms,visibility_0s_linear_200ms]",
-          )}
-        >
-          <button
-            type="button"
-            className={cn(controlClass, "max-md:hidden [&_svg]:size-4.5")}
-            aria-pressed={snug}
-            aria-label={
-              snug
-                ? (labels?.switchToTheater ?? "Switch to theater layout")
-                : (labels?.switchToPeek ?? "Switch to peek layout")
-            }
-            onClick={toggleSlidesLayout}
-          >
-            {snug ? (
-              <GalleryHorizontalIcon strokeWidth={2.25} />
-            ) : (
-              <RectangleHorizontalIcon strokeWidth={2.25} />
-            )}
-          </button>
-
-          <div className={cn(controlGroupClass, "max-md:hidden")}>
-            <ZoomOut
-              className={controlSegmentClass}
-              aria-label={labels?.zoomOut ?? "Zoom out"}
-            />
-            <ZoomIn
-              className={cn(controlSegmentClass, controlSegmentDividerClass)}
-              aria-label={labels?.zoomIn ?? "Zoom in"}
-            />
-          </div>
-          <Close aria-label={labels?.close ?? "Close"} />
-        </div>
+        <GalleryToolbar
+          snug={snug}
+          labels={labels}
+          onToggleLayout={toggleSlidesLayout}
+        />
 
         <div
           className={cn(
@@ -662,27 +701,27 @@ function Gallery({
   );
 }
 
-export const Lightbox = {
-  Root,
-  Trigger,
-  Portal,
-  Backdrop,
-  Content,
-  Close,
-  Slides,
-  Slide,
-  Item,
-  Media,
-  Zoom,
-  ZoomIn,
-  ZoomOut,
-  Counter,
-  Caption,
-  ThumbnailStrip,
-  ThumbnailStripTrack,
-  Thumbnail,
-  ThumbnailGroup,
-  Previous,
-  Next,
-  Gallery,
+export {
+  Root as LightboxRoot,
+  Trigger as LightboxTrigger,
+  Portal as LightboxPortal,
+  Backdrop as LightboxBackdrop,
+  Content as LightboxContent,
+  Close as LightboxClose,
+  Slides as LightboxSlides,
+  Slide as LightboxSlide,
+  Item as LightboxItem,
+  Media as LightboxMedia,
+  Zoom as LightboxZoom,
+  ZoomIn as LightboxZoomIn,
+  ZoomOut as LightboxZoomOut,
+  Counter as LightboxCounter,
+  Caption as LightboxCaption,
+  ThumbnailStrip as LightboxThumbnailStrip,
+  ThumbnailStripTrack as LightboxThumbnailStripTrack,
+  Thumbnail as LightboxThumbnail,
+  ThumbnailGroup as LightboxThumbnailGroup,
+  Previous as LightboxPrevious,
+  Next as LightboxNext,
+  Gallery as LightboxGallery,
 };

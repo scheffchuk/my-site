@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import { Lightbox } from "@/components/ui/lightbox";
+import { LightboxTrigger } from "@/components/ui/lightbox";
 import { AppearanceSwitcher } from "@/components/appearance-switcher";
 import { AccentSwitcher } from "@/components/accent-switcher";
 import { LocaleSwitcher } from "@/components/locale-switcher";
@@ -45,7 +45,7 @@ export function PhotoMasonry() {
         </p>
       </div>
       {photos.map((photo, index) => (
-        <Lightbox.Trigger
+        <LightboxTrigger
           key={photo.slug}
           index={index}
           className="press-feedback border-border focus-visible:ring-ring focus-visible:ring-offset-background mb-2 block w-full cursor-zoom-in break-inside-avoid overflow-hidden rounded-lg border focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
@@ -61,7 +61,7 @@ export function PhotoMasonry() {
               sizes="(max-width: 499px) 100vw, (max-width: 699px) 50vw, (max-width: 1099px) 33vw, 25vw"
             />
           )}
-        </Lightbox.Trigger>
+        </LightboxTrigger>
       ))}
     </div>
   );
