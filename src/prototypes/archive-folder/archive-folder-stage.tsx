@@ -38,7 +38,7 @@ interface ArchiveFolderStageProps {
 }
 
 const BASE_FOLIO_WIDTH = 320;
-const DEFAULT_FOLIO_SCALE = 0.8;
+const DEFAULT_FOLIO_SCALE = 0.7;
 
 const GLASS_SURFACE_STYLE: CSSProperties = {
   WebkitBackdropFilter: "var(--folio-backdrop)",
