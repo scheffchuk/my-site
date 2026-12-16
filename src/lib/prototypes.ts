@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 
 import { metadata as archiveFolderMetadata } from "@/prototypes/archive-folder/metadata";
+import { metadata as modularBookshelfMetadata } from "@/prototypes/modular-bookshelf/metadata";
 import { metadata as skillHunterBookMetadata } from "@/prototypes/skill-hunter-book/metadata";
 import { metadata as dreamMetadata } from "@/prototypes/hunters-dream/metadata";
 
@@ -29,6 +30,12 @@ const prototypes = [
     metadata: skillHunterBookMetadata,
     load: () =>
       import("@/prototypes/skill-hunter-book/skill-hunter-book-prototype"),
+  },
+  {
+    slug: "modular-bookshelf",
+    metadata: modularBookshelfMetadata,
+    load: () =>
+      import("@/prototypes/modular-bookshelf/modular-bookshelf-prototype"),
   },
 ] as const satisfies readonly {
   slug: string;
