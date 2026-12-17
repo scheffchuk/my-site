@@ -25,7 +25,10 @@ export function PhotoGallery({ initialIndex }: { initialIndex?: number }) {
   return (
     <LightboxRoot
       defaultOpen={initialIndex !== undefined}
-      defaultValue={initialIndex ?? 0}
+      defaultValue={
+        initialIndex !== undefined ? items[initialIndex]?.id : undefined
+      }
+      itemIds={items.map((item) => item.id)}
       scrollTriggerIntoView={[
         { type: "onChange", behavior: "instant" },
         { type: "onOpenComplete", behavior: "instant" },

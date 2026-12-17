@@ -1,6 +1,6 @@
 import * as T from "three";
 import type { Walker } from "./walking";
-import type { Lighting } from "./surfaces";
+import { closeTextureImage, type Lighting } from "./surfaces";
 import { glove, leg, sleeve, tailoring } from "./outfit";
 import { outfitMaterial } from "./outfit-material";
 
@@ -145,7 +145,7 @@ export function walkingBody(
       geometry.dispose();
     for (const texture of maps) {
       texture.dispose();
-      texture.image?.close?.();
+      closeTextureImage(texture.image);
     }
     boot.material.dispose();
   }

@@ -4,7 +4,7 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { applyDreamMaterials } from "./materials";
 import { cachedFetch, versionedUrl } from "./cache";
 import { base, detailManager, unpack } from "./detail";
-import { lighting, updateLights } from "./surfaces";
+import { closeTextureImage, lighting, updateLights } from "./surfaces";
 import { effects } from "./effects";
 import { atmosphere } from "./atmosphere";
 import {
@@ -60,7 +60,7 @@ function dispose(root: T.Object3D) {
   }
   for (const map of maps) {
     map.dispose();
-    map.image?.close?.();
+    closeTextureImage(map.image);
   }
 }
 export function makeWorld(

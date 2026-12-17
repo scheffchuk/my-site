@@ -487,6 +487,7 @@ function GallerySlide({
     >
       <Item
         index={index}
+        itemId={String(item.id ?? item.src)}
         caption={item.caption ?? item.alt}
         className={snug ? snugItemClass : undefined}
         aria-roledescription="slide"

@@ -44,10 +44,10 @@ export function PhotoMasonry() {
           ) : null}
         </p>
       </div>
-      {photos.map((photo, index) => (
+      {photos.map((photo) => (
         <LightboxTrigger
           key={photo.slug}
-          index={index}
+          itemId={photo.src}
           className="press-feedback border-border focus-visible:ring-ring focus-visible:ring-offset-background mb-2 block w-full cursor-zoom-in break-inside-avoid overflow-hidden rounded-lg border focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
         >
           {({ imageRef }) => (
