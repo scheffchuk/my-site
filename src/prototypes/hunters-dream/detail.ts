@@ -19,10 +19,35 @@ import {
   type FlowerChunk,
 } from "./flowers";
 import { bindFinishesAsync } from "./radiance";
-import { enhanced, type Lighting } from "./surfaces";
+import { closeTextureImage, enhanced, type Lighting } from "./surfaces";
 import type { Settings } from "./graphics";
 
 export const base = "/prototypes/hunters-dream/";
+
+function textureImageDimensions(image: unknown) {
+  if (!image || typeof image !== "object") return { width: 0, height: 0 };
+  const width =
+    "width" in image && typeof image.width === "number" ? image.width : 0;
+  const height =
+    "height" in image && typeof image.height === "number" ? image.height : 0;
+  return { width, height };
+}
+
+function textureImageByteLength(image: unknown) {
+  if (
+    image &&
+    typeof image === "object" &&
+    "data" in image &&
+    image.data &&
+    typeof image.data === "object" &&
+    "byteLength" in image.data &&
+    typeof image.data.byteLength === "number"
+  ) {
+    return image.data.byteLength;
+  }
+  const { width, height } = textureImageDimensions(image);
+  return width * height * 4;
+}
 export async function unpack(name: string, signal: AbortSignal) {
   const r = await cachedFetch(base + name, signal);
   if (!r.ok || !r.body) throw Error(name);
@@ -332,7 +357,7 @@ export function detailManager(
       if (disposed) {
         for (const t of decoded) {
           t.dispose();
-          t.image?.close?.();
+          closeTextureImage(t.image);
         }
         return;
       }
@@ -378,7 +403,7 @@ export function detailManager(
     job.pending = loadTexture
       .then((map) => {
         if (disposed) {
-          map.image?.close?.();
+          closeTextureImage(map.image);
           map.dispose();
           return;
         }
@@ -585,21 +610,23 @@ export function detailManager(
         ((light.grainMap.value?.image.data?.byteLength ?? 0) * 4) / 3,
       count = 0;
     for (const t of finishMaps) {
-      const len =
-        t.image?.data?.byteLength ??
-        (t.image?.width ?? 0) * (t.image?.height ?? 0) * 4;
-      bytes += (len * 4) / 3;
+      bytes += (textureImageByteLength(t.image) * 4) / 3;
     }
-    for (const t of defaults)
-      bytes += (t.image.width * t.image.height * 4 * 4) / 3;
+    for (const t of defaults) {
+      const { width, height } = textureImageDimensions(t.image);
+      bytes += (width * height * 4 * 4) / 3;
+    }
     for (const j of upgrades.values())
       if (j.texture) {
         count++;
         if (j.texture.mipmaps?.length) {
           for (const m of j.texture.mipmaps)
             bytes += (m as { data?: Uint8Array }).data?.byteLength ?? 0;
-        } else if (j.texture.image?.width && j.texture.image?.height) {
-          bytes += (j.texture.image.width * j.texture.image.height * 4 * 4) / 3;
+        } else {
+          const { width, height } = textureImageDimensions(j.texture.image);
+          if (width && height) {
+            bytes += (width * height * 4 * 4) / 3;
+          }
         }
       }
     return {
@@ -635,10 +662,10 @@ export function detailManager(
     for (const m of surfaces.values()) m.dispose();
     for (const t of finishMaps) {
       t.dispose();
-      t.image?.close?.();
+      closeTextureImage(t.image);
     }
     for (const job of upgrades.values()) {
-      job.texture?.image?.close?.();
+      closeTextureImage(job.texture?.image);
       job.texture?.dispose();
     }
   }
@@ -666,7 +693,7 @@ export function detailManager(
               (map) => map.userData.hasHeight || map.format === T.RGFormat,
             ).length
           : 0,
-        lightCells: (light.radiance.value?.image.data.byteLength ?? 0) / 4,
+        lightCells: (light.radiance.value?.image.data?.byteLength ?? 0) / 4,
         fallback: failed,
         batchedSectors: batchedSectors.size,
         batchGroups: batches.length,

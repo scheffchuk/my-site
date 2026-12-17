@@ -582,3 +582,14 @@ export function enhanced(source: T.ShaderMaterial, light: Lighting) {
   material.forceSinglePass = true;
   return material;
 }
+
+export function closeTextureImage(image: unknown) {
+  if (
+    image &&
+    typeof image === "object" &&
+    "close" in image &&
+    typeof image.close === "function"
+  ) {
+    image.close();
+  }
+}
