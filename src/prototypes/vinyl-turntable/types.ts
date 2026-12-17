@@ -5,6 +5,12 @@ export type DeckFinishId =
 
 export type SpeedPresetId = "33" | "45" | "78";
 
+export type VinylPressingStyle =
+  "solid" | "translucent" | "smoked" | "splatter";
+
+export type DeckControlId =
+  "startStop" | "speed33" | "speed45" | "cueLever" | "pitch";
+
 export type SynthPresetId = "midnight-study" | "glass-nocturne";
 
 export type RecordPresetId = "everything-in-its-right-place" | SynthPresetId;
@@ -21,6 +27,7 @@ export interface PressingCondition {
 export interface VinylDialKnobs {
   colorVinyl: boolean;
   vinylColor: string;
+  vinylStyle: VinylPressingStyle;
   deckFinish: DeckFinishId;
   speed: SpeedPresetId;
   volume: number;
@@ -132,15 +139,22 @@ export interface RenderFrameState {
   thp: number;
   al: number;
   zt: number;
+  ze: number;
+  xi: number;
+  cueUp: boolean;
   zoom: number;
   az: number;
   el: number;
   motor: boolean;
   rpm: number;
+  pitchPercent: number;
   isLightAppearance: boolean;
   colorVinyl: boolean;
   vinylColorRgb: [number, number, number];
+  vinylStyle: VinylPressingStyle;
   deckFinish: DeckFinishId;
+  pressedControl: DeckControlId | null;
+  timeSec: number;
 }
 
 export interface DeckFinishPalette {

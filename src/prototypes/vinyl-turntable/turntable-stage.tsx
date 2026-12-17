@@ -40,9 +40,11 @@ import { TurntableRenderer } from "./turntable-renderer";
 import type {
   CameraOrbitState,
   CutRecord,
+  DeckControlId,
   ModulationMap,
   PressingCondition,
   RecordPresetId,
+  SpeedPresetId,
   SynthPresetId,
   TrackMark,
   TurntableTelemetry,
@@ -63,10 +65,12 @@ interface TurntableStageProps {
   knobs: VinylDialKnobs;
   isDark: boolean;
   actionsRef: MutableRefObject<TurntableActions | null>;
+  onSpeedChange: (speed: SpeedPresetId) => void;
 }
 
 interface ActiveDrag {
-  type: "orbit" | "arm" | "platter" | "pinch";
+  type: "orbit" | "arm" | "platter" | "pinch" | "pitch" | "button";
+  controlId?: DeckControlId;
   x?: number;
   y?: number;
   x0?: number;
@@ -103,6 +107,7 @@ export function TurntableStage({
   knobs,
   isDark,
   actionsRef,
+  onSpeedChange,
 }: TurntableStageProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -120,6 +125,8 @@ export function TurntableStage({
   knobsRef.current = knobs;
   const isDarkRef = useRef(isDark);
   isDarkRef.current = isDark;
+  const onSpeedChangeRef = useRef(onSpeedChange);
+  onSpeedChangeRef.current = onSpeedChange;
 
   const vinylRgb = useMemo(
     () => hexToLinearRgb(knobs.vinylColor),
@@ -131,6 +138,9 @@ export function TurntableStage({
   const [webglError, setWebglError] = useState<string | null>(null);
   const [canvasReady, setCanvasReady] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [hoverControl, setHoverControl] = useState<"none" | "button" | "pitch">(
+    "none",
+  );
   const [powerState, setPowerState] = useState<"idle" | "busy" | "on">("idle");
   const [statusMessage, setStatusMessage] = useState("");
   const [activeRecordId, setActiveRecordId] = useState<
@@ -184,6 +194,8 @@ export function TurntableStage({
     catalogNo: string;
     cam: CameraOrbitState;
     tappedAt: number;
+    pitchPercent: number;
+    pressedControl: DeckControlId | null;
   }>({
     tel: null,
     tRecv: 0,
@@ -211,6 +223,8 @@ export function TurntableStage({
       resetting: false,
     },
     tappedAt: 0,
+    pitchPercent: 0,
+    pressedControl: null,
   });
 
   const postToWorklet = useCallback(
@@ -238,7 +252,7 @@ export function TurntableStage({
     });
     postToWorklet({
       t: "speed",
-      rpm: SPEED_RPM[k.speed],
+      rpm: SPEED_RPM[k.speed] * (1 + simRef.current.pitchPercent / 100),
     });
   }, [postToWorklet]);
 
@@ -758,21 +772,62 @@ export function TurntableStage({
       { signal },
     );
 
-    // Pointer interactions: orbit, pinch, tonearm drag, platter scratch, tap-to-cue
+    // Pointer interactions: 3D hardware controls, pitch fader, orbit, pinch, tonearm drag, platter scratch
     const touches = new Map<number, [number, number]>();
     let drag: ActiveDrag | null = null;
+    let lastHoverMode: "none" | "button" | "pitch" = "none";
+
+    const updatePitchFromPointer = (clientX: number, clientY: number) => {
+      const hit = renderer.pickHorizontalPlane(clientX, clientY, -0.017);
+      if (!hit) return;
+      // Track spans y = -0.06 (-8%) to y = -0.16 (+8%), centered at y = -0.11 (0%)
+      const raw = ((-0.11 - hit[1]) / 0.05) * 8;
+      const clamped = Math.max(-8, Math.min(8, raw));
+      const snapped = Math.abs(clamped) < 0.4 ? 0 : clamped;
+      simRef.current.pitchPercent = snapped;
+      postToWorklet({
+        t: "speed",
+        rpm: SPEED_RPM[knobsRef.current.speed] * (1 + snapped / 100),
+      });
+    };
+
     const armAngleAt = (p: [number, number]) => {
       const a = Math.atan2(p[1] - PIVOT_Y, p[0] - PIVOT_X);
       return a < 0 ? a + TAU : a;
     };
     const currentArmAngle = () => simRef.current.tel?.al ?? ARM_REST_ANGLE;
 
-    const finishDrag = () => {
+    const finishDrag = (cancelled = false) => {
       if (!drag) return;
-      if (drag.type === "arm") {
+      const s = simRef.current;
+      if (drag.type === "button") {
+        const control = drag.controlId;
+        s.pressedControl = null;
+        if (!cancelled && control) {
+          if (control === "startStop") {
+            if (!s.powered) {
+              void handlePowerOn();
+            } else {
+              setMotorState(!s.motor);
+            }
+          } else if (control === "speed33") {
+            onSpeedChangeRef.current("33");
+          } else if (control === "speed45") {
+            onSpeedChangeRef.current("45");
+          } else if (control === "cueLever") {
+            if (!s.powered) {
+              void handlePowerOn();
+            } else {
+              postToWorklet({ t: "cue", up: !s.cue });
+            }
+          }
+        }
+      } else if (drag.type === "pitch") {
+        s.pressedControl = null;
+      } else if (drag.type === "arm") {
         postToWorklet({ t: "hand", on: false });
       } else if (drag.type === "orbit" && drag.tap) {
-        simRef.current.tappedAt = performance.now();
+        s.tappedAt = performance.now();
       } else if (drag.type === "platter") {
         postToWorklet({ t: "platter", on: false });
         if (drag.startPoint) {
@@ -801,7 +856,7 @@ export function TurntableStage({
         touches.set(ev.pointerId, [ev.clientX, ev.clientY]);
         if (touches.size === 2) {
           if (drag) drag.tap = false;
-          finishDrag();
+          finishDrag(true);
           const pts = Array.from(touches.values());
           const a = pts[0]!;
           const b = pts[1]!;
@@ -814,19 +869,33 @@ export function TurntableStage({
           return;
         }
 
+        const s = simRef.current;
+        const primary = ev.button === 0 && !ev.shiftKey && !ev.altKey;
+        const hitControl = primary
+          ? renderer.pickControl(ev.clientX, ev.clientY)
+          : null;
+
+        if (hitControl === "pitch") {
+          drag = { type: "pitch", controlId: "pitch" };
+          s.pressedControl = "pitch";
+          updatePitchFromPointer(ev.clientX, ev.clientY);
+          setDragging(true);
+          return;
+        }
+        if (hitControl) {
+          drag = { type: "button", controlId: hitControl };
+          s.pressedControl = hitControl;
+          setDragging(true);
+          return;
+        }
+
         const pArm = renderer.pickHorizontalPlane(
           ev.clientX,
           ev.clientY,
           0.018,
         );
         const pDisc = renderer.pickHorizontalPlane(ev.clientX, ev.clientY, 0);
-        const s = simRef.current;
-        const canManipulate =
-          s.started &&
-          s.audioReady &&
-          ev.button === 0 &&
-          !ev.shiftKey &&
-          !ev.altKey;
+        const canManipulate = s.started && s.audioReady && primary;
 
         if (
           canManipulate &&
@@ -871,9 +940,27 @@ export function TurntableStage({
         if (touches.has(ev.pointerId)) {
           touches.set(ev.pointerId, [ev.clientX, ev.clientY]);
         }
-        if (!drag) return;
+        if (!drag) {
+          if (ev.pointerType === "mouse") {
+            const hovered = renderer.pickControl(ev.clientX, ev.clientY);
+            const nextMode: "none" | "button" | "pitch" =
+              hovered === "pitch" ? "pitch" : hovered ? "button" : "none";
+            if (nextMode !== lastHoverMode) {
+              lastHoverMode = nextMode;
+              setHoverControl(nextMode);
+            }
+          }
+          return;
+        }
         const cam = simRef.current.cam;
-        if (drag.type === "pinch") {
+        if (drag.type === "pitch") {
+          updatePitchFromPointer(ev.clientX, ev.clientY);
+        } else if (drag.type === "button") {
+          // Keep pressed visual feedback while pointer stays over the hardware control
+          const over = renderer.pickControl(ev.clientX, ev.clientY);
+          simRef.current.pressedControl =
+            over === drag.controlId ? drag.controlId! : null;
+        } else if (drag.type === "pinch") {
           const pts = Array.from(touches.values());
           if (pts.length >= 2) {
             const a = pts[0]!;
@@ -937,12 +1024,31 @@ export function TurntableStage({
       { signal },
     );
 
-    const onPointerEnd = (ev: PointerEvent) => {
+    const onPointerUp = (ev: PointerEvent) => {
       touches.delete(ev.pointerId);
-      finishDrag();
+      finishDrag(false);
     };
-    canvas.addEventListener("pointerup", onPointerEnd, { signal });
-    canvas.addEventListener("pointercancel", onPointerEnd, { signal });
+    const onPointerCancel = (ev: PointerEvent) => {
+      touches.delete(ev.pointerId);
+      finishDrag(true);
+    };
+    canvas.addEventListener("pointerup", onPointerUp, { signal });
+    canvas.addEventListener("pointercancel", onPointerCancel, { signal });
+
+    // Double-click the pitch fader to snap cleanly back to 0% quartz lock
+    canvas.addEventListener(
+      "dblclick",
+      (ev) => {
+        if (renderer.pickControl(ev.clientX, ev.clientY) === "pitch") {
+          simRef.current.pitchPercent = 0;
+          postToWorklet({
+            t: "speed",
+            rpm: SPEED_RPM[knobsRef.current.speed],
+          });
+        }
+      },
+      { signal },
+    );
 
     const onTapGesture = () => {
       const s = simRef.current;
@@ -1020,19 +1126,27 @@ export function TurntableStage({
       }
 
       const currentKnobs = knobsRef.current;
+      const nowSec = performance.now() / 1000;
       renderer.draw({
         thp: t ? t.thp + t.wp * dt : 0,
         al: t ? t.al : ARM_REST_ANGLE,
         zt: t ? t.zb + t.ze : 5e-3,
+        ze: t ? t.ze : 0,
+        xi: t ? t.xi : 0,
+        cueUp: s.cue,
         zoom: cam.zoom,
         az: cam.az,
         el: cam.el,
         motor: s.motor,
-        rpm: SPEED_RPM[currentKnobs.speed],
+        rpm: SPEED_RPM[currentKnobs.speed] * (1 + s.pitchPercent / 100),
+        pitchPercent: s.pitchPercent,
         isLightAppearance: !isDarkRef.current,
         colorVinyl: currentKnobs.colorVinyl,
         vinylColorRgb: vinylRgbRef.current,
+        vinylStyle: currentKnobs.vinylStyle,
         deckFinish: currentKnobs.deckFinish,
+        pressedControl: s.pressedControl,
+        timeSec: nowSec,
       });
 
       if (!firstFrameDrawn) {
@@ -1194,7 +1308,8 @@ export function TurntableStage({
         className={styles.canvas}
         data-ready={canvasReady ? "true" : "false"}
         data-dragging={dragging ? "true" : "false"}
-        aria-label="Interactive 3D vinyl record player. Drag to orbit, scroll to zoom, drag the tonearm or spin the record to scratch."
+        data-hover-control={hoverControl}
+        aria-label="Interactive 3D vinyl record player. Drag to orbit, scroll to zoom, click deck buttons or drag the pitch fader, drag the tonearm, or spin the record to scratch."
       />
       <div className={styles.vignette} aria-hidden="true" />
 

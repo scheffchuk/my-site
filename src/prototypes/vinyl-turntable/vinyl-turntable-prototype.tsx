@@ -11,6 +11,7 @@ import type {
   SpeedPresetId,
   StylusProfileId,
   VinylDialKnobs,
+  VinylPressingStyle,
 } from "./types";
 
 function parseDeckFinish(value: string): DeckFinishId {
@@ -28,6 +29,12 @@ function parseSpeed(value: string): SpeedPresetId {
 
 function parseStylus(value: string): StylusProfileId {
   return value === "conical" || value === "microline" ? value : "elliptical";
+}
+
+function parseVinylStyle(value: string): VinylPressingStyle {
+  return value === "solid" || value === "smoked" || value === "splatter"
+    ? value
+    : "translucent";
 }
 
 export default function VinylTurntablePrototype() {
@@ -52,6 +59,16 @@ export default function VinylTurntablePrototype() {
         type: "color",
         default: DEFAULT_VINYL_KNOBS.vinylColor,
         allowGradient: false,
+      },
+      vinylStyle: {
+        type: "select",
+        options: [
+          { value: "translucent", label: "Translucent" },
+          { value: "solid", label: "Solid PVC" },
+          { value: "smoked", label: "Smoked Marble" },
+          { value: "splatter", label: "Splatter Wax" },
+        ],
+        default: DEFAULT_VINYL_KNOBS.vinylStyle,
       },
       deckFinish: {
         type: "select",
@@ -136,6 +153,7 @@ export default function VinylTurntablePrototype() {
   const knobs: VinylDialKnobs = {
     colorVinyl: raw.colorVinyl,
     vinylColor: raw.vinylColor,
+    vinylStyle: parseVinylStyle(raw.vinylStyle),
     deckFinish: parseDeckFinish(raw.deckFinish),
     speed: parseSpeed(raw.speed),
     volume: raw.volume,
@@ -156,7 +174,12 @@ export default function VinylTurntablePrototype() {
 
   return (
     <>
-      <TurntableStage knobs={knobs} isDark={isDark} actionsRef={actionsRef} />
+      <TurntableStage
+        knobs={knobs}
+        isDark={isDark}
+        actionsRef={actionsRef}
+        onSpeedChange={(speed) => controller.setValues({ speed })}
+      />
       <DialRoot
         productionEnabled
         position="bottom-right"

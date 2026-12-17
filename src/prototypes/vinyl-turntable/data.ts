@@ -7,6 +7,7 @@ import type {
   SpeedPresetId,
   StylusProfileId,
   VinylDialKnobs,
+  VinylPressingStyle,
 } from "./types";
 
 export const TAU = Math.PI * 2;
@@ -63,6 +64,7 @@ export const DEFAULT_PRESSING_CONDITION: PressingCondition = {
 export const DEFAULT_VINYL_KNOBS: VinylDialKnobs = {
   colorVinyl: false,
   vinylColor: "#b91c1c",
+  vinylStyle: "translucent",
   deckFinish: "obsidian",
   speed: "33",
   volume: 0.85,
@@ -226,10 +228,17 @@ export function createRandomVinylKnobs() {
     "conical",
     "microline",
   ];
-  const colorVinyl = Math.random() > 0.25;
+  const styles: readonly VinylPressingStyle[] = [
+    "solid",
+    "translucent",
+    "smoked",
+    "splatter",
+  ];
+  const colorVinyl = Math.random() > 0.2;
   return {
     colorVinyl,
     vinylColor: pick(COLORED_VINYL_SWATCHES),
+    vinylStyle: pick(styles),
     deckFinish: pick(finishes),
     speed: "33" as SpeedPresetId,
     cartridge: {

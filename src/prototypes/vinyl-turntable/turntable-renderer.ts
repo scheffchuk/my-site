@@ -1,3 +1,8 @@
+import * as THREE from "three";
+import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import {
   DECK_FINISH_PALETTES,
   DISC_RADIUS,
@@ -24,46 +29,56 @@ import {
   buildLatheProfile,
   buildPolarAnnulus,
   buildSweptTube,
-  compileProgram,
-  mat4Chain,
-  mat4Identity,
-  mat4LookAt,
-  mat4Multiply,
-  mat4Ortho,
-  mat4Perspective,
-  mat4RotateY,
-  mat4RotateZ,
-  mat4Translate,
   mergeMeshParts,
   reorientZtoX,
   sampleCubicBezier,
-  uploadMesh,
-  type CameraBasis,
-  type GpuMesh,
-  type GpuProgram,
+  toBufferGeometry,
+  type RawMeshData,
+  type Vec3,
 } from "./mesh-builders";
 import {
-  DECK_FRAGMENT_SHADER,
-  DECK_VERTEX_SHADER,
+  buildStudioEnvironment,
+  createDeckPlateTextures,
+  createDeckSilkscreenTexture,
+  createRadialBrushedTexture,
+  createStrobeRimTextures,
+  createTableContactAoTexture,
   DISC_FRAGMENT_SHADER,
   DISC_VERTEX_SHADER,
+  FILL_LIGHT_DIR,
   KEY_LIGHT_DIR,
-  SHADOW_FRAGMENT_SHADER,
+  RIM_LIGHT_DIR,
 } from "./shaders";
-import type { CutRecord, ModulationMap, RenderFrameState } from "./types";
+import type {
+  CutRecord,
+  DeckControlId,
+  DeckFinishId,
+  ModulationMap,
+  RenderFrameState,
+  VinylPressingStyle,
+} from "./types";
 
 const PIVOT_HEIGHT = 0.03;
 const DECK_TOP_Z = -0.022;
 const TABLE_Z = -0.08;
-const CAMERA_FOV = (30 * Math.PI) / 180;
+const CAMERA_FOV_DEG = 30;
 const SHADOW_SIZE = 2048;
+
+const PITCH_CENTER_Y = -0.11;
+const PITCH_HALF_TRAVEL = 0.05; // y = -0.06 (-8%) to y = -0.16 (+8%)
 
 const COS_BETA = Math.cos(HEADSHELL_OFFSET);
 const SIN_BETA = Math.sin(HEADSHELL_OFFSET);
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const clamp = (v: number, lo: number, hi: number) =>
+  Math.max(lo, Math.min(hi, v));
+const smoothstep = (edge0: number, edge1: number, x: number) => {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+};
 
-const ARM_END: [number, number, number] = [
+const ARM_END: Vec3 = [
   TONEARM_LENGTH - 0.04 * COS_BETA,
   0.04 * SIN_BETA,
   -0.0125,
@@ -78,101 +93,529 @@ const ARM_PATH = sampleCubicBezier(
 const ARM_REST_PT = ARM_PATH[20]!;
 
 const STROBE_POS: [number, number] = [-0.158, -0.16];
-const STROBE_LAMP_POS: [number, number, number] = [
+const STROBE_LAMP_POS: Vec3 = [
   STROBE_POS[0] + 0.7026 * 0.024,
   STROBE_POS[1] + 0.7115 * 0.024,
   -0.013,
 ];
 
-const CHROME_ALBEDO: [number, number, number] = [0.62, 0.63, 0.66];
-const RUBBER_BLACK: [number, number, number] = [0.012, 0.012, 0.013];
-const AMBER_LED: [number, number, number] = [1.0, 0.55, 0.12];
-const GREEN_LED: [number, number, number] = [0.2, 1.0, 0.35];
-const ZERO_VEC3: [number, number, number] = [0, 0, 0];
+const DARK_BG_COLOR = new THREE.Color(0x101114);
+const LIGHT_BG_COLOR = new THREE.Color(0xdeddd9);
 
-interface DiscGpuMeta {
-  rMin: number;
-  rMax: number;
-  rows: number;
-  revEnd: number;
-  warp: Float32Array;
-  scratches: Float32Array;
-  scratchCount: number;
-  dust: number;
-  ecc: [number, number];
+const VINYL_STYLE_INDEX: Record<VinylPressingStyle, number> = {
+  solid: 0,
+  translucent: 1,
+  smoked: 2,
+  splatter: 3,
+};
+
+const setLinearRgb = (
+  target: THREE.Color,
+  rgb: readonly [number, number, number],
+  scale = 1,
+) => {
+  target.setRGB(rgb[0] * scale, rgb[1] * scale, rgb[2] * scale);
+};
+
+// Attenuate studio IBL inside key-light shadows so metallic deck surfaces show grounded cast shadows
+function applyStudioShadowOcclusion(mat: THREE.MeshPhysicalMaterial): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <lights_fragment_end>",
+      `#include <lights_fragment_end>
+      #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+        if ( receiveShadow ) {
+          float studioKeySh = getShadow(
+            directionalShadowMap[ 0 ],
+            directionalLightShadows[ 0 ].shadowMapSize,
+            directionalLightShadows[ 0 ].shadowIntensity,
+            directionalLightShadows[ 0 ].shadowBias,
+            directionalLightShadows[ 0 ].shadowRadius,
+            vDirectionalShadowCoord[ 0 ]
+          );
+          reflectedLight.indirectSpecular *= mix( 0.38, 1.0, studioKeySh );
+          reflectedLight.indirectDiffuse *= mix( 0.68, 1.0, studioKeySh );
+        }
+      #endif`,
+    );
+  };
+  mat.customProgramCacheKey = () => "vinyl-studio-shadow-occlusion";
 }
 
-interface ActiveCamera extends CameraBasis {
-  eye: [number, number, number];
-  aspect: number;
-  viewProj: Float32Array;
-}
-
-interface DrawEntry {
-  mesh: GpuMesh;
-  model: Float32Array;
-  albedo: [number, number, number];
-  roughness: number;
-  metallic: number;
-  mode: number;
-  emissive: [number, number, number];
+interface ManagedMaterials {
+  floor: THREE.MeshStandardMaterial;
+  contactShadow: THREE.MeshBasicMaterial;
+  silkscreen: THREE.MeshBasicMaterial;
+  body: THREE.MeshStandardMaterial;
+  plate: THREE.MeshPhysicalMaterial;
+  platter: THREE.MeshPhysicalMaterial;
+  buttons: THREE.MeshStandardMaterial;
+  tower: THREE.MeshStandardMaterial;
+  armTube: THREE.MeshStandardMaterial;
+  shell: THREE.MeshStandardMaterial;
+  holder: THREE.MeshStandardMaterial;
+  strobe: THREE.MeshStandardMaterial;
+  lens: THREE.MeshStandardMaterial;
+  ledStart: THREE.MeshStandardMaterial;
+  led33: THREE.MeshStandardMaterial;
+  led45: THREE.MeshStandardMaterial;
+  ledPitch: THREE.MeshStandardMaterial;
+  discEdge: THREE.MeshPhysicalMaterial;
+  discSurface: THREE.ShaderMaterial;
 }
 
 export class TurntableRenderer {
-  private readonly gl: WebGL2RenderingContext;
+  private readonly renderer: THREE.WebGLRenderer;
   private readonly canvas: HTMLCanvasElement;
-  private readonly deckProg: GpuProgram;
-  private readonly discProg: GpuProgram;
-  private readonly shadowProg: GpuProgram;
-  private readonly meshes: Record<string, GpuMesh>;
-  private readonly textures: {
-    lut: WebGLTexture;
-    mod: WebGLTexture;
-    label: WebGLTexture;
-    shadow: WebGLTexture;
-  };
-  private readonly shadowFbo: WebGLFramebuffer;
-  private readonly lightViewProj: Float32Array;
-  private discMeta: DiscGpuMeta | null = null;
-  private activeCam: ActiveCamera | null = null;
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly fog: THREE.Fog;
+
+  private readonly composer: EffectComposer;
+  private readonly bokehPass: BokehPass;
+  private readonly outputPass: OutputPass;
+  private readonly composerTarget: THREE.WebGLRenderTarget;
+
+  private readonly darkEnvTex: THREE.Texture;
+  private readonly lightEnvTex: THREE.Texture;
+  private readonly keyLight: THREE.DirectionalLight;
+  private readonly fillLight: THREE.DirectionalLight;
+  private readonly hemiLight: THREE.HemisphereLight;
+  private readonly strobeLight: THREE.PointLight;
+
+  private readonly platterGroup: THREE.Group;
+  private readonly discGroup: THREE.Group;
+  private readonly discEdgeMesh: THREE.Mesh;
+  private readonly discSurfaceMesh: THREE.Mesh;
+  private readonly armGroup: THREE.Group;
+  private readonly cantileverGroup: THREE.Group;
+
+  // Interactive 3D hardware controls
+  private readonly startStopGroup: THREE.Group;
+  private readonly btn33Group: THREE.Group;
+  private readonly btn45Group: THREE.Group;
+  private readonly pitchKnobGroup: THREE.Group;
+  private readonly cueLeverGroup: THREE.Group;
+  private readonly interactiveControls: THREE.Object3D[] = [];
+  private cueTilt = 1; // 1 = cue up, 0 = cue down
+
+  private readonly mats: ManagedMaterials;
+
+  private lutTex: THREE.DataTexture;
+  private modTex: THREE.DataTexture;
+  private labelTex: THREE.CanvasTexture | null = null;
+  private hasRecord = false;
+  private discEcc: [number, number] = [0, 0];
+
+  private lastFinish: DeckFinishId | null = null;
+  private lastAppearanceLight: boolean | null = null;
+  private lastCanvasWidth = 0;
+  private lastCanvasHeight = 0;
   private disposed = false;
 
+  // Reusable picking & focus scratch objects (zero per-frame allocation)
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly ndc = new THREE.Vector2();
+  private readonly pickPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+  private readonly pickHit = new THREE.Vector3();
+  private readonly stylusVec = new THREE.Vector3();
+
   constructor(canvas: HTMLCanvasElement) {
-    const gl = canvas.getContext("webgl2", {
+    this.canvas = canvas;
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
       antialias: true,
       alpha: false,
       powerPreference: "high-performance",
     });
-    if (!gl) {
-      throw new Error("WebGL2 context unavailable");
-    }
-    this.gl = gl;
-    this.canvas = canvas;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
-    this.deckProg = compileProgram(
-      gl,
-      DECK_VERTEX_SHADER,
-      DECK_FRAGMENT_SHADER,
-    );
-    this.discProg = compileProgram(
-      gl,
-      DISC_VERTEX_SHADER,
-      DISC_FRAGMENT_SHADER,
-    );
-    this.shadowProg = compileProgram(
-      gl,
-      DECK_VERTEX_SHADER,
-      SHADOW_FRAGMENT_SHADER,
+    const maxAnisotropy = Math.min(
+      8,
+      this.renderer.capabilities.getMaxAnisotropy(),
     );
 
-    const mesh = (d: Float32Array) => uploadMesh(gl, d);
+    this.scene = new THREE.Scene();
+    this.scene.background = DARK_BG_COLOR.clone();
+    this.fog = new THREE.Fog(DARK_BG_COLOR.getHex(), 1.9, 6.2);
+    this.scene.fog = this.fog;
+
+    this.camera = new THREE.PerspectiveCamera(
+      CAMERA_FOV_DEG,
+      16 / 9,
+      0.05,
+      150,
+    );
+    this.camera.up.set(0, 0, 1);
+
+    // Macro bokeh DoF composer (engaged smoothly only when zoomed toward the stylus)
+    const initW = Math.max(1, canvas.clientWidth || 1280);
+    const initH = Math.max(1, canvas.clientHeight || 800);
+    this.composerTarget = new THREE.WebGLRenderTarget(initW, initH, {
+      type: THREE.HalfFloatType,
+      samples: 4,
+    });
+    this.composer = new EffectComposer(this.renderer, this.composerTarget);
+    this.composer.setPixelRatio(dpr);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bokehPass = new BokehPass(this.scene, this.camera, {
+      focus: 0.25,
+      aperture: 0.002,
+      maxblur: 0.008,
+    });
+    this.composer.addPass(this.bokehPass);
+    this.outputPass = new OutputPass();
+    this.composer.addPass(this.outputPass);
+
+    // Pre-bake dark studio & light gallery PMREM softbox reflections
+    this.darkEnvTex = buildStudioEnvironment(this.renderer, false);
+    this.lightEnvTex = buildStudioEnvironment(this.renderer, true);
+    this.scene.environment = this.darkEnvTex;
+    this.scene.environmentIntensity = 0.88;
+
+    // Studio lighting rig (Z-up)
+    const keyTarget = new THREE.Object3D();
+    keyTarget.position.set(0.04, 0, -0.02);
+    this.scene.add(keyTarget);
+
+    this.keyLight = new THREE.DirectionalLight(0xfff4e4, 2.75);
+    this.keyLight.position.set(
+      0.04 + KEY_LIGHT_DIR[0] * 1.4,
+      KEY_LIGHT_DIR[1] * 1.4,
+      -0.02 + KEY_LIGHT_DIR[2] * 1.4,
+    );
+    this.keyLight.target = keyTarget;
+    this.keyLight.castShadow = true;
+    this.keyLight.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
+    this.keyLight.shadow.camera.left = -0.36;
+    this.keyLight.shadow.camera.right = 0.36;
+    this.keyLight.shadow.camera.top = 0.36;
+    this.keyLight.shadow.camera.bottom = -0.36;
+    this.keyLight.shadow.camera.near = 0.85;
+    this.keyLight.shadow.camera.far = 1.95;
+    this.keyLight.shadow.bias = -0.00012;
+    this.keyLight.shadow.normalBias = 0.00035;
+    this.keyLight.shadow.radius = 1.2;
+    this.scene.add(this.keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0xd2e1fa, 0.95);
+    rimLight.position.set(
+      RIM_LIGHT_DIR[0] * 1.5,
+      RIM_LIGHT_DIR[1] * 1.5,
+      RIM_LIGHT_DIR[2] * 1.5,
+    );
+    this.scene.add(rimLight);
+
+    this.fillLight = new THREE.DirectionalLight(0xdbe2ee, 0.2);
+    this.fillLight.position.set(
+      FILL_LIGHT_DIR[0] * 1.5,
+      FILL_LIGHT_DIR[1] * 1.5,
+      FILL_LIGHT_DIR[2] * 1.5,
+    );
+    this.scene.add(this.fillLight);
+
+    this.hemiLight = new THREE.HemisphereLight(0x1f2330, 0x0a0a0d, 0.3);
+    this.hemiLight.position.set(0, 0, 1);
+    this.scene.add(this.hemiLight);
+
+    this.strobeLight = new THREE.PointLight(0xff280e, 0, 0.22, 2);
+    this.strobeLight.position.set(
+      STROBE_LAMP_POS[0],
+      STROBE_LAMP_POS[1],
+      STROBE_LAMP_POS[2],
+    );
+    this.scene.add(this.strobeLight);
+
+    // Procedural PBR surface detail textures
+    const strobeTextures = createStrobeRimTextures(maxAnisotropy);
+    const plateTextures = createDeckPlateTextures(maxAnisotropy);
+    const silkscreenTex = createDeckSilkscreenTexture(maxAnisotropy);
+    const radialBrushedTex = createRadialBrushedTexture(maxAnisotropy);
+    const contactShadowTex = createTableContactAoTexture(maxAnisotropy);
+
+    // Placeholder 1x1 DataTextures until setRecord() runs
+    this.lutTex = new THREE.DataTexture(
+      new Float32Array([0]),
+      1,
+      1,
+      THREE.RedFormat,
+      THREE.FloatType,
+    );
+    this.lutTex.internalFormat = "R32F";
+    this.lutTex.minFilter = THREE.NearestFilter;
+    this.lutTex.magFilter = THREE.NearestFilter;
+    this.lutTex.generateMipmaps = false;
+    this.lutTex.needsUpdate = true;
+
+    this.modTex = new THREE.DataTexture(
+      new Uint8Array([0]),
+      1,
+      1,
+      THREE.RedFormat,
+      THREE.UnsignedByteType,
+    );
+    this.modTex.minFilter = THREE.LinearFilter;
+    this.modTex.magFilter = THREE.LinearFilter;
+    this.modTex.generateMipmaps = false;
+    this.modTex.needsUpdate = true;
+
+    // Materials
+    const chromeMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color().setRGB(0.62, 0.63, 0.66),
+      roughness: 0.16,
+      metalness: 1.0,
+    });
+    const chromeBrushedMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color().setRGB(0.62, 0.63, 0.66),
+      roughness: 0.18,
+      metalness: 1.0,
+      bumpMap: radialBrushedTex,
+      bumpScale: 0.00035,
+    });
+    const rubberMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color().setRGB(0.012, 0.012, 0.013),
+      roughness: 0.82,
+      metalness: 0.0,
+    });
+    const slipmatMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color().setRGB(0.01, 0.01, 0.011),
+      roughness: 0.92,
+      metalness: 0.0,
+    });
+    const slotMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color().setRGB(0.004, 0.004, 0.005),
+      roughness: 0.28,
+      metalness: 0.0,
+    });
+    const weightMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color().setRGB(0.022, 0.022, 0.024),
+      roughness: 0.42,
+      metalness: 0.72,
+    });
+    const indexLineMat = new THREE.MeshBasicMaterial({
+      color: 0xf4f4f0,
+    });
+    const strobeRimMat = new THREE.MeshStandardMaterial({
+      map: strobeTextures.map,
+      roughnessMap: strobeTextures.roughnessMap,
+      bumpMap: strobeTextures.bumpMap,
+      bumpScale: 0.0009,
+      roughness: 1.0,
+      metalness: 0.92,
+    });
+
+    const discUniforms = THREE.UniformsUtils.merge([
+      THREE.UniformsLib.lights,
+      {
+        uWarpHarmonics: {
+          value: [
+            new THREE.Vector3(),
+            new THREE.Vector3(),
+            new THREE.Vector3(),
+          ],
+        },
+        uRadiusLut: { value: null },
+        uModulationTex: { value: null },
+        uLabelTex: { value: null },
+        uRadiusMin: { value: LOCK_GROOVE_RADIUS - 0.002 },
+        uRadiusMax: { value: LEADIN_RADIUS + 0.002 },
+        uModRows: { value: 1 },
+        uRevEnd: { value: 1 },
+        uGrooveHalfWidth: { value: GROOVE_HALF_WIDTH },
+        uDustLevel: { value: 0.25 },
+        uScratches: {
+          value: Array.from({ length: 12 }, () => new THREE.Vector4()),
+        },
+        uScratchCount: { value: 0 },
+        uVinylColor: { value: new THREE.Vector3(0.48, 0.015, 0.015) },
+        uColorBlend: { value: 0 },
+        uVinylStyle: { value: 1 },
+        uStrobeLamp: {
+          value: new THREE.Vector4(
+            STROBE_LAMP_POS[0],
+            STROBE_LAMP_POS[1],
+            STROBE_LAMP_POS[2],
+            0,
+          ),
+        },
+        uStudioLight: { value: 0 },
+        uSkipOutputTransform: { value: 0 },
+      },
+    ]);
+    discUniforms.uRadiusLut!.value = this.lutTex;
+    discUniforms.uModulationTex!.value = this.modTex;
+
+    const discSurfaceMat = new THREE.ShaderMaterial({
+      uniforms: discUniforms,
+      vertexShader: DISC_VERTEX_SHADER,
+      fragmentShader: DISC_FRAGMENT_SHADER,
+      lights: true,
+    });
+
+    this.mats = {
+      floor: new THREE.MeshStandardMaterial({
+        color: new THREE.Color().setRGB(0.02, 0.02, 0.023),
+        roughness: 0.68,
+        metalness: 0.0,
+      }),
+      contactShadow: new THREE.MeshBasicMaterial({
+        map: contactShadowTex,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.85,
+      }),
+      silkscreen: new THREE.MeshBasicMaterial({
+        map: silkscreenTex,
+        color: new THREE.Color(0xf2f2ef),
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.72,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      }),
+      body: new THREE.MeshStandardMaterial({
+        roughness: 0.62,
+        metalness: 0.0,
+      }),
+      plate: new THREE.MeshPhysicalMaterial({
+        roughness: 0.46,
+        metalness: 0.75,
+        clearcoat: 0.08,
+        clearcoatRoughness: 0.45,
+        aoMap: plateTextures.aoMap,
+        aoMapIntensity: 0.75,
+        bumpMap: plateTextures.bumpMap,
+        bumpScale: 0.00028,
+      }),
+      platter: new THREE.MeshPhysicalMaterial({
+        roughness: 0.34,
+        metalness: 1.0,
+        bumpMap: radialBrushedTex,
+        bumpScale: 0.00045,
+        clearcoat: 0.06,
+        clearcoatRoughness: 0.3,
+      }),
+      buttons: new THREE.MeshStandardMaterial({
+        roughness: 0.42,
+        metalness: 0.3,
+      }),
+      tower: new THREE.MeshStandardMaterial({
+        roughness: 0.38,
+        metalness: 0.6,
+      }),
+      armTube: new THREE.MeshStandardMaterial({
+        roughness: 0.16,
+        metalness: 1.0,
+      }),
+      shell: new THREE.MeshStandardMaterial({
+        roughness: 0.4,
+        metalness: 0.2,
+      }),
+      holder: new THREE.MeshStandardMaterial({
+        roughness: 0.42,
+        metalness: 0.0,
+      }),
+      strobe: new THREE.MeshStandardMaterial({
+        roughness: 0.4,
+        metalness: 0.5,
+      }),
+      lens: new THREE.MeshStandardMaterial({
+        color: new THREE.Color().setRGB(0.15, 0.01, 0.01),
+        roughness: 0.25,
+        metalness: 0.0,
+        emissive: new THREE.Color(0x000000),
+      }),
+      ledStart: new THREE.MeshStandardMaterial({
+        color: new THREE.Color().setRGB(0.05, 0.03, 0.01),
+        roughness: 0.3,
+        metalness: 0.0,
+        emissive: new THREE.Color(0x000000),
+      }),
+      led33: new THREE.MeshStandardMaterial({
+        color: new THREE.Color().setRGB(0.05, 0.03, 0.01),
+        roughness: 0.3,
+        metalness: 0.0,
+        emissive: new THREE.Color(0x000000),
+      }),
+      led45: new THREE.MeshStandardMaterial({
+        color: new THREE.Color().setRGB(0.05, 0.03, 0.01),
+        roughness: 0.3,
+        metalness: 0.0,
+        emissive: new THREE.Color(0x000000),
+      }),
+      ledPitch: new THREE.MeshStandardMaterial({
+        color: new THREE.Color().setRGB(0.01, 0.05, 0.02),
+        roughness: 0.3,
+        metalness: 0.0,
+        emissive: new THREE.Color().setRGB(0.44, 2.2, 0.77),
+      }),
+      discEdge: new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color().setRGB(0.008, 0.008, 0.008),
+        roughness: 0.18,
+        metalness: 0.0,
+        clearcoat: 0.55,
+        clearcoatRoughness: 0.18,
+      }),
+      discSurface: discSurfaceMat,
+    };
+
+    applyStudioShadowOcclusion(this.mats.plate);
+    applyStudioShadowOcclusion(this.mats.platter);
+
+    // Geometry assembly helpers
     const offset = (
-      d: Float32Array,
+      d: RawMeshData,
       x: number,
       y: number,
       z = 0,
-    ): [Float32Array, [number, number, number]] => [d, [x, y, z]];
+    ): [RawMeshData, Vec3] => [d, [x, y, z]];
 
+    const addPart = (
+      parent: THREE.Object3D,
+      data: RawMeshData,
+      material: THREE.Material,
+      castShadow = true,
+      receiveShadow = true,
+    ): THREE.Mesh => {
+      const m = new THREE.Mesh(toBufferGeometry(data), material);
+      m.castShadow = castShadow;
+      m.receiveShadow = receiveShadow;
+      parent.add(m);
+      return m;
+    };
+
+    const registerControl = (obj: THREE.Object3D, id: DeckControlId) => {
+      obj.userData.controlId = id;
+      obj.traverse((child) => {
+        child.userData.controlId = id;
+      });
+      this.interactiveControls.push(obj);
+    };
+
+    // Studio tabletop + grounded contact shadow decal
+    const floorMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(40, 40),
+      this.mats.floor,
+    );
+    floorMesh.position.set(0.04, 0, TABLE_Z);
+    floorMesh.receiveShadow = true;
+    this.scene.add(floorMesh);
+
+    const contactMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.0, 1.0),
+      this.mats.contactShadow,
+    );
+    contactMesh.position.set(0.0425, 0, TABLE_Z + 0.0003);
+    this.scene.add(contactMesh);
+
+    // Static plinth, feet, plate, silkscreen legends
     const foot = buildLatheProfile(
       [
         [0, TABLE_Z],
@@ -184,6 +627,124 @@ export class TurntableRenderer {
       ],
       32,
     );
+    addPart(
+      this.scene,
+      mergeMeshParts(
+        offset(foot, -0.15, -0.155),
+        offset(foot, 0.235, -0.155),
+        offset(foot, -0.15, 0.155),
+        offset(foot, 0.235, 0.155),
+      ),
+      rubberMat,
+    );
+
+    addPart(
+      this.scene,
+      buildChamferedBox(-0.185, -0.19, 0.27, 0.19, -0.062, -0.03, 0.014, 0.002),
+      this.mats.body,
+    );
+
+    addPart(
+      this.scene,
+      buildChamferedBox(
+        -0.183,
+        -0.188,
+        0.268,
+        0.188,
+        -0.03,
+        DECK_TOP_Z,
+        0.012,
+        0.0018,
+      ),
+      this.mats.plate,
+    );
+
+    // Silk-screened hardware legends flush on top deck plate
+    const silkscreenMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.268 - -0.183, 0.188 - -0.188),
+      this.mats.silkscreen,
+    );
+    silkscreenMesh.position.set((-0.183 + 0.268) / 2, 0, DECK_TOP_Z + 0.00018);
+    this.scene.add(silkscreenMesh);
+
+    addPart(
+      this.scene,
+      buildLatheProfile(
+        [
+          [0.0036, -0.003],
+          [0.0036, 0.009],
+          [0.003, 0.0108],
+          [0.0015, 0.0115],
+          [0, 0.0115],
+        ],
+        24,
+      ),
+      chromeBrushedMat,
+    );
+
+    addPart(
+      this.scene,
+      mergeMeshParts(
+        offset(
+          buildLatheProfile(
+            [
+              [0.019, DECK_TOP_Z],
+              [0.019, -0.006],
+              [0.0175, -0.0045],
+              [0, -0.0045],
+            ],
+            32,
+          ),
+          STROBE_POS[0],
+          STROBE_POS[1],
+        ),
+      ),
+      this.mats.strobe,
+    );
+
+    const lensMesh = addPart(
+      this.scene,
+      buildBox(-0.0015, -0.006, -0.018, 0.0015, 0.006, -0.008),
+      this.mats.lens,
+      false,
+      false,
+    );
+    lensMesh.position.set(
+      STROBE_POS[0] + 0.7026 * 0.0185,
+      STROBE_POS[1] + 0.7115 * 0.0185,
+      0,
+    );
+    lensMesh.rotation.z = 0.7917;
+
+    // Rear dust-cover hinge brackets (static)
+    addPart(
+      this.scene,
+      mergeMeshParts(
+        buildChamferedBox(
+          -0.125,
+          0.172,
+          -0.085,
+          0.1885,
+          DECK_TOP_Z,
+          DECK_TOP_Z + 0.011,
+          0.002,
+          0.001,
+        ),
+        buildChamferedBox(
+          0.13,
+          0.172,
+          0.17,
+          0.1885,
+          DECK_TOP_Z,
+          DECK_TOP_Z + 0.011,
+          0.002,
+          0.001,
+        ),
+      ),
+      this.mats.buttons,
+    );
+
+    // Interactive hardware buttons & LEDs
     const ledCap = buildLatheProfile(
       [
         [0.0016, 0],
@@ -191,6 +752,142 @@ export class TurntableRenderer {
         [0, 0.0006],
       ],
       12,
+    );
+
+    this.startStopGroup = new THREE.Group();
+    addPart(
+      this.startStopGroup,
+      buildChamferedBox(
+        -0.139,
+        -0.184,
+        -0.097,
+        -0.158,
+        DECK_TOP_Z,
+        DECK_TOP_Z + 0.004,
+        0.003,
+        0.0008,
+      ),
+      this.mats.buttons,
+    );
+    addPart(
+      this.startStopGroup,
+      mergeMeshParts(offset(ledCap, -0.132, -0.1635, DECK_TOP_Z + 0.004)),
+      this.mats.ledStart,
+      false,
+      false,
+    );
+    this.scene.add(this.startStopGroup);
+    registerControl(this.startStopGroup, "startStop");
+
+    this.btn33Group = new THREE.Group();
+    addPart(
+      this.btn33Group,
+      buildChamferedBox(
+        -0.088,
+        -0.186,
+        -0.066,
+        -0.174,
+        DECK_TOP_Z,
+        DECK_TOP_Z + 0.003,
+        0.002,
+        0.0006,
+      ),
+      this.mats.buttons,
+    );
+    addPart(
+      this.btn33Group,
+      mergeMeshParts(offset(ledCap, -0.084, -0.18, DECK_TOP_Z + 0.003)),
+      this.mats.led33,
+      false,
+      false,
+    );
+    this.scene.add(this.btn33Group);
+    registerControl(this.btn33Group, "speed33");
+
+    this.btn45Group = new THREE.Group();
+    addPart(
+      this.btn45Group,
+      buildChamferedBox(
+        -0.06,
+        -0.186,
+        -0.038,
+        -0.174,
+        DECK_TOP_Z,
+        DECK_TOP_Z + 0.003,
+        0.002,
+        0.0006,
+      ),
+      this.mats.buttons,
+    );
+    addPart(
+      this.btn45Group,
+      mergeMeshParts(offset(ledCap, -0.056, -0.18, DECK_TOP_Z + 0.003)),
+      this.mats.led45,
+      false,
+      false,
+    );
+    this.scene.add(this.btn45Group);
+    registerControl(this.btn45Group, "speed45");
+
+    // Recessed pitch fader track + draggable 3D pitch knob + quartz-lock LED
+    const pitchSlotMesh = addPart(
+      this.scene,
+      buildChamferedBox(
+        0.2385,
+        -0.17,
+        0.2495,
+        -0.05,
+        DECK_TOP_Z,
+        DECK_TOP_Z + 0.0005,
+        0.002,
+        0.0002,
+      ),
+      slotMat,
+      false,
+      true,
+    );
+    registerControl(pitchSlotMesh, "pitch");
+
+    this.pitchKnobGroup = new THREE.Group();
+    this.pitchKnobGroup.position.set(0, PITCH_CENTER_Y, 0);
+    addPart(
+      this.pitchKnobGroup,
+      buildChamferedBox(
+        0.2335,
+        -0.008,
+        0.2545,
+        0.008,
+        DECK_TOP_Z,
+        DECK_TOP_Z + 0.009,
+        0.002,
+        0.001,
+      ),
+      this.mats.buttons,
+    );
+    // Crisp center index line across top of pitch slider cap
+    addPart(
+      this.pitchKnobGroup,
+      buildBox(
+        0.2355,
+        -0.0007,
+        DECK_TOP_Z + 0.0088,
+        0.2525,
+        0.0007,
+        DECK_TOP_Z + 0.0093,
+      ),
+      indexLineMat,
+      false,
+      false,
+    );
+    this.scene.add(this.pitchKnobGroup);
+    registerControl(this.pitchKnobGroup, "pitch");
+
+    addPart(
+      this.scene,
+      mergeMeshParts(offset(ledCap, 0.229, PITCH_CENTER_Y, DECK_TOP_Z)),
+      this.mats.ledPitch,
+      false,
+      false,
     );
 
     const restX =
@@ -207,452 +904,351 @@ export class TurntableRenderer {
       (0.005 * ARM_REST_PT[0]) / TONEARM_LENGTH -
       0.0042;
 
-    this.meshes = {
-      floor: mesh(buildBox(-60, -60, TABLE_Z - 0.02, 60, 60, TABLE_Z)),
-      feet: mesh(
-        mergeMeshParts(
-          offset(foot, -0.15, -0.155),
-          offset(foot, 0.235, -0.155),
-          offset(foot, -0.15, 0.155),
-          offset(foot, 0.235, 0.155),
+    addPart(
+      this.scene,
+      mergeMeshParts(
+        offset(
+          buildLatheProfile(
+            [
+              [0.034, DECK_TOP_Z],
+              [0.034, -0.0195],
+              [0.031, -0.018],
+              [0.021, -0.018],
+              [0.021, 0.008],
+              [0.0185, 0.01],
+              [0.0185, 0.045],
+              [0.017, 0.0465],
+              [0, 0.0465],
+            ],
+            48,
+          ),
+          PIVOT_X,
+          PIVOT_Y,
+        ),
+        offset(
+          buildLatheProfile(
+            [
+              [0.0095, DECK_TOP_Z],
+              [0.0095, -0.012],
+              [0.0085, -0.011],
+              [0, -0.011],
+            ],
+            24,
+          ),
+          PIVOT_X + 0.047,
+          PIVOT_Y + 0.012,
+        ),
+        offset(
+          buildLatheProfile(
+            [
+              [0.006, DECK_TOP_Z],
+              [0.006, -0.015],
+              [0, -0.015],
+            ],
+            20,
+          ),
+          PIVOT_X + 0.042,
+          PIVOT_Y - 0.046,
+        ),
+        offset(
+          buildLatheProfile(
+            [
+              [0.0035, DECK_TOP_Z],
+              [0.0035, restZ - 0.003],
+              [0.007, restZ - 0.003],
+              [0.007, restZ],
+              [0, restZ],
+            ],
+            20,
+          ),
+          restX,
+          restY,
         ),
       ),
-      body: mesh(
-        buildChamferedBox(
-          -0.185,
-          -0.19,
-          0.27,
-          0.19,
-          -0.062,
-          -0.03,
-          0.014,
-          0.002,
+      this.mats.tower,
+    );
+
+    addPart(
+      this.scene,
+      mergeMeshParts(
+        offset(
+          buildLatheProfile(
+            [
+              [0.012, 0.0466],
+              [0.012, 0.0476],
+              [0, 0.0476],
+            ],
+            32,
+          ),
+          PIVOT_X,
+          PIVOT_Y,
         ),
       ),
-      plate: mesh(
-        buildChamferedBox(
-          -0.183,
-          -0.188,
-          0.268,
-          0.188,
-          -0.03,
-          DECK_TOP_Z,
-          0.012,
-          0.0018,
-        ),
+      chromeMat,
+    );
+
+    // Interactive animated cueing lever next to tonearm base
+    this.cueLeverGroup = new THREE.Group();
+    this.cueLeverGroup.position.set(PIVOT_X + 0.042, PIVOT_Y - 0.046, -0.0155);
+    addPart(
+      this.cueLeverGroup,
+      buildSweptTube(
+        [
+          [0, 0, 0],
+          [0.014, -0.012, 0.0115],
+        ],
+        0.0019,
+        10,
       ),
-      platter: mesh(
+      chromeMat,
+    );
+    // Slightly larger invisible hit pad around the fine cue lever so clicking feels effortless
+    const cueHitMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.012, 8, 8),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    cueHitMesh.position.set(0.007, -0.006, 0.006);
+    this.cueLeverGroup.add(cueHitMesh);
+    this.scene.add(this.cueLeverGroup);
+    registerControl(this.cueLeverGroup, "cueLever");
+
+    // Spinning platter hierarchy
+    this.platterGroup = new THREE.Group();
+    this.scene.add(this.platterGroup);
+
+    addPart(
+      this.platterGroup,
+      buildLatheProfile(
+        [
+          [0, -0.0215],
+          [0.164, -0.0215],
+          [0.1645, -0.0205],
+          [0.1645, -0.0072],
+          [0.1625, -0.0045],
+          [0.1535, -0.0036],
+          [0.1535, -0.0025],
+          [0, -0.0025],
+        ],
+        160,
+      ),
+      this.mats.platter,
+    );
+
+    addPart(
+      this.platterGroup,
+      buildCylinder(0.1647, 0.1647, -0.02, -0.0075, 160, false),
+      strobeRimMat,
+      false,
+      true,
+    );
+
+    addPart(
+      this.platterGroup,
+      buildLatheProfile(
+        [
+          [0.1495, -0.0025],
+          [0.1495, -0.0013],
+          [0, -0.0013],
+        ],
+        96,
+      ),
+      slipmatMat,
+    );
+
+    // Eccentricity-shifted vinyl disc inside platterGroup
+    this.discGroup = new THREE.Group();
+    this.platterGroup.add(this.discGroup);
+
+    this.discEdgeMesh = addPart(
+      this.discGroup,
+      buildCylinder(DISC_RADIUS, DISC_RADIUS, -0.0013, 0, 128, false),
+      this.mats.discEdge,
+      true,
+      true,
+    );
+    this.discEdgeMesh.visible = false;
+
+    this.discSurfaceMesh = addPart(
+      this.discGroup,
+      buildPolarAnnulus(0.0036, DISC_RADIUS, 56, 192),
+      this.mats.discSurface,
+      false,
+      true,
+    );
+    this.discSurfaceMesh.visible = false;
+
+    // Articulated 9-inch S-shaped tonearm hierarchy
+    this.armGroup = new THREE.Group();
+    this.armGroup.position.set(PIVOT_X, PIVOT_Y, PIVOT_HEIGHT);
+    this.armGroup.rotation.order = "ZYX";
+    this.scene.add(this.armGroup);
+
+    addPart(
+      this.armGroup,
+      mergeMeshParts(
+        buildSweptTube(ARM_PATH, 0.0042, 20),
+        buildCylinderX(0.005, -0.054, 0.002),
+      ),
+      this.mats.armTube,
+    );
+
+    addPart(
+      this.armGroup,
+      reorientZtoX(
         buildLatheProfile(
           [
-            [0, -0.0215],
-            [0.164, -0.0215],
-            [0.1645, -0.0205],
-            [0.1645, -0.0072],
-            [0.1625, -0.0045],
-            [0.1535, -0.0036],
-            [0.1535, -0.0025],
-            [0, -0.0025],
+            [0, -0.094],
+            [0.016, -0.094],
+            [0.0172, -0.0925],
+            [0.0172, -0.062],
+            [0.016, -0.0605],
+            [0, -0.0605],
           ],
-          160,
+          40,
         ),
       ),
-      mat: mesh(
+      weightMat,
+    );
+
+    addPart(
+      this.armGroup,
+      reorientZtoX(
         buildLatheProfile(
           [
-            [0.1495, -0.0025],
-            [0.1495, -0.0013],
-            [0, -0.0013],
+            [0.0135, -0.0605],
+            [0.0135, -0.054],
+            [0.0125, -0.053],
+            [0, -0.053],
           ],
-          96,
+          40,
         ),
       ),
-      spindle: mesh(
-        buildLatheProfile(
-          [
-            [0.0036, -0.003],
-            [0.0036, 0.009],
-            [0.003, 0.0108],
-            [0.0015, 0.0115],
-            [0, 0.0115],
-          ],
-          24,
-        ),
-      ),
-      edge: mesh(
-        buildCylinder(DISC_RADIUS, DISC_RADIUS, -0.0013, 0, 128, false),
-      ),
-      disc: mesh(buildPolarAnnulus(0.0036, DISC_RADIUS, 56, 192)),
-      strobe: mesh(
-        mergeMeshParts(
-          offset(
+      chromeMat,
+    );
+
+    // Headshell & cartridge assembly mounted at Baerwald offset angle
+    const headshellGroup = new THREE.Group();
+    headshellGroup.position.set(TONEARM_LENGTH, 0, 0);
+    headshellGroup.rotation.z = -HEADSHELL_OFFSET;
+    this.armGroup.add(headshellGroup);
+
+    // Static bayonet collar & mounting screws
+    addPart(
+      headshellGroup,
+      mergeMeshParts(
+        offset(
+          reorientZtoX(
             buildLatheProfile(
               [
-                [0.019, DECK_TOP_Z],
-                [0.019, -0.006],
-                [0.0175, -0.0045],
-                [0, -0.0045],
-              ],
-              32,
-            ),
-            STROBE_POS[0],
-            STROBE_POS[1],
-          ),
-        ),
-      ),
-      lens: mesh(buildBox(-0.0015, -0.006, -0.018, 0.0015, 0.006, -0.008)),
-      buttons: mesh(
-        mergeMeshParts(
-          buildChamferedBox(
-            -0.139,
-            -0.184,
-            -0.097,
-            -0.158,
-            DECK_TOP_Z,
-            DECK_TOP_Z + 0.004,
-            0.003,
-            0.0008,
-          ),
-          buildChamferedBox(
-            -0.088,
-            -0.186,
-            -0.066,
-            -0.174,
-            DECK_TOP_Z,
-            DECK_TOP_Z + 0.003,
-            0.002,
-            0.0006,
-          ),
-          buildChamferedBox(
-            -0.06,
-            -0.186,
-            -0.038,
-            -0.174,
-            DECK_TOP_Z,
-            DECK_TOP_Z + 0.003,
-            0.002,
-            0.0006,
-          ),
-          buildChamferedBox(
-            0.2335,
-            -0.118,
-            0.2545,
-            -0.102,
-            DECK_TOP_Z,
-            DECK_TOP_Z + 0.009,
-            0.002,
-            0.001,
-          ),
-          buildChamferedBox(
-            -0.125,
-            0.172,
-            -0.085,
-            0.1885,
-            DECK_TOP_Z,
-            DECK_TOP_Z + 0.011,
-            0.002,
-            0.001,
-          ),
-          buildChamferedBox(
-            0.13,
-            0.172,
-            0.17,
-            0.1885,
-            DECK_TOP_Z,
-            DECK_TOP_Z + 0.011,
-            0.002,
-            0.001,
-          ),
-        ),
-      ),
-      slot: mesh(
-        buildChamferedBox(
-          0.2385,
-          -0.17,
-          0.2495,
-          -0.05,
-          DECK_TOP_Z,
-          DECK_TOP_Z + 0.0005,
-          0.002,
-          0.0002,
-        ),
-      ),
-      ledStart: mesh(
-        mergeMeshParts(offset(ledCap, -0.132, -0.1635, DECK_TOP_Z + 0.004)),
-      ),
-      led33: mesh(
-        mergeMeshParts(offset(ledCap, -0.084, -0.18, DECK_TOP_Z + 0.003)),
-      ),
-      led45: mesh(
-        mergeMeshParts(offset(ledCap, -0.056, -0.18, DECK_TOP_Z + 0.003)),
-      ),
-      ledPitch: mesh(mergeMeshParts(offset(ledCap, 0.229, -0.11, DECK_TOP_Z))),
-      tower: mesh(
-        mergeMeshParts(
-          offset(
-            buildLatheProfile(
-              [
-                [0.034, DECK_TOP_Z],
-                [0.034, -0.0195],
-                [0.031, -0.018],
-                [0.021, -0.018],
-                [0.021, 0.008],
-                [0.0185, 0.01],
-                [0.0185, 0.045],
-                [0.017, 0.0465],
-                [0, 0.0465],
-              ],
-              48,
-            ),
-            PIVOT_X,
-            PIVOT_Y,
-          ),
-          offset(
-            buildLatheProfile(
-              [
-                [0.0095, DECK_TOP_Z],
-                [0.0095, -0.012],
-                [0.0085, -0.011],
-                [0, -0.011],
+                [0.0042, -0.047],
+                [0.006, -0.047],
+                [0.006, -0.036],
+                [0.0042, -0.036],
               ],
               24,
             ),
-            PIVOT_X + 0.047,
-            PIVOT_Y + 0.012,
           ),
-          offset(
-            buildLatheProfile(
-              [
-                [0.006, DECK_TOP_Z],
-                [0.006, -0.015],
-                [0, -0.015],
-              ],
-              20,
-            ),
-            PIVOT_X + 0.042,
-            PIVOT_Y - 0.046,
-          ),
-          offset(
-            buildLatheProfile(
-              [
-                [0.0035, DECK_TOP_Z],
-                [0.0035, restZ - 0.003],
-                [0.007, restZ - 0.003],
-                [0.007, restZ],
-                [0, restZ],
-              ],
-              20,
-            ),
-            restX,
-            restY,
-          ),
+          0,
+          0,
+          -0.0125,
+        ),
+        offset(
+          buildCylinder(0.0014, 0.0014, -0.0122, -0.0116, 10),
+          -0.012,
+          0.0045,
+        ),
+        offset(
+          buildCylinder(0.0014, 0.0014, -0.0122, -0.0116, 10),
+          -0.012,
+          -0.0045,
         ),
       ),
-      towerCap: mesh(
-        mergeMeshParts(
-          offset(
-            buildLatheProfile(
-              [
-                [0.012, 0.0466],
-                [0.012, 0.0476],
-                [0, 0.0476],
-              ],
-              32,
-            ),
-            PIVOT_X,
-            PIVOT_Y,
-          ),
-          buildSweptTube(
-            [
-              [PIVOT_X + 0.042, PIVOT_Y - 0.046, -0.016],
-              [PIVOT_X + 0.056, PIVOT_Y - 0.058, -0.004],
-            ],
-            0.0017,
-            10,
-          ),
-        ),
-      ),
-      tube: mesh(
-        mergeMeshParts(
-          buildSweptTube(ARM_PATH, 0.0042, 20),
-          buildCylinderX(0.005, -0.054, 0.002),
-        ),
-      ),
-      weight: mesh(
-        reorientZtoX(
-          buildLatheProfile(
-            [
-              [0, -0.094],
-              [0.016, -0.094],
-              [0.0172, -0.0925],
-              [0.0172, -0.062],
-              [0.016, -0.0605],
-              [0, -0.0605],
-            ],
-            40,
-          ),
-        ),
-      ),
-      dial: mesh(
-        reorientZtoX(
-          buildLatheProfile(
-            [
-              [0.0135, -0.0605],
-              [0.0135, -0.054],
-              [0.0125, -0.053],
-              [0, -0.053],
-            ],
-            40,
-          ),
-        ),
-      ),
-      collar: mesh(
-        mergeMeshParts(
-          offset(
-            reorientZtoX(
-              buildLatheProfile(
-                [
-                  [0.0042, -0.047],
-                  [0.006, -0.047],
-                  [0.006, -0.036],
-                  [0.0042, -0.036],
-                ],
-                24,
-              ),
-            ),
-            0,
-            0,
-            -0.0125,
-          ),
-          offset(
-            buildCylinder(0.0014, 0.0014, -0.0122, -0.0116, 10),
-            -0.012,
-            0.0045,
-          ),
-          offset(
-            buildCylinder(0.0014, 0.0014, -0.0122, -0.0116, 10),
-            -0.012,
-            -0.0045,
-          ),
-          buildSweptTube(
-            [
-              [-0.0045, 0, -0.027],
-              [0, 0, -0.0297],
-            ],
-            0.00035,
-            8,
-          ),
-          buildCylinder(0.00004, 0.0004, -0.03, -0.0296, 8),
-        ),
-      ),
-      shell: mesh(
-        mergeMeshParts(
-          buildChamferedBox(
-            -0.037,
-            -0.0095,
-            0.012,
-            0.0095,
-            -0.0142,
-            -0.0122,
-            0.003,
-            0.0005,
-          ),
-          buildSweptTube(
-            [
-              [-0.002, 0.009, -0.0132],
-              [0.0, 0.022, -0.013],
-              [0.002, 0.032, -0.0108],
-              [0.003, 0.036, -0.006],
-            ],
-            0.0013,
-            10,
-          ),
-          buildBox(-0.0225, -0.0068, -0.0246, 0.0035, 0.0068, -0.0142),
-        ),
-      ),
-      holder: mesh(buildBox(-0.0075, -0.0052, -0.0272, 0.005, 0.0052, -0.0246)),
-    };
-
-    const lut = gl.createTexture();
-    const mod = gl.createTexture();
-    const label = gl.createTexture();
-    const shadow = gl.createTexture();
-    const shadowFbo = gl.createFramebuffer();
-    if (!lut || !mod || !label || !shadow || !shadowFbo) {
-      throw new Error("Could not allocate WebGL2 textures or FBO");
-    }
-    this.textures = { lut, mod, label, shadow };
-    this.shadowFbo = shadowFbo;
-
-    gl.bindTexture(gl.TEXTURE_2D, shadow);
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.DEPTH_COMPONENT24,
-      SHADOW_SIZE,
-      SHADOW_SIZE,
-      0,
-      gl.DEPTH_COMPONENT,
-      gl.UNSIGNED_INT,
-      null,
+      chromeMat,
     );
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(
-      gl.TEXTURE_2D,
-      gl.TEXTURE_COMPARE_MODE,
-      gl.COMPARE_REF_TO_TEXTURE,
-    );
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
-    gl.framebufferTexture2D(
-      gl.FRAMEBUFFER,
-      gl.DEPTH_ATTACHMENT,
-      gl.TEXTURE_2D,
-      shadow,
-      0,
-    );
-    gl.drawBuffers([gl.NONE]);
-    gl.readBuffer(gl.NONE);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    // Live flexing cantilever & diamond stylus tip pivoted at the suspension bushing
+    this.cantileverGroup = new THREE.Group();
+    this.cantileverGroup.position.set(-0.0045, 0, -0.027);
+    headshellGroup.add(this.cantileverGroup);
 
-    const target: [number, number, number] = [0.04, 0, -0.02];
-    const lightEye: [number, number, number] = [
-      target[0] + KEY_LIGHT_DIR[0],
-      target[1] + KEY_LIGHT_DIR[1],
-      target[2] + KEY_LIGHT_DIR[2],
-    ];
-    this.lightViewProj = mat4Multiply(
-      mat4Ortho(-0.46, 0.46, -0.46, 0.46, 0.3, 1.7),
-      mat4LookAt(lightEye, target).matrix,
+    addPart(
+      this.cantileverGroup,
+      mergeMeshParts(
+        buildSweptTube(
+          [
+            [0, 0, 0],
+            [0.0045, 0, -0.0027],
+          ],
+          0.00035,
+          8,
+        ),
+        offset(buildCylinder(0.00004, 0.0004, -0.003, -0.0026, 8), 0.0045, 0),
+      ),
+      chromeMat,
+    );
+
+    addPart(
+      headshellGroup,
+      mergeMeshParts(
+        buildChamferedBox(
+          -0.037,
+          -0.0095,
+          0.012,
+          0.0095,
+          -0.0142,
+          -0.0122,
+          0.003,
+          0.0005,
+        ),
+        buildSweptTube(
+          [
+            [-0.002, 0.009, -0.0132],
+            [0.0, 0.022, -0.013],
+            [0.002, 0.032, -0.0108],
+            [0.003, 0.036, -0.006],
+          ],
+          0.0013,
+          10,
+        ),
+        buildBox(-0.0225, -0.0068, -0.0246, 0.0035, 0.0068, -0.0142),
+      ),
+      this.mats.shell,
+    );
+
+    addPart(
+      headshellGroup,
+      buildBox(-0.0075, -0.0052, -0.0272, 0.005, 0.0052, -0.0246),
+      this.mats.holder,
     );
 
     this.updateLabel([""]);
-    gl.enable(gl.DEPTH_TEST);
   }
 
-  updateLabel(titles: readonly string[], catalogNo = "SH-001"): void {
+  updateLabel(titles: readonly string[], catalogNo = "KID-A01"): void {
     if (this.disposed) return;
-    const gl = this.gl;
-    const canvas = renderLabelCanvas(titles, catalogNo);
-    gl.bindTexture(gl.TEXTURE_2D, this.textures.label);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(
-      gl.TEXTURE_2D,
-      gl.TEXTURE_MIN_FILTER,
-      gl.LINEAR_MIPMAP_LINEAR,
+    const labelCanvas = renderLabelCanvas(titles, catalogNo);
+    const nextTex = new THREE.CanvasTexture(labelCanvas);
+    nextTex.colorSpace = THREE.NoColorSpace;
+    nextTex.anisotropy = Math.min(
+      8,
+      this.renderer.capabilities.getMaxAnisotropy(),
     );
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    nextTex.minFilter = THREE.LinearMipmapLinearFilter;
+    nextTex.magFilter = THREE.LinearFilter;
+    nextTex.needsUpdate = true;
+
+    this.labelTex?.dispose();
+    this.labelTex = nextTex;
+    this.mats.discSurface.uniforms.uLabelTex!.value = nextTex;
   }
 
-  setRecord(rec: CutRecord, modMap: ModulationMap, catalogNo = "SH-001"): void {
+  setRecord(
+    rec: CutRecord,
+    modMap: ModulationMap,
+    catalogNo = "KID-A01",
+  ): void {
     if (this.disposed) return;
-    const gl = this.gl;
+
     const lut = new Float32Array(2048);
     const rMin = LOCK_GROOVE_RADIUS - 0.002;
     const rMax = LEADIN_RADIUS + 0.002;
@@ -661,51 +1257,79 @@ export class TurntableRenderer {
       lut[i] = grooveAngleForRadius(rec.rTab, r) / TAU;
     }
 
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.bindTexture(gl.TEXTURE_2D, this.textures.lut);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 2048, 1, 0, gl.RED, gl.FLOAT, lut);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const nextLut = new THREE.DataTexture(
+      lut,
+      2048,
+      1,
+      THREE.RedFormat,
+      THREE.FloatType,
+    );
+    nextLut.internalFormat = "R32F";
+    nextLut.minFilter = THREE.NearestFilter;
+    nextLut.magFilter = THREE.NearestFilter;
+    nextLut.wrapS = THREE.ClampToEdgeWrapping;
+    nextLut.wrapT = THREE.ClampToEdgeWrapping;
+    nextLut.generateMipmaps = false;
+    nextLut.unpackAlignment = 1;
+    nextLut.flipY = false;
+    nextLut.needsUpdate = true;
 
-    gl.bindTexture(gl.TEXTURE_2D, this.textures.mod);
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.R8,
+    const nextMod = new THREE.DataTexture(
+      modMap.data,
       modMap.cols,
       modMap.rows,
-      0,
-      gl.RED,
-      gl.UNSIGNED_BYTE,
-      modMap.data,
+      THREE.RedFormat,
+      THREE.UnsignedByteType,
     );
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    nextMod.minFilter = THREE.LinearFilter;
+    nextMod.magFilter = THREE.LinearFilter;
+    nextMod.wrapS = THREE.RepeatWrapping;
+    nextMod.wrapT = THREE.ClampToEdgeWrapping;
+    nextMod.generateMipmaps = false;
+    nextMod.unpackAlignment = 1;
+    nextMod.flipY = false;
+    nextMod.needsUpdate = true;
 
-    const warp = new Float32Array(9);
-    rec.warp.slice(0, 3).forEach((w, idx) => {
-      warp.set([w.k, w.amp, w.ph], idx * 3);
-    });
-    const scratches = new Float32Array(48);
-    rec.scratches.slice(0, 12).forEach((s, idx) => {
-      scratches.set([s.r0, s.r1, s.phi0, s.phi1], idx * 4);
-    });
+    this.lutTex.dispose();
+    this.modTex.dispose();
+    this.lutTex = nextLut;
+    this.modTex = nextMod;
 
-    this.discMeta = {
-      rMin,
-      rMax,
-      rows: modMap.rows,
-      revEnd: rec.thetaEnd / TAU,
-      warp,
-      scratches,
-      scratchCount: Math.min(12, rec.scratches.length),
-      dust: rec.condition.dust,
-      ecc: rec.ecc,
-    };
+    const u = this.mats.discSurface.uniforms;
+    u.uRadiusLut!.value = nextLut;
+    u.uModulationTex!.value = nextMod;
+    u.uRadiusMin!.value = rMin;
+    u.uRadiusMax!.value = rMax;
+    u.uModRows!.value = modMap.rows;
+    u.uRevEnd!.value = rec.thetaEnd / TAU;
+    u.uDustLevel!.value = rec.condition.dust;
+
+    const warpArr = u.uWarpHarmonics!.value as THREE.Vector3[];
+    for (let i = 0; i < 3; i++) {
+      const w = rec.warp[i];
+      if (w) {
+        warpArr[i]!.set(w.k, w.amp, w.ph);
+      } else {
+        warpArr[i]!.set(0, 0, 0);
+      }
+    }
+
+    const scratchArr = u.uScratches!.value as THREE.Vector4[];
+    const scratchCount = Math.min(12, rec.scratches.length);
+    for (let i = 0; i < 12; i++) {
+      const s = rec.scratches[i];
+      if (s) {
+        scratchArr[i]!.set(s.r0, s.r1, s.phi0, s.phi1);
+      } else {
+        scratchArr[i]!.set(0, 0, 0, 0);
+      }
+    }
+    u.uScratchCount!.value = scratchCount;
+
+    this.discEcc = rec.ecc;
+    this.hasRecord = true;
+    this.discEdgeMesh.visible = true;
+    this.discSurfaceMesh.visible = true;
 
     this.updateLabel(
       rec.tracks.map((t) => t.title || "Untitled"),
@@ -713,38 +1337,30 @@ export class TurntableRenderer {
     );
   }
 
-  private computeCamera(st: RenderFrameState): ActiveCamera {
-    const aspect = Math.max(
-      0.25,
-      this.canvas.width / Math.max(1, this.canvas.height),
-    );
+  private updateCamera(st: RenderFrameState, aspect: number): void {
     const z = st.zoom;
     const zi = Math.max(0, z);
     const [sx, sy] = stylusWorldXY(st.al);
-    const target: [number, number, number] = [
-      lerp(0.042, sx, zi),
-      lerp(0, sy, zi),
-      lerp(-0.015, 0, zi),
-    ];
+    const targetX = lerp(0.042, sx, zi);
+    const targetY = lerp(0, sy, zi);
+    const targetZ = lerp(-0.015, 0, zi);
+
     const baseDist = Math.max(0.95, (0.95 * 1.5) / aspect);
     const dist =
       z >= 0 ? lerp(baseDist, 0.06, z) : baseDist * Math.exp(-0.9 * z);
     const cosEl = Math.cos(st.el);
-    const eye: [number, number, number] = [
-      target[0] + dist * cosEl * Math.sin(st.az),
-      target[1] - dist * cosEl * Math.cos(st.az),
-      target[2] + dist * Math.sin(st.el),
-    ];
-    const basis = mat4LookAt(eye, target);
-    const proj = mat4Perspective(
-      CAMERA_FOV,
-      aspect,
-      lerp(0.05, 0.004, zi),
-      150,
+
+    this.camera.position.set(
+      targetX + dist * cosEl * Math.sin(st.az),
+      targetY - dist * cosEl * Math.cos(st.az),
+      targetZ + dist * Math.sin(st.el),
     );
-    const viewProj = mat4Multiply(proj, basis.matrix);
-    this.activeCam = { eye, aspect, ...basis, viewProj };
-    return this.activeCam;
+    this.camera.aspect = aspect;
+    this.camera.near = lerp(0.05, 0.004, zi);
+    this.camera.far = 150;
+    this.camera.updateProjectionMatrix();
+    this.camera.lookAt(targetX, targetY, targetZ);
+    this.camera.updateMatrixWorld();
   }
 
   pickHorizontalPlane(
@@ -752,20 +1368,36 @@ export class TurntableRenderer {
     clientY: number,
     planeZ = 0,
   ): [number, number] | null {
-    const cam = this.activeCam;
-    if (!cam) return null;
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
-    const tanHalf = Math.tan(CAMERA_FOV / 2);
-    const nx =
-      (((clientX - rect.left) / rect.width) * 2 - 1) * tanHalf * cam.aspect;
-    const ny = (1 - ((clientY - rect.top) / rect.height) * 2) * tanHalf;
-    const dx = cam.forward[0] + nx * cam.right[0] + ny * cam.up[0];
-    const dy = cam.forward[1] + nx * cam.right[1] + ny * cam.up[1];
-    const dz = cam.forward[2] + nx * cam.right[2] + ny * cam.up[2];
-    if (dz >= -1e-6) return null;
-    const t = (planeZ - cam.eye[2]) / dz;
-    return [cam.eye[0] + t * dx, cam.eye[1] + t * dy];
+    this.ndc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    if (this.raycaster.ray.direction.z >= -1e-6) return null;
+    this.pickPlane.constant = -planeZ;
+    const hit = this.raycaster.ray.intersectPlane(this.pickPlane, this.pickHit);
+    return hit ? [hit.x, hit.y] : null;
+  }
+
+  pickControl(clientX: number, clientY: number): DeckControlId | null {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    this.ndc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    const hits = this.raycaster.intersectObjects(
+      this.interactiveControls,
+      true,
+    );
+    for (const hit of hits) {
+      const id = hit.object.userData.controlId as DeckControlId | undefined;
+      if (id) return id;
+    }
+    return null;
   }
 
   distanceToTonearm(worldPoint: [number, number], armAngle: number): number {
@@ -782,411 +1414,256 @@ export class TurntableRenderer {
     return best;
   }
 
+  private applyFinish(finishId: DeckFinishId): void {
+    if (this.lastFinish === finishId) return;
+    this.lastFinish = finishId;
+    const f = DECK_FINISH_PALETTES[finishId];
+    setLinearRgb(this.mats.body.color, f.body);
+    setLinearRgb(this.mats.plate.color, f.plate);
+    this.mats.plate.roughness = f.plateRoughness;
+    this.mats.plate.metalness = f.plateMetalness;
+    setLinearRgb(this.mats.platter.color, f.platter);
+    setLinearRgb(this.mats.buttons.color, f.buttons);
+    setLinearRgb(this.mats.tower.color, f.tower);
+    setLinearRgb(this.mats.armTube.color, f.armTube);
+    setLinearRgb(this.mats.shell.color, f.shell);
+    setLinearRgb(this.mats.holder.color, f.holder);
+    setLinearRgb(this.mats.strobe.color, f.strobe);
+
+    // Flip silkscreen ink between charcoal on light plates and crisp white on dark/orange plates
+    const isLightPlate =
+      finishId === "silver" ||
+      finishId === "sand" ||
+      finishId === "anodized-silver";
+    if (isLightPlate) {
+      this.mats.silkscreen.color.setHex(0x16181d);
+      this.mats.silkscreen.opacity = 0.66;
+    } else {
+      this.mats.silkscreen.color.setHex(0xf4f4f0);
+      this.mats.silkscreen.opacity = 0.72;
+    }
+  }
+
+  private applyAppearance(isLight: boolean): void {
+    if (this.lastAppearanceLight === isLight) return;
+    this.lastAppearanceLight = isLight;
+
+    const bg = isLight ? LIGHT_BG_COLOR : DARK_BG_COLOR;
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.copy(bg);
+    }
+    this.fog.color.copy(bg);
+    this.fog.near = isLight ? 2.2 : 1.7;
+    this.fog.far = isLight ? 7.5 : 5.8;
+
+    this.scene.environment = isLight ? this.lightEnvTex : this.darkEnvTex;
+
+    if (isLight) {
+      this.mats.floor.color.setRGB(0.57, 0.565, 0.555);
+      this.mats.contactShadow.opacity = 0.48;
+      this.scene.environmentIntensity = 0.72;
+      this.keyLight.intensity = 2.65;
+      this.fillLight.intensity = 0.38;
+      this.hemiLight.color.setHex(0xf7f6f2);
+      this.hemiLight.groundColor.setHex(0xc9c6be);
+      this.hemiLight.intensity = 0.58;
+    } else {
+      this.mats.floor.color.setRGB(0.02, 0.02, 0.023);
+      this.mats.contactShadow.opacity = 0.85;
+      this.scene.environmentIntensity = 0.88;
+      this.keyLight.intensity = 2.75;
+      this.fillLight.intensity = 0.2;
+      this.hemiLight.color.setHex(0x1f2330);
+      this.hemiLight.groundColor.setHex(0x0a0a0d);
+      this.hemiLight.intensity = 0.3;
+    }
+
+    this.mats.discSurface.uniforms.uStudioLight!.value = isLight ? 1.0 : 0.0;
+  }
+
   draw(st: RenderFrameState): void {
     if (this.disposed) return;
-    const gl = this.gl;
-    const canvas = this.canvas;
+
+    const cssWidth = Math.max(1, this.canvas.clientWidth);
+    const cssHeight = Math.max(1, this.canvas.clientHeight);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
-    const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
+    if (
+      cssWidth !== this.lastCanvasWidth ||
+      cssHeight !== this.lastCanvasHeight
+    ) {
+      this.lastCanvasWidth = cssWidth;
+      this.lastCanvasHeight = cssHeight;
+      this.renderer.setPixelRatio(dpr);
+      this.renderer.setSize(cssWidth, cssHeight, false);
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(cssWidth, cssHeight);
     }
 
-    const cam = this.computeCamera(st);
-    const meta = this.discMeta;
-    const ecc = meta ? meta.ecc : ([0, 0] as [number, number]);
-    const finish = DECK_FINISH_PALETTES[st.deckFinish];
+    const aspect = Math.max(0.25, cssWidth / cssHeight);
+    this.updateCamera(st, aspect);
+    this.applyFinish(st.deckFinish);
+    this.applyAppearance(st.isLightAppearance);
 
-    const ident = mat4Identity();
-    const spin = mat4RotateZ(-st.thp);
-    const discModel = mat4Chain(spin, mat4Translate(ecc[0], ecc[1], 0));
-    const armPitch = -Math.asin(
-      Math.max(-0.2, Math.min(0.2, st.zt / TONEARM_LENGTH)),
-    );
-    const armModel = mat4Chain(
-      mat4Translate(PIVOT_X, PIVOT_Y, PIVOT_HEIGHT),
-      mat4RotateZ(st.al),
-      mat4RotateY(armPitch),
-    );
-    const headModel = mat4Chain(
-      armModel,
-      mat4Translate(TONEARM_LENGTH, 0, 0),
-      mat4RotateZ(-HEADSHELL_OFFSET),
-    );
-    const lensModel = mat4Chain(
-      mat4Translate(
-        STROBE_POS[0] + 0.7026 * 0.0185,
-        STROBE_POS[1] + 0.7115 * 0.0185,
-        0,
-      ),
-      mat4RotateZ(0.7917),
-    );
+    // Kinematic updates: platter, eccentric disc, tonearm, live cantilever flex
+    this.platterGroup.rotation.z = -st.thp;
+    this.discGroup.position.set(this.discEcc[0], this.discEcc[1], 0);
 
+    const armPitch = -Math.asin(clamp(st.zt / TONEARM_LENGTH, -0.2, 0.2));
+    this.armGroup.rotation.z = st.al;
+    this.armGroup.rotation.y = armPitch;
+
+    // Live cantilever suspension flex driven by real AudioWorklet stylus deflection
+    this.cantileverGroup.rotation.y = clamp(st.ze * 650, -0.18, 0.18);
+    this.cantileverGroup.rotation.z = clamp(st.xi * 950, -0.22, 0.22);
+
+    // Physical 3D button depression, cue lever tilt, and pitch fader slider travel
+    this.startStopGroup.position.z =
+      st.pressedControl === "startStop" ? -0.0018 : 0;
+    this.btn33Group.position.z = st.pressedControl === "speed33" ? -0.0014 : 0;
+    this.btn45Group.position.z = st.pressedControl === "speed45" ? -0.0014 : 0;
+
+    const targetCueTilt = st.cueUp ? 1 : 0;
+    this.cueTilt += (targetCueTilt - this.cueTilt) * 0.22;
+    this.cueLeverGroup.rotation.x = -0.52 * this.cueTilt;
+
+    this.pitchKnobGroup.position.y =
+      PITCH_CENTER_Y - (clamp(st.pitchPercent, -8, 8) / 8) * PITCH_HALF_TRAVEL;
+
+    // Indicators, optical strobe lamp pulse, and quartz-lock green LED
     const motorOn = st.motor ? 1 : 0;
+    const strobePulse =
+      motorOn * (0.88 + 0.12 * Math.sin(st.timeSec * TAU * 12.5));
     const is33 = st.rpm < 40 || st.rpm > 70;
     const is45 = st.rpm > 40;
-    const ledGlow = (
-      level: number,
-      color: [number, number, number] = AMBER_LED,
-    ): [number, number, number] => [
-      color[0] * 2.2 * level,
-      color[1] * 2.2 * level,
-      color[2] * 2.2 * level,
-    ];
+    const quartzLocked = Math.abs(st.pitchPercent) < 0.15 ? 1 : 0;
 
-    const tableAlbedo: [number, number, number] = st.isLightAppearance
-      ? [0.46, 0.455, 0.445]
-      : [0.02, 0.02, 0.022];
-
-    const edgeColor: [number, number, number] = st.colorVinyl
-      ? [
-          st.vinylColorRgb[0] * 0.45,
-          st.vinylColorRgb[1] * 0.45,
-          st.vinylColorRgb[2] * 0.45,
-        ]
-      : [0.008, 0.008, 0.008];
-
-    const m = this.meshes;
-    const items: DrawEntry[] = [
-      {
-        mesh: m.floor!,
-        model: ident,
-        albedo: tableAlbedo,
-        roughness: 0.58,
-        metallic: 0,
-        mode: 5,
-        emissive: ZERO_VEC3,
-      },
-      {
-        mesh: m.feet!,
-        model: ident,
-        albedo: RUBBER_BLACK,
-        roughness: 0.8,
-        metallic: 0,
-        mode: 0,
-        emissive: ZERO_VEC3,
-      },
-      {
-        mesh: m.body!,
-        model: ident,
-        albedo: finish.body,
-        roughness: 0.62,
-        metallic: 0,
-        mode: 0,
-        emissive: ZERO_VEC3,
-      },
-      {
-        mesh: m.plate!,
-        model: ident,
-        albedo: finish.plate,
-        roughness: finish.plateRoughness,
-        metallic: finish.plateMetalness,
-        mode: 2,
-        emissive: ZERO_VEC3,
-      },
-      {
-        mesh: m.platter!,
-        model: spin,
-        albedo: finish.platter,
-        roughness: 0.36,
-        metallic: 1,
-        mode: 3,
-        emissive: ZERO_VEC3,
-      },
-      {
-        mesh: m.mat!,
-        model: spin,
-        albedo: [0.01, 0.01, 0.01],
-        roughness: 0.9,
-        metallic: 0,
-        mode: 0,
-        emissive: ZERO_VEC3,
-      },
-      {
-        mesh: m.spindle!,
-        model: ident,
-        albedo: CHROME_ALBEDO,
-        roughness: 0.14,
-        metallic: 1,
-        mode: 1,
-        emissive: ZERO_VEC3,
-      },
-      {
-        mesh: m.strobe!,
-        model: ident,
-        albedo: finish.strobe,
-        roughness: 0.4,
-        metallic: 0.5,
-        mode: 0,
-        emissive: ZERO_VEC3,
-      },
-      {
-        mesh: m.lens!,
-        model: lensModel,
-        albedo: [0.15, 0.01, 0.01],
-        roughness: 0.3,
-        metallic: 0,
-        mode: 0,
-        emissive: [2.4 * motorOn, 0.16 * motorOn, 0.05 * motorOn],
-      },
-      {
-        mesh: m.buttons!,
-        model: ident,
-        albedo: finish.buttons,
-        roughness: 0.42,
-        metallic: 0.3,
-        mode: 0,
-        emissive: ZERO_VEC3,
-      },
-      {
-        mesh: m.slot!,
-        model: ident,
-        albedo: [0.004, 0.004, 0.004],
-        roughness: 0.25,
-        metallic: 0,
-        mode: 0,
-        emissive: ZERO_VEC3,
-      },
-      {
-        mesh: m.ledStart!,
-        model: ident,
-        albedo: [0.05, 0.03, 0.01],
-        roughness: 0.3,
-        metallic: 0,
-        mode: 0,
-        emissive: ledGlow(motorOn),
-      },
-      {
-        mesh: m.led33!,
-        model: ident,
-        albedo: [0.05, 0.03, 0.01],
-        roughness: 0.3,
-        metallic: 0,
-        mode: 0,
-        emissive: ledGlow(is33 ? 1 : 0),
-      },
-      {
-        mesh: m.led45!,
-        model: ident,
-        albedo: [0.05, 0.03, 0.01],
-        roughness: 0.3,
-        metallic: 0,
-        mode: 0,
-        emissive: ledGlow(is45 ? 1 : 0),
-      },
-      {
-        mesh: m.ledPitch!,
-        model: ident,
-        albedo: [0.01, 0.05, 0.02],
-        roughness: 0.3,
-        metallic: 0,
-        mode: 0,
-        emissive: ledGlow(1, GREEN_LED),
-      },
-      {
-        mesh: m.tower!,
-        model: ident,
-        albedo: finish.tower,
-        roughness: 0.38,
-        metallic: 0.6,
-        mode: 0,
-        emissive: ZERO_VEC3,
-      },
-      {
-        mesh: m.towerCap!,
-        model: ident,
-        albedo: CHROME_ALBEDO,
-        roughness: 0.16,
-        metallic: 1,
-        mode: 0,
-        emissive: ZERO_VEC3,
-      },
-      {
-        mesh: m.tube!,
-        model: armModel,
-        albedo: finish.armTube,
-        roughness: 0.16,
-        metallic: 1,
-        mode: 0,
-        emissive: ZERO_VEC3,
-      },
-      {
-        mesh: m.weight!,
-        model: armModel,
-        albedo: [0.022, 0.022, 0.024],
-        roughness: 0.42,
-        metallic: 0.7,
-        mode: 0,
-        emissive: ZERO_VEC3,
-      },
-      {
-        mesh: m.dial!,
-        model: armModel,
-        albedo: CHROME_ALBEDO,
-        roughness: 0.28,
-        metallic: 1,
-        mode: 0,
-        emissive: ZERO_VEC3,
-      },
-      {
-        mesh: m.collar!,
-        model: headModel,
-        albedo: CHROME_ALBEDO,
-        roughness: 0.2,
-        metallic: 1,
-        mode: 0,
-        emissive: ZERO_VEC3,
-      },
-      {
-        mesh: m.shell!,
-        model: headModel,
-        albedo: finish.shell,
-        roughness: 0.4,
-        metallic: 0.2,
-        mode: 0,
-        emissive: ZERO_VEC3,
-      },
-      {
-        mesh: m.holder!,
-        model: headModel,
-        albedo: finish.holder,
-        roughness: 0.42,
-        metallic: 0,
-        mode: 0,
-        emissive: ZERO_VEC3,
-      },
-    ];
-    if (meta) {
-      items.push({
-        mesh: m.edge!,
-        model: discModel,
-        albedo: edgeColor,
-        roughness: 0.22,
-        metallic: 0,
-        mode: 0,
-        emissive: ZERO_VEC3,
-      });
-    }
-
-    // 1. Key-light shadow map pass
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
-    gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.useProgram(this.shadowProg.program);
-    gl.uniformMatrix4fv(
-      this.shadowProg.uniforms.uViewProj ?? null,
-      false,
-      this.lightViewProj,
+    this.strobeLight.intensity = 0.0058 * strobePulse;
+    this.mats.lens.emissive.setRGB(
+      2.6 * strobePulse,
+      0.18 * strobePulse,
+      0.05 * strobePulse,
     );
-    gl.enable(gl.POLYGON_OFFSET_FILL);
-    gl.polygonOffset(2, 4);
-    for (let i = 1; i < items.length; i++) {
-      const entry = items[i]!;
-      gl.uniformMatrix4fv(
-        this.shadowProg.uniforms.uModel ?? null,
-        false,
-        entry.model,
-      );
-      gl.bindVertexArray(entry.mesh.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, entry.mesh.count);
-    }
-    gl.disable(gl.POLYGON_OFFSET_FILL);
+    this.mats.ledStart.emissive.setRGB(
+      2.2 * motorOn,
+      1.21 * motorOn,
+      0.264 * motorOn,
+    );
+    this.mats.led33.emissive.setRGB(
+      is33 ? 2.2 : 0,
+      is33 ? 1.21 : 0,
+      is33 ? 0.264 : 0,
+    );
+    this.mats.led45.emissive.setRGB(
+      is45 ? 2.2 : 0,
+      is45 ? 1.21 : 0,
+      is45 ? 0.264 : 0,
+    );
+    this.mats.ledPitch.emissive.setRGB(
+      0.44 * quartzLocked,
+      2.2 * quartzLocked,
+      0.77 * quartzLocked,
+    );
 
-    // 2. Main studio pass
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, width, height);
-    if (st.isLightAppearance) {
-      gl.clearColor(0.92, 0.915, 0.905, 1);
+    // Colored vinyl toggle, specialty pressing style, and beveled rim sheen
+    if (st.colorVinyl) {
+      const isTranslucent = st.vinylStyle !== "solid";
+      setLinearRgb(
+        this.mats.discEdge.color,
+        st.vinylColorRgb,
+        isTranslucent ? 0.68 : 0.48,
+      );
+      this.mats.discEdge.roughness = isTranslucent ? 0.12 : 0.2;
+      this.mats.discEdge.clearcoat = isTranslucent ? 0.9 : 0.55;
+      setLinearRgb(
+        this.mats.discEdge.emissive,
+        st.vinylColorRgb,
+        isTranslucent ? 0.07 : 0,
+      );
     } else {
-      gl.clearColor(0.004, 0.004, 0.005, 1);
-    }
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-
-    gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_2D, this.textures.shadow);
-
-    const studioLight = st.isLightAppearance ? 1.0 : 0.0;
-    const bindCommon = (u: Record<string, WebGLUniformLocation | null>) => {
-      gl.uniformMatrix4fv(u.uViewProj ?? null, false, cam.viewProj);
-      gl.uniformMatrix4fv(u.uLightViewProj ?? null, false, this.lightViewProj);
-      gl.uniform3fv(u.uCameraPos ?? null, cam.eye);
-      gl.uniform1i(u.uShadowMap ?? null, 3);
-      gl.uniform4f(
-        u.uStrobeLamp ?? null,
-        STROBE_LAMP_POS[0],
-        STROBE_LAMP_POS[1],
-        STROBE_LAMP_POS[2],
-        motorOn,
-      );
-      gl.uniform1f(u.uStudioLight ?? null, studioLight);
-    };
-
-    const du = this.deckProg.uniforms;
-    gl.useProgram(this.deckProg.program);
-    bindCommon(du);
-    gl.uniform2f(du.uPivotXY ?? null, PIVOT_X, PIVOT_Y);
-    for (const entry of items) {
-      gl.uniformMatrix4fv(du.uModel ?? null, false, entry.model);
-      gl.uniform3fv(du.uAlbedo ?? null, entry.albedo);
-      gl.uniform3fv(du.uEmissive ?? null, entry.emissive);
-      gl.uniform1f(du.uRoughness ?? null, entry.roughness);
-      gl.uniform1f(du.uMetallic ?? null, entry.metallic);
-      gl.uniform1i(du.uSurfaceMode ?? null, entry.mode);
-      gl.bindVertexArray(entry.mesh.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, entry.mesh.count);
+      this.mats.discEdge.color.setRGB(0.008, 0.008, 0.008);
+      this.mats.discEdge.roughness = 0.18;
+      this.mats.discEdge.clearcoat = 0.55;
+      this.mats.discEdge.emissive.setRGB(0, 0, 0);
     }
 
-    if (!meta) return;
+    const du = this.mats.discSurface.uniforms;
+    (du.uVinylColor!.value as THREE.Vector3).set(
+      st.vinylColorRgb[0],
+      st.vinylColorRgb[1],
+      st.vinylColorRgb[2],
+    );
+    du.uColorBlend!.value = st.colorVinyl ? 1.0 : 0.0;
+    du.uVinylStyle!.value = VINYL_STYLE_INDEX[st.vinylStyle];
+    (du.uStrobeLamp!.value as THREE.Vector4).w = strobePulse;
 
-    const ru = this.discProg.uniforms;
-    gl.useProgram(this.discProg.program);
-    bindCommon(ru);
-    gl.uniformMatrix4fv(ru.uModel ?? null, false, discModel);
-    gl.uniform3fv(ru.uWarpHarmonics ?? null, meta.warp);
-    gl.uniform4fv(ru.uScratches ?? null, meta.scratches);
-    gl.uniform1i(ru.uScratchCount ?? null, meta.scratchCount);
-    gl.uniform1f(ru.uRadiusMin ?? null, meta.rMin);
-    gl.uniform1f(ru.uRadiusMax ?? null, meta.rMax);
-    gl.uniform1f(ru.uModRows ?? null, meta.rows);
-    gl.uniform1f(ru.uRevEnd ?? null, meta.revEnd);
-    gl.uniform1f(ru.uGrooveHalfWidth ?? null, GROOVE_HALF_WIDTH);
-    gl.uniform1f(ru.uDustLevel ?? null, meta.dust);
-    gl.uniform3fv(ru.uVinylColor ?? null, st.vinylColorRgb);
-    gl.uniform1f(ru.uColorBlend ?? null, st.colorVinyl ? 1.0 : 0.0);
+    this.discEdgeMesh.visible = this.hasRecord;
+    this.discSurfaceMesh.visible = this.hasRecord;
 
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.textures.lut);
-    gl.uniform1i(ru.uRadiusLut ?? null, 0);
+    // Engage creamy macro depth-of-field focused on the diamond stylus when zoomed in
+    const dofAmount = smoothstep(0.28, 0.9, st.zoom);
+    if (dofAmount > 0.01) {
+      const [sx, sy] = stylusWorldXY(st.al);
+      this.stylusVec.set(sx, sy, 0);
+      const focusDist = this.camera.position.distanceTo(this.stylusVec);
+      const bokehUniforms = this.bokehPass.uniforms as Record<
+        string,
+        THREE.IUniform<number>
+      >;
+      bokehUniforms.focus!.value = focusDist;
+      bokehUniforms.aperture!.value = dofAmount * 0.014;
+      bokehUniforms.maxblur!.value = dofAmount * 0.013;
 
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.textures.mod);
-    gl.uniform1i(ru.uModulationTex ?? null, 1);
-
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, this.textures.label);
-    gl.uniform1i(ru.uLabelTex ?? null, 2);
-
-    gl.bindVertexArray(m.disc!.vao);
-    gl.drawArrays(gl.TRIANGLES, 0, m.disc!.count);
+      du.uSkipOutputTransform!.value = 1.0;
+      this.composer.render();
+    } else {
+      du.uSkipOutputTransform!.value = 0.0;
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    const gl = this.gl;
-    for (const mesh of Object.values(this.meshes)) {
-      gl.deleteVertexArray(mesh.vao);
-      gl.deleteBuffer(mesh.buffer);
+
+    const disposedGeos = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
+    const disposedTexs = new Set<THREE.Texture>();
+
+    this.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        if (obj.geometry && !disposedGeos.has(obj.geometry)) {
+          disposedGeos.add(obj.geometry);
+          obj.geometry.dispose();
+        }
+        const mats = Array.isArray(obj.material)
+          ? obj.material
+          : [obj.material];
+        for (const mat of mats) {
+          if (!mat || disposedMats.has(mat)) continue;
+          disposedMats.add(mat);
+          for (const val of Object.values(mat)) {
+            if (val instanceof THREE.Texture && !disposedTexs.has(val)) {
+              disposedTexs.add(val);
+              val.dispose();
+            }
+          }
+          mat.dispose();
+        }
+      }
+    });
+
+    if (!disposedTexs.has(this.darkEnvTex)) this.darkEnvTex.dispose();
+    if (!disposedTexs.has(this.lightEnvTex)) this.lightEnvTex.dispose();
+    if (!disposedTexs.has(this.lutTex)) this.lutTex.dispose();
+    if (!disposedTexs.has(this.modTex)) this.modTex.dispose();
+    if (this.labelTex && !disposedTexs.has(this.labelTex)) {
+      this.labelTex.dispose();
     }
-    gl.deleteTexture(this.textures.lut);
-    gl.deleteTexture(this.textures.mod);
-    gl.deleteTexture(this.textures.label);
-    gl.deleteTexture(this.textures.shadow);
-    gl.deleteFramebuffer(this.shadowFbo);
-    gl.deleteProgram(this.deckProg.program);
-    gl.deleteProgram(this.discProg.program);
-    gl.deleteProgram(this.shadowProg.program);
+
+    this.bokehPass.dispose();
+    this.outputPass.dispose();
+    this.composer.dispose();
+    this.composerTarget.dispose();
+    this.renderer.dispose();
   }
 }
