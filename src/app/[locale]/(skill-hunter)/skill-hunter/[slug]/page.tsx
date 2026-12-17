@@ -14,11 +14,8 @@ import {
   isPrototypeVisible,
 } from "@/lib/prototypes";
 
-const huntersDreamCover = {
-  url: `${SITE_URL}/prototypes/hunters-dream/dark.png?v=2`,
-  width: 1280,
-  height: 800,
-} as const;
+const PROTOTYPE_COVER_WIDTH = 1280;
+const PROTOTYPE_COVER_HEIGHT = 800;
 
 export function generateStaticParams() {
   return getPublicPrototypes().map((prototype) => ({
@@ -56,12 +53,10 @@ export async function generateMetadata({
     description,
   });
 
-  if (prototype.slug !== "hunters-dream") {
-    return { title, description, ...seo };
-  }
-
   const image = {
-    ...huntersDreamCover,
+    url: `${SITE_URL}/prototypes/${prototype.slug}/light.png?v=${encodeURIComponent(prototype.metadata.updatedAt)}`,
+    width: PROTOTYPE_COVER_WIDTH,
+    height: PROTOTYPE_COVER_HEIGHT,
     alt: prototype.metadata.title,
   };
 
