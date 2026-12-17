@@ -7,12 +7,25 @@ import { AppearanceSwitcher } from "@/components/appearance-switcher";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { Link } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
-import { pageSeoMetadata } from "@/lib/seo";
+import { pageSeoMetadata, SITE_URL } from "@/lib/seo";
 import {
   getPrototypeBySlug,
   getPublicPrototypes,
   isPrototypeVisible,
 } from "@/lib/prototypes";
+
+// Same suffix Next appends to opengraph-image inside a route group.
+function openGraphRouteSuffix(parentPath: string) {
+  let hash = 5381;
+  for (let i = 0; i < parentPath.length; i++) {
+    hash = ((hash << 5) + hash + parentPath.charCodeAt(i)) & 0xffffffff;
+  }
+  return (hash >>> 0).toString(36).slice(0, 6);
+}
+
+const huntersDreamOgSuffix = openGraphRouteSuffix(
+  "/[locale]/(skill-hunter)/skill-hunter/[slug]",
+);
 
 export function generateStaticParams() {
   return getPublicPrototypes().map((prototype) => ({
@@ -43,15 +56,41 @@ export async function generateMetadata({
 
   const title = t("prototypeTitle", { title: prototype.metadata.title });
   const description = prototype.metadata.description;
+  const seo = pageSeoMetadata({
+    locale,
+    path: `/skill-hunter/${prototype.slug}`,
+    title,
+    description,
+  });
+
+  if (prototype.slug !== "hunters-dream") {
+    return { title, description, ...seo };
+  }
+
+  // English uses the unprefixed public path (localePrefix: as-needed).
+  const prefix = locale === routing.defaultLocale ? "" : `/${locale}`;
+  const image = `${SITE_URL}${prefix}/skill-hunter/${prototype.slug}/opengraph-image-${huntersDreamOgSuffix}/og`;
+
   return {
     title,
     description,
-    ...pageSeoMetadata({
-      locale,
-      path: `/skill-hunter/${prototype.slug}`,
-      title,
-      description,
-    }),
+    ...seo,
+    openGraph: {
+      ...seo.openGraph,
+      images: [
+        {
+          url: image,
+          width: 1200,
+          height: 630,
+          alt: prototype.metadata.title,
+        },
+      ],
+    },
+    twitter: {
+      ...seo.twitter,
+      card: "summary_large_image",
+      images: [image],
+    },
   };
 }
 
