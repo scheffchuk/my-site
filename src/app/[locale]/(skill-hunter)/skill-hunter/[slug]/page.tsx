@@ -14,18 +14,11 @@ import {
   isPrototypeVisible,
 } from "@/lib/prototypes";
 
-// Same suffix Next appends to opengraph-image inside a route group.
-function openGraphRouteSuffix(parentPath: string) {
-  let hash = 5381;
-  for (let i = 0; i < parentPath.length; i++) {
-    hash = ((hash << 5) + hash + parentPath.charCodeAt(i)) & 0xffffffff;
-  }
-  return (hash >>> 0).toString(36).slice(0, 6);
-}
-
-const huntersDreamOgSuffix = openGraphRouteSuffix(
-  "/[locale]/(skill-hunter)/skill-hunter/[slug]",
-);
+const huntersDreamCover = {
+  url: `${SITE_URL}/prototypes/hunters-dream/dark.png`,
+  width: 1280,
+  height: 800,
+} as const;
 
 export function generateStaticParams() {
   return getPublicPrototypes().map((prototype) => ({
@@ -67,9 +60,10 @@ export async function generateMetadata({
     return { title, description, ...seo };
   }
 
-  // English uses the unprefixed public path (localePrefix: as-needed).
-  const prefix = locale === routing.defaultLocale ? "" : `/${locale}`;
-  const image = `${SITE_URL}${prefix}/skill-hunter/${prototype.slug}/opengraph-image-${huntersDreamOgSuffix}/og`;
+  const image = {
+    ...huntersDreamCover,
+    alt: prototype.metadata.title,
+  };
 
   return {
     title,
@@ -77,19 +71,12 @@ export async function generateMetadata({
     ...seo,
     openGraph: {
       ...seo.openGraph,
-      images: [
-        {
-          url: image,
-          width: 1200,
-          height: 630,
-          alt: prototype.metadata.title,
-        },
-      ],
+      images: [image],
     },
     twitter: {
       ...seo.twitter,
       card: "summary_large_image",
-      images: [image],
+      images: [image.url],
     },
   };
 }
