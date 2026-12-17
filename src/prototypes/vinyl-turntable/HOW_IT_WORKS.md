@@ -102,6 +102,7 @@ PrototypePage (RSC: src/app/[locale]/(skill-hunter)/skill-hunter/[slug]/page.tsx
 - `src/prototypes/vinyl-turntable/record-shelf-popover.tsx` — `@ui-sdk/react/popover` record picker, audio file upload trigger, and camera reset button
 - `src/prototypes/vinyl-turntable/vinyl-fallback.tsx` — architectural SVG fallback when WebGL2 is unavailable
 - `src/prototypes/vinyl-turntable/vinyl-turntable.module.css` — scoped styles using site CSS tokens and mobile-first breakpoints
-- `src/prototypes/vinyl-turntable/turntable-stage.tsx` — interactive canvas stage, Web Audio bridge, pointer/keyboard handlers, and lifecycle management
+- `src/prototypes/vinyl-turntable/stage-controller.ts` — imperative pointer/keyboard, Web Audio/Worker orchestration, and RAF loop controller
+- `src/prototypes/vinyl-turntable/turntable-stage.tsx` — lean React stage component connecting `TurntableStageController` to UI overlays
 - `src/prototypes/vinyl-turntable/vinyl-turntable-prototype.tsx` — thin entry component wiring DialKit and `TurntableStage`
 - `src/prototypes/vinyl-turntable/HOW_IT_WORKS.md` — this document

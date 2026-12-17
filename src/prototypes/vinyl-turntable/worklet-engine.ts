@@ -594,9 +594,16 @@ class VinylTurntableProcessor extends AudioWorkletProcessor {
 registerProcessor("vinyl-turntable", VinylTurntableProcessor);
 `;
 
-export function createTurntableWorkletUrl(): string {
+export async function addTurntableWorkletModule(
+  ctx: AudioContext,
+): Promise<void> {
   const blob = new Blob([WORKLET_PROCESSOR_SOURCE], {
     type: "application/javascript",
   });
-  return URL.createObjectURL(blob);
+  const url = URL.createObjectURL(blob);
+  try {
+    await ctx.audioWorklet.addModule(url);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }

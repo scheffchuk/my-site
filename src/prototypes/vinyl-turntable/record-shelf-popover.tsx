@@ -104,6 +104,7 @@ export function RecordShelfPopover({
               type="file"
               accept="audio/*"
               multiple
+              aria-label="Upload audio files to cut onto vinyl"
               className="sr-only"
               onChange={(event) => {
                 if (event.target.files && event.target.files.length > 0) {
