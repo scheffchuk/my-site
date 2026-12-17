@@ -30,6 +30,15 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/prototypes/vinyl-turntable/everything-in-its-right-place.mp3",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
     ];
   },
 };

@@ -14,7 +14,7 @@ description: Skill Hunter prototype playground (/skill-hunter). Use when creatin
    - Missing only: `pnpm thumbnails --missing`
    - All (required after global style changes): `pnpm thumbnails`
    - Custom port: `--base-url http://localhost:<port>`
-   Done when `public/prototypes/<slug>/{light,dark}.png` exist and both PNGs have been visually inspected with no clipped, stale, or occluded subject.
+     Done when `public/prototypes/<slug>/{light,dark}.png` exist and both PNGs have been visually inspected with no clipped, stale, or occluded subject.
 4. **Verify before finishing**:
    - `pnpm exec tsc --noEmit`, `pnpm knip` (zero new issues), Prettier on touched files, and `pnpm build` (confirm `/sitemap.xml` includes public prototypes and excludes `private: true`).
    - Check `/skill-hunter` and `/skill-hunter/<slug>` in `agent-browser` (isolated `--session`, closed when done) at `375px` and `1440px` in light and dark Appearance, clicking through interactions with zero page errors.
@@ -30,6 +30,7 @@ Read the matching sibling reference only when your prototype enters that branch:
 ## Rules for Every Prototype
 
 ### Metadata & Privacy
+
 - Export `metadata: PrototypeMetadata` from `@/lib/prototypes` (`title`, `description`, `tags`, `createdAt`, `updatedAt`, optional `private`).
 - Keep `description` concise and punchy (~30–40 chars) so it fits a single gallery card line without ellipsis (e.g. `"Hunter's Dream in the browser, 60fps"`).
 - Keep `tags` to 2–3 lowercase entries covering the prototype **type** first and its **main technologies** after (e.g. `["3d", "webgpu", "three.js"]`, `["interaction", "motion", "css-3d"]`); avoid style/camera/origin labels like `first-person` or `remix`.
@@ -38,7 +39,9 @@ Read the matching sibling reference only when your prototype enters that branch:
 - **Public by default**. Set `private: true` to opt out: production returns 404, omits the prototype from gallery, `generateStaticParams`, and `src/app/sitemap.ts`, and sets `robots: { index: false, follow: false }` (direct URL remains accessible in `next dev` with a "Private" badge).
 
 ### Documentation (`HOW_IT_WORKS.md`)
+
 Keep `HOW_IT_WORKS.md` current on every change (repo-only, not rendered in UI) with these headings:
+
 - **What It Does** (1–2 sentences)
 - **Architecture** (ASCII data-flow diagram)
 - **Frontend / API** (state, shortcuts, responsive behavior, request/response)
@@ -46,6 +49,7 @@ Keep `HOW_IT_WORKS.md` current on every change (repo-only, not rendered in UI) w
 - **Key Dependencies**, **Component Tree**, **Error Handling**, **File Structure**
 
 ### UI, Layout & Craft
+
 - **Components**: build interactive prototype primitives with `@ui-sdk/react` and `@ui-sdk/core` (follow `.agents/skills/ui-sdk/SKILL.md`; `@ui-sdk/core/layer.css` is already loaded in `src/app/globals.css`). Reserve `src/components/ui/` for existing site chrome. Use `@/i18n/navigation` for internal links/router.
 - **Tokens**: style exclusively with site tokens in `src/app/globals.css` (`bg-background`, `text-foreground`, `bg-card`, `bg-muted`, `text-muted-foreground`, `bg-primary`, `bg-accent`, `border-border`, `text-accent-chrome`, `text-accent-chrome-muted`).
 - **Minimal by default**: start with a single centered column (`max-w-2xl mx-auto`) unless inherently full-bleed (3D stage, canvas, map). Build only what was asked; use plain badges and minimal copy.
@@ -54,9 +58,10 @@ Keep `HOW_IT_WORKS.md` current on every change (repo-only, not rendered in UI) w
 - **Motion**: animate added/removed row height with smooth deceleration (`--ease-out`), honor `prefers-reduced-motion: reduce`, and verify computed styles so utility animations actually run.
 - **Storage**: wrap `localStorage` in `try/catch`, read on mount only, and namespace keys as `skill-hunter:<slug>:<key>`.
 - **Static routes**: keep `src/app/[locale]/(skill-hunter)/skill-hunter/[slug]/page.tsx` free of server `searchParams` and request headers.
-- **Thumbnails**: gallery renders static light/dark PNGs switched via CSS — never live iframes. Regenerate thumbnails in the same commit as any visual change.
+- **Thumbnails & Social Previews**: gallery renders static light/dark PNGs switched via CSS — never live iframes. Every public prototype page (`src/app/[locale]/(skill-hunter)/skill-hunter/[slug]/page.tsx`) also publishes `public/prototypes/<slug>/light.png` (`1280×800`, cache-busted via `?v=<updatedAt>`) as its Open Graph and Twitter `summary_large_image` social preview. Regenerate thumbnails and bump `updatedAt` in the same commit as any visual change so social crawlers pick up the new asset.
 
 ### Guardrails & Known Quirks
+
 - Prototypes are created by agents only — never add an in-app create UI or API.
 - `pnpm` only (`pnpm install --frozen-lockfile` is fine). Adding/upgrading packages (e.g. Rapier, Recharts, MapLibre GL, `@chenglou/pretext`, Tone.js), pushing, opening PRs, merging, and deploying require explicit user approval.
 - `next build` requires `NEXT_PUBLIC_CONVEX_URL` (read by `ConvexClientProvider` in `RootLayout`); pass a placeholder URL in worktrees without `.env.local`.

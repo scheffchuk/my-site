@@ -4,6 +4,7 @@ import { metadata as archiveFolderMetadata } from "@/prototypes/archive-folder/m
 import { metadata as modularBookshelfMetadata } from "@/prototypes/modular-bookshelf/metadata";
 import { metadata as skillHunterBookMetadata } from "@/prototypes/skill-hunter-book/metadata";
 import { metadata as dreamMetadata } from "@/prototypes/hunters-dream/metadata";
+import { metadata as vinylTurntableMetadata } from "@/prototypes/vinyl-turntable/metadata";
 
 export interface PrototypeMetadata {
   title: string;
@@ -15,6 +16,12 @@ export interface PrototypeMetadata {
 }
 
 const prototypes = [
+  {
+    slug: "vinyl-turntable",
+    metadata: vinylTurntableMetadata,
+    load: () =>
+      import("@/prototypes/vinyl-turntable/vinyl-turntable-prototype"),
+  },
   {
     slug: "hunters-dream",
     metadata: dreamMetadata,
