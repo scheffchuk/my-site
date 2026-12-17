@@ -15,7 +15,7 @@ import {
 } from "@/lib/prototypes";
 
 const huntersDreamCover = {
-  url: `${SITE_URL}/prototypes/hunters-dream/dark.png`,
+  url: `${SITE_URL}/prototypes/hunters-dream/dark.png?v=2`,
   width: 1280,
   height: 800,
 } as const;
