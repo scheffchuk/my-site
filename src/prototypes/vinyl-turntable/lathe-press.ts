@@ -210,9 +210,35 @@ export function cutGrooves(
   const gap = Math.round(2 * spr);
   const tail = Math.round(1 * spr);
 
+  // Theoretical max revolutions that can ever fit between outer and inner program radii
+  const maxPhysicalRevs = Math.ceil(
+    (PROGRAM_OUTER_RADIUS - PROGRAM_INNER_RADIUS) /
+      (2 * GROOVE_HALF_WIDTH + MIN_LAND_WIDTH),
+  );
+  const maxProgSamples = Math.floor((maxPhysicalRevs + 4) * spr);
+
   let progSamples = leadIn + tail;
-  for (const track of tracks) progSamples += track.L.length;
-  progSamples += gap * Math.max(0, tracks.length - 1);
+  let preTruncated = false;
+  const clampedTracks: { L: Float32Array; R: Float32Array; title: string }[] =
+    [];
+  for (let idx = 0; idx < tracks.length; idx++) {
+    const track = tracks[idx]!;
+    const gapBefore = idx > 0 ? gap : 0;
+    const remaining = maxProgSamples - (progSamples + gapBefore);
+    if (remaining <= 0) {
+      preTruncated = true;
+      break;
+    }
+    const right = track.R ?? track.L;
+    const len = Math.min(track.L.length, right.length, remaining);
+    if (len < track.L.length) preTruncated = true;
+    clampedTracks.push({
+      L: len < track.L.length ? track.L.subarray(0, len) : track.L,
+      R: len < right.length ? right.subarray(0, len) : right,
+      title: track.title,
+    });
+    progSamples += gapBefore + len;
+  }
 
   const alloc = progSamples + Math.ceil(19 * spr);
   const innerBuf = new Float32Array(alloc);
@@ -221,12 +247,11 @@ export function cutGrooves(
 
   let cursor = leadIn;
   let peak = 1e-3;
-  for (const track of tracks) {
-    const right = track.R ?? track.L;
+  for (const track of clampedTracks) {
     innerBuf.set(track.L, cursor);
-    outerBuf.set(right, cursor);
+    outerBuf.set(track.R, cursor);
     for (let i = 0; i < track.L.length; i++) {
-      peak = Math.max(peak, Math.abs(track.L[i]!), Math.abs(right[i]!));
+      peak = Math.max(peak, Math.abs(track.L[i]!), Math.abs(track.R[i]!));
     }
     rawMarks.push({
       title: track.title,
@@ -407,7 +432,7 @@ export function cutGrooves(
     W: GROOVE_HALF_WIDTH,
     Vfs,
     deEssDb,
-    truncated,
+    truncated: truncated || preTruncated,
     tracks: trackMarks,
     ecc: [0, 0],
     warp: [],

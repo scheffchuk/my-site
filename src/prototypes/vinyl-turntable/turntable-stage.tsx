@@ -64,6 +64,8 @@ export function TurntableStage({
     RecordPresetId | "custom"
   >(DEFAULT_RECORD_ID);
   const [cameraMoved, setCameraMoved] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const dragDepthRef = useRef(0);
   const [hudVisible, setHudVisible] = useState(false);
   const [hudTelemetry, setHudTelemetry] = useState<TurntableTelemetry | null>(
     null,
@@ -127,14 +129,35 @@ export function TurntableStage({
     controllerRef.current?.updateProps(knobs, isDark);
   }, [knobs, isDark]);
 
-  const handleDragOver = useCallback((ev: DragEvent<HTMLDivElement>) => {
+  const handleDragEnter = useCallback((ev: DragEvent<HTMLDivElement>) => {
+    if (!ev.dataTransfer.types.includes("Files")) return;
     ev.preventDefault();
+    dragDepthRef.current += 1;
+    setDragActive(true);
+  }, []);
+
+  const handleDragOver = useCallback((ev: DragEvent<HTMLDivElement>) => {
+    if (!ev.dataTransfer.types.includes("Files")) return;
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = "copy";
+  }, []);
+
+  const handleDragLeave = useCallback((ev: DragEvent<HTMLDivElement>) => {
+    if (!ev.dataTransfer.types.includes("Files")) return;
+    ev.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setDragActive(false);
+    }
   }, []);
 
   const handleDrop = useCallback((ev: DragEvent<HTMLDivElement>) => {
     ev.preventDefault();
-    if (ev.dataTransfer.files.length > 0) {
-      void controllerRef.current?.cutFiles(ev.dataTransfer.files);
+    dragDepthRef.current = 0;
+    setDragActive(false);
+    const files = Array.from(ev.dataTransfer.files);
+    if (files.length > 0) {
+      void controllerRef.current?.cutFiles(files);
     }
   }, []);
 
@@ -153,7 +176,9 @@ export function TurntableStage({
       ref={stageRef}
       className={styles.stage}
       data-appearance={isDark ? "dark" : "light"}
+      onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
       <canvas
@@ -166,13 +191,21 @@ export function TurntableStage({
       />
       <div className={styles.vignette} aria-hidden="true" />
 
+      {dragActive ? (
+        <div className={styles.dropOverlay} aria-hidden="true">
+          <div className={styles.dropCard}>Drop audio file to cut vinyl</div>
+        </div>
+      ) : null}
+
       <RecordShelfPopover
         activeRecordId={activeRecordId}
         nowTitle={nowPlaying.title}
         nowTime={nowPlaying.time}
         isPlaying={nowPlaying.playing}
         cameraMoved={cameraMoved}
-        onSelectPreset={(id) => controllerRef.current?.selectPreset(id)}
+        onSelectPreset={(id) =>
+          controllerRef.current?.selectPreset(id, undefined, true)
+        }
         onCutFiles={(files) => {
           void controllerRef.current?.cutFiles(files);
         }}
