@@ -152,6 +152,7 @@ export function streamMusic(track: HTMLAudioElement, url: string) {
   }
 
   const source = new window.MediaSource();
+  // react-doctor-disable-next-line react-doctor/no-create-object-url-without-revoke -- revoked asynchronously on MediaSource sourceopen and in release() on fallback/dispose
   const src = URL.createObjectURL(source);
   const controller = new AbortController();
   const { signal } = controller;

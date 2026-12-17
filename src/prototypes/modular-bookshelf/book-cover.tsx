@@ -1,3 +1,4 @@
+import Image from "next/image";
 import type { CSSProperties } from "react";
 import styles from "./modular-bookshelf.module.css";
 import { hashBookId, SPINE_SERIF_FONT } from "./spine-layout";
@@ -159,12 +160,29 @@ function CoverPattern({ variant, bandColor, ink }: CoverPatternProps) {
 
 export function BookCover({ book }: { book: LibraryBook }) {
   if (book.coverSrc) {
+    const coverWidth = book.coverCrop?.sourceWidth ?? 120;
+    const coverHeight = book.coverCrop
+      ? Math.round(
+          (book.coverCrop.sourceWidth * book.coverCrop.height) /
+            book.coverCrop.width,
+        )
+      : 176;
+    const coverSizes = book.coverCrop
+      ? `${Math.ceil((book.coverCrop.sourceWidth / book.coverCrop.width) * 76)}px`
+      : "(max-width: 450px) 60px, 76px";
+
     return (
       <span
         className={`${styles.cover} ${book.coverCrop ? styles.coverCropped : ""}`}
         style={getCoverCropStyle(book)}
       >
-        <img src={book.coverSrc} alt={`${book.title} cover`} loading="lazy" />
+        <Image
+          src={book.coverSrc}
+          alt={`${book.title} cover`}
+          width={coverWidth}
+          height={coverHeight}
+          sizes={coverSizes}
+        />
       </span>
     );
   }
