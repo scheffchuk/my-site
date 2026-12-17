@@ -72,6 +72,7 @@ export default function ArchiveFolderPrototype({
 
   return (
     <MotionConfig reducedMotion="user">
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- backdrop click closes open folio; keyboard toggle lives on ArchiveFolderStage */}
       <div
         className={styles.stage}
         data-finish={finish}

@@ -106,6 +106,7 @@ export default function Dream() {
     const params = new URLSearchParams(window.location.search);
     if (params.has("qa") && !params.has("entry")) {
       enteredRef.current = true;
+      // oxlint-disable-next-line react/set-state-in-effect -- QA mode bypasses the entry dialog on mount
       setEntered(true);
       world.enter();
     }

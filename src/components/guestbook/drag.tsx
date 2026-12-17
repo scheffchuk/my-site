@@ -17,10 +17,10 @@ export function Drag({ children, className, initialX, initialY }: DragProps) {
   const controls = useAnimation();
   const r = getRandomRotation();
   const [initialRotate] = useState(r);
-  const [x, y] = [
-    initialX ?? Math.floor(Math.random() * 1300),
-    initialY ?? Math.floor(Math.random() * 900),
-  ];
+  const [{ x, y }] = useState(() => ({
+    x: initialX ?? Math.floor(Math.random() * 1300),
+    y: initialY ?? Math.floor(Math.random() * 900),
+  }));
 
   const handleDragEnd = (
     _event: MouseEvent | TouchEvent | PointerEvent,

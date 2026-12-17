@@ -3,7 +3,6 @@ import {
   mutation,
   query,
   internalMutation,
-  internalQuery,
 } from "./_generated/server";
 
 export const getApprovedEntries = query({
