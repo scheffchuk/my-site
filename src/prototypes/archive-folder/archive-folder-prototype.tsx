@@ -27,7 +27,56 @@ export default function ArchiveFolderPrototype({
   const [isDark, setIsDark] = useState(resolvedTheme === "dark");
   const [isOpen, setIsOpen] = useState(false);
   const [finish, setFinish] = useState<FolioFinishId>("obsidian");
-  const pointerDownOnBackdropRef = useRef(false);
+  const stageRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    let startedOnBackdrop = false;
+
+    stage.addEventListener(
+      "pointerdown",
+      (event) => {
+        startedOnBackdrop = event.target === stage;
+      },
+      { signal },
+    );
+    stage.addEventListener(
+      "pointerup",
+      (event) => {
+        if (event.target !== stage) {
+          startedOnBackdrop = false;
+        }
+      },
+      { signal },
+    );
+    stage.addEventListener(
+      "click",
+      (event) => {
+        const shouldClose = startedOnBackdrop && event.target === stage;
+        startedOnBackdrop = false;
+        if (shouldClose) {
+          setIsOpen(false);
+        }
+      },
+      { signal },
+    );
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key === "Escape" && !event.defaultPrevented) {
+          setIsOpen(false);
+        }
+      },
+      { signal },
+    );
+
+    return () => controller.abort();
+  }, [isOpen]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -72,31 +121,11 @@ export default function ArchiveFolderPrototype({
 
   return (
     <MotionConfig reducedMotion="user">
-      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- backdrop click closes open folio; keyboard toggle lives on ArchiveFolderStage */}
       <div
+        ref={stageRef}
         className={styles.stage}
         data-finish={finish}
         style={buildFolioCssVars(knobs)}
-        onPointerDown={(event) => {
-          pointerDownOnBackdropRef.current =
-            isOpen && event.target === event.currentTarget;
-        }}
-        onPointerUp={(event) => {
-          if (event.target !== event.currentTarget) {
-            pointerDownOnBackdropRef.current = false;
-          }
-        }}
-        onClick={(event) => {
-          const startedOnBackdrop = pointerDownOnBackdropRef.current;
-          pointerDownOnBackdropRef.current = false;
-          if (
-            startedOnBackdrop &&
-            isOpen &&
-            event.target === event.currentTarget
-          ) {
-            setIsOpen(false);
-          }
-        }}
       >
         <ArchiveFolderStage
           isOpen={isOpen}
