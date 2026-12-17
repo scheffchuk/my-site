@@ -53,7 +53,8 @@ export function pageSeoMetadata({
       title,
       ...(description ? { description } : {}),
     },
-    // No OG image exists yet, so use the small summary card.
+    // Explicit card wins over the size Next would infer from an opengraph-image.
+    // A page that adds one sets "summary_large_image" on its own metadata.
     twitter: {
       card: "summary",
       title,

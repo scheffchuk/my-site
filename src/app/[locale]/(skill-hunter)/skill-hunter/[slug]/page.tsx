@@ -7,12 +7,18 @@ import { AppearanceSwitcher } from "@/components/appearance-switcher";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { Link } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
-import { pageSeoMetadata } from "@/lib/seo";
+import { pageSeoMetadata, SITE_URL } from "@/lib/seo";
 import {
   getPrototypeBySlug,
   getPublicPrototypes,
   isPrototypeVisible,
 } from "@/lib/prototypes";
+
+const huntersDreamCover = {
+  url: `${SITE_URL}/prototypes/hunters-dream/dark.png`,
+  width: 1280,
+  height: 800,
+} as const;
 
 export function generateStaticParams() {
   return getPublicPrototypes().map((prototype) => ({
@@ -43,15 +49,35 @@ export async function generateMetadata({
 
   const title = t("prototypeTitle", { title: prototype.metadata.title });
   const description = prototype.metadata.description;
+  const seo = pageSeoMetadata({
+    locale,
+    path: `/skill-hunter/${prototype.slug}`,
+    title,
+    description,
+  });
+
+  if (prototype.slug !== "hunters-dream") {
+    return { title, description, ...seo };
+  }
+
+  const image = {
+    ...huntersDreamCover,
+    alt: prototype.metadata.title,
+  };
+
   return {
     title,
     description,
-    ...pageSeoMetadata({
-      locale,
-      path: `/skill-hunter/${prototype.slug}`,
-      title,
-      description,
-    }),
+    ...seo,
+    openGraph: {
+      ...seo.openGraph,
+      images: [image],
+    },
+    twitter: {
+      ...seo.twitter,
+      card: "summary_large_image",
+      images: [image.url],
+    },
   };
 }
 
