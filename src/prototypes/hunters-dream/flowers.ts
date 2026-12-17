@@ -240,7 +240,7 @@ export function parseFlowerInstances(buffer: ArrayBuffer): RawInstance[] {
   const count = dv.getUint32(4, true);
   if (8 + count * RECORD_BYTES !== buffer.byteLength)
     throw Error("Truncated flower instances");
-  const out: RawInstance[] = new Array(count);
+  const out = Array.from<RawInstance>({ length: count });
   for (let i = 0; i < count; i++) {
     const o = 8 + i * RECORD_BYTES;
     out[i] = {

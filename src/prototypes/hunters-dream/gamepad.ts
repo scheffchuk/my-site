@@ -140,7 +140,7 @@ export function readBrowserGamepads(): readonly (GamepadLike | null)[] {
 }
 
 export function createGamepadTracker() {
-  const prevButtons = new Array<boolean>(18).fill(false);
+  const prevButtons = Array.from({ length: 18 }, () => false);
   let prevNavX: -1 | 0 | 1 = 0;
 
   function reset() {

@@ -1,5 +1,5 @@
 {
-  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": ["scripts/hunters-dream/*.mjs"],
   "ignore": ["public/prototypes/hunters-dream/basis/basis_transcoder.js"],
   "tags": ["-lintignore"]
