@@ -21,9 +21,12 @@ interface RecordShelfPopoverProps {
   isPlaying: boolean;
   cameraMoved: boolean;
   onSelectPreset: (id: RecordPresetId) => void;
-  onCutFiles: (files: FileList) => void;
+  onCutFiles: (files: FileList | readonly File[]) => void;
   onResetView: () => void;
 }
+
+const ACCEPTED_AUDIO_TYPES =
+  "audio/*,.mp3,.wav,.flac,.m4a,.ogg,.aac,.opus,.webm,.aif,.aiff";
 
 export function RecordShelfPopover({
   activeRecordId,
@@ -40,6 +43,28 @@ export function RecordShelfPopover({
 
   return (
     <div className={styles.topControls}>
+      {/* Kept outside PopoverContent so closing/blurring the popover while the OS
+          file dialog is open never unmounts the input before onChange fires. */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept={ACCEPTED_AUDIO_TYPES}
+        multiple
+        tabIndex={-1}
+        aria-hidden="true"
+        className="sr-only"
+        onChange={(event) => {
+          const picked = event.target.files
+            ? Array.from(event.target.files)
+            : [];
+          event.target.value = "";
+          if (picked.length > 0) {
+            setOpen(false);
+            onCutFiles(picked);
+          }
+        }}
+      />
+
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
           className={styles.recordTrigger}
@@ -99,21 +124,6 @@ export function RecordShelfPopover({
           </div>
 
           <div className={styles.shelfFooter}>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="audio/*"
-              multiple
-              aria-label="Upload audio files to cut onto vinyl"
-              className="sr-only"
-              onChange={(event) => {
-                if (event.target.files && event.target.files.length > 0) {
-                  onCutFiles(event.target.files);
-                  event.target.value = "";
-                  setOpen(false);
-                }
-              }}
-            />
             <Button
               className={styles.uploadButton}
               onClick={() => fileInputRef.current?.click()}

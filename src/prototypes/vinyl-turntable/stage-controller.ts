@@ -9,11 +9,16 @@ import {
   OMEGA_33,
   PIVOT_X,
   PIVOT_Y,
+  PROGRAM_OUTER_RADIUS,
   RECORD_PRESETS,
   SPEED_RPM,
   TAU,
 } from "./data";
-import { ARM_REST_ANGLE, armAngleForRadius } from "./dsp-math";
+import {
+  ARM_REST_ANGLE,
+  armAngleForRadius,
+  sampleGrooveRadius,
+} from "./dsp-math";
 import {
   buildInitialDiscPreview,
   buildModulationMap,
@@ -106,10 +111,19 @@ export class TurntableStageController {
     null;
 
   private worker: Worker | null = null;
+  private workerDisabled = false;
+  private pendingWorkerPreset: {
+    id: number;
+    presetId: SynthPresetId;
+    cond: PressingCondition;
+    seed: number;
+  } | null = null;
   private audioCtx: AudioContext | null = null;
   private workletNode: AudioWorkletNode | null = null;
   private audioInitPromise: Promise<void> | null = null;
   private presetFetchAbort: AbortController | null = null;
+  private cueTimerId = 0;
+  private activeCueRadius = PROGRAM_OUTER_RADIUS + 0.0004;
 
   private knobs: VinylDialKnobs;
   private vinylRgb: [number, number, number];
@@ -210,9 +224,6 @@ export class TurntableStageController {
     // Start mastering default 48 kHz record in the background
     this.selectPreset(DEFAULT_RECORD_ID);
 
-    // Warm up AudioWorklet (stays suspended until user gesture)
-    this.ensureAudioEngine().catch(() => {});
-
     this.bindEvents();
     this.observer = new IntersectionObserver(
       (entries) => {
@@ -275,24 +286,44 @@ export class TurntableStageController {
     });
   }
 
+  private clearCueTimer(): void {
+    if (this.cueTimerId !== 0) {
+      window.clearTimeout(this.cueTimerId);
+      this.cueTimerId = 0;
+    }
+  }
+
   private setMotorState(on: boolean): void {
     this.motor = on;
+    if (!on) {
+      this.clearCueTimer();
+    }
     this.postToWorklet({ t: "motor", on });
   }
 
   private cueStartPlay(): void {
+    this.clearCueTimer();
     this.setMotorState(true);
-    window.setTimeout(() => {
-      if (this.disposed) return;
+    const targetRadius = this.activeCueRadius;
+    this.cueTimerId = window.setTimeout(() => {
+      this.cueTimerId = 0;
+      if (this.disposed || !this.motor) return;
       this.postToWorklet({
         t: "cueTo",
-        al: armAngleForRadius(LEADIN_RADIUS - 0.0012),
+        al: armAngleForRadius(targetRadius),
       });
-    }, 360);
+    }, 320);
   }
 
   private tryBeginPlayback(): void {
-    if (!this.powered || !this.audioReady || !this.loaded || this.started) {
+    if (
+      !this.powered ||
+      !this.audioReady ||
+      !this.loaded ||
+      this.started ||
+      !this.audioCtx ||
+      this.audioCtx.state !== "running"
+    ) {
       return;
     }
     this.started = true;
@@ -300,10 +331,27 @@ export class TurntableStageController {
     this.cueStartPlay();
   }
 
+  private computeCueRadius(rec: CutRecord): number {
+    const firstTrack = rec.tracks[0];
+    if (firstTrack && rec.rTab.length > 1) {
+      // Land ~0.35 revolutions (~0.6s) before Track 1 starts so music begins
+      // promptly after needle-drop while staying safely inside the outer rim.
+      const leadTheta = Math.max(0.5 * TAU, firstTrack.theta0 - 0.35 * TAU);
+      const r = sampleGrooveRadius(rec.rTab, leadTheta);
+      return Math.min(
+        LEADIN_RADIUS - 0.0018,
+        Math.max(LABEL_RADIUS + 0.005, r),
+      );
+    }
+    return PROGRAM_OUTER_RADIUS + 0.0004;
+  }
+
   private sendPendingRecordToWorklet(): void {
     if (!this.audioReady || !this.pendingRec) return;
     const rec = this.pendingRec;
     this.pendingRec = null;
+    this.clearCueTimer();
+    this.activeCueRadius = this.computeCueRadius(rec);
     this.recSeq += 1;
     this.activeRec = {
       tracks: rec.tracks,
@@ -331,6 +379,7 @@ export class TurntableStageController {
     id: number,
   ): void {
     if (this.disposed || id !== this.pickId) return;
+    this.pendingWorkerPreset = null;
     this.renderer?.setRecord(rec, modMap, this.catalogNo);
     this.pendingRec = rec;
     this.pendingPick = id;
@@ -340,7 +389,33 @@ export class TurntableStageController {
     this.sendPendingRecordToWorklet();
   }
 
+  private handleWorkerFailure(): void {
+    this.workerDisabled = true;
+    this.worker?.terminate();
+    this.worker = null;
+    const pendingPreset = this.pendingWorkerPreset;
+    this.pendingWorkerPreset = null;
+    if (pendingPreset && pendingPreset.id === this.pickId) {
+      this.cb.onStatusMessage("Cutting lacquer grooves…");
+      this.runMasteringFallback(
+        synthesizePresetTracks(pendingPreset.presetId, 48000),
+        pendingPreset.cond,
+        pendingPreset.seed,
+        pendingPreset.id,
+      );
+    } else if (!this.disposed) {
+      this.cb.onStatusMessage(
+        "Audio mastering worker stopped — try selecting or uploading the track again.",
+      );
+      if (this.powered && !this.loaded) {
+        this.powered = false;
+        this.cb.onPowerState("idle");
+      }
+    }
+  }
+
   private ensureWorker(): Worker | null {
+    if (this.workerDisabled) return null;
     if (this.worker) return this.worker;
     try {
       const worker = new Worker(
@@ -359,14 +434,26 @@ export class TurntableStageController {
         if (data.t === "status") {
           this.cb.onStatusMessage(`${data.msg}…`);
         } else if (data.t === "error") {
+          this.pendingWorkerPreset = null;
           this.cb.onStatusMessage(`Mastering error: ${data.msg}`);
+          if (this.powered && !this.loaded) {
+            this.powered = false;
+            this.cb.onPowerState("idle");
+          }
         } else if (data.t === "done") {
           this.applyMasteredRecord(data.rec, data.modMap, data.id);
         }
       };
+      worker.onerror = () => {
+        if (!this.disposed) this.handleWorkerFailure();
+      };
+      worker.onmessageerror = () => {
+        if (!this.disposed) this.handleWorkerFailure();
+      };
       this.worker = worker;
       return worker;
     } catch {
+      this.workerDisabled = true;
       return null;
     }
   }
@@ -376,22 +463,111 @@ export class TurntableStageController {
     cond: PressingCondition,
     seed: number,
     id: number,
+    fs = 48000,
   ): void {
     window.setTimeout(() => {
       if (this.disposed || id !== this.pickId) return;
-      const rec = cutGrooves(tracks, 48000, { maxExtra: 160e-6 });
-      pressRecord(rec, cond, seed);
-      const modMap = buildModulationMap(rec);
-      this.applyMasteredRecord(rec, modMap, id);
+      try {
+        const rec = cutGrooves(tracks, fs, { maxExtra: 160e-6 });
+        pressRecord(rec, cond, seed);
+        const modMap = buildModulationMap(rec);
+        this.applyMasteredRecord(rec, modMap, id);
+      } catch (err) {
+        this.cb.onStatusMessage(
+          `Mastering error: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        if (this.powered && !this.loaded) {
+          this.powered = false;
+          this.cb.onPowerState("idle");
+        }
+      }
     }, 20);
   }
 
-  selectPreset(presetId: RecordPresetId, customSeed?: number): void {
+  private async decodeAudioBuffer(
+    arrayBuffer: ArrayBuffer,
+    targetFs = 48000,
+  ): Promise<{ L: Float32Array; R: Float32Array; fs: number }> {
+    let decoded: AudioBuffer | null = null;
+    let lastError: unknown = null;
+
+    // Try OfflineAudioContext first (decodes and resamples directly to targetFs
+    // without requiring a live hardware audio device).
+    try {
+      const offline = new OfflineAudioContext(2, 1, targetFs);
+      decoded = await offline.decodeAudioData(arrayBuffer.slice(0));
+    } catch (err) {
+      lastError = err;
+    }
+
+    // Fallback to live AudioContext if OfflineAudioContext is unavailable or rejected.
+    if (!decoded) {
+      let tempCtx: AudioContext | null = null;
+      try {
+        const ctx = this.audioCtx ?? (tempCtx = new AudioContext());
+        decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+      } catch (err) {
+        lastError = err;
+      } finally {
+        if (tempCtx) {
+          void tempCtx.close().catch(() => {});
+        }
+      }
+    }
+
+    if (!decoded || decoded.length === 0) {
+      throw lastError instanceof Error
+        ? lastError
+        : new Error("Audio decode returned empty buffer");
+    }
+
+    // Resample to targetFs if the decoder returned a different sample rate.
+    let finalBuffer = decoded;
+    if (decoded.sampleRate !== targetFs) {
+      try {
+        const outLen = Math.max(1, Math.ceil(decoded.duration * targetFs));
+        const resampler = new OfflineAudioContext(
+          Math.min(2, decoded.numberOfChannels),
+          outLen,
+          targetFs,
+        );
+        const src = resampler.createBufferSource();
+        src.buffer = decoded;
+        src.connect(resampler.destination);
+        src.start(0);
+        finalBuffer = await resampler.startRendering();
+      } catch {
+        // Keep original sample rate if resampling fails; caller receives finalBuffer.sampleRate.
+      }
+    }
+
+    const L = finalBuffer.getChannelData(0).slice();
+    const R =
+      finalBuffer.numberOfChannels > 1
+        ? finalBuffer.getChannelData(1).slice()
+        : L.slice();
+    return { L, R, fs: finalBuffer.sampleRate };
+  }
+
+  selectPreset(
+    presetId: RecordPresetId,
+    customSeed?: number,
+    fromUserGesture = false,
+  ): void {
     const preset =
       RECORD_PRESETS.find((r) => r.id === presetId) ?? RECORD_PRESETS[0]!;
     const myPick = ++this.pickId;
     this.presetFetchAbort?.abort();
     this.presetFetchAbort = null;
+    this.pendingWorkerPreset = null;
+
+    if (fromUserGesture) {
+      if (!this.powered) {
+        void this.powerOn();
+      } else if (this.audioCtx && this.audioCtx.state !== "running") {
+        void this.audioCtx.resume().catch(() => {});
+      }
+    }
 
     this.activeRecordId = preset.id;
     this.recordLabelTitle = preset.title;
@@ -417,18 +593,9 @@ export class TurntableStageController {
           if (this.disposed || myPick !== this.pickId) return;
 
           this.cb.onStatusMessage("Decoding audio…");
-          const decoded = await new OfflineAudioContext(
-            2,
-            1,
-            48000,
-          ).decodeAudioData(arrayBuffer);
+          const { L, R, fs } = await this.decodeAudioBuffer(arrayBuffer, 48000);
           if (this.disposed || myPick !== this.pickId) return;
 
-          const L = decoded.getChannelData(0).slice();
-          const R =
-            decoded.numberOfChannels > 1
-              ? decoded.getChannelData(1).slice()
-              : L.slice();
           const tracks: RawStereoTrack[] = [
             { L, R, title: preset.tracks[0] ?? preset.title },
           ];
@@ -436,12 +603,12 @@ export class TurntableStageController {
           const worker = this.ensureWorker();
           if (worker) {
             worker.postMessage(
-              { t: "tracks", id: myPick, tracks, fs: 48000, cond, seed },
+              { t: "tracks", id: myPick, tracks, fs, cond, seed },
               [L.buffer, R.buffer],
             );
           } else {
             this.cb.onStatusMessage("Cutting lacquer grooves…");
-            this.runMasteringFallback(tracks, cond, seed, myPick);
+            this.runMasteringFallback(tracks, cond, seed, myPick, fs);
           }
         } catch (err) {
           if (
@@ -451,9 +618,17 @@ export class TurntableStageController {
           ) {
             return;
           }
-          this.cb.onStatusMessage(
-            `Could not load record: ${err instanceof Error ? err.message : String(err)}`,
-          );
+          // Fall back to a synthesized EP so the deck never gets stuck silent.
+          if (!this.loaded) {
+            this.cb.onStatusMessage(
+              "Could not load bundled MP3 — switching to Midnight Study EP…",
+            );
+            this.selectPreset("midnight-study");
+          } else {
+            this.cb.onStatusMessage(
+              `Could not load record: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
         }
       })();
       return;
@@ -462,6 +637,12 @@ export class TurntableStageController {
     const synthPresetId = preset.id as SynthPresetId;
     const worker = this.ensureWorker();
     if (worker) {
+      this.pendingWorkerPreset = {
+        id: myPick,
+        presetId: synthPresetId,
+        cond,
+        seed,
+      };
       worker.postMessage({
         t: "preset",
         id: myPick,
@@ -494,59 +675,78 @@ export class TurntableStageController {
     }
   }
 
-  async cutFiles(files: FileList): Promise<void> {
-    const audioFiles = Array.from(files).filter(
+  async cutFiles(files: FileList | readonly File[]): Promise<void> {
+    const allFiles = Array.from(files);
+    if (allFiles.length === 0) return;
+
+    const audioExt =
+      /\.(mp3|wav|flac|m4a|ogg|aac|opus|webm|mp4|mpeg|mpga|aiff?)$/i;
+    const audioFiles = allFiles.filter(
       (file) =>
         file.type.startsWith("audio/") ||
-        /\.(mp3|wav|flac|m4a|ogg|aiff?)$/i.test(file.name),
+        audioExt.test(file.name) ||
+        file.type === "" ||
+        file.type === "application/octet-stream",
     );
-    if (audioFiles.length === 0) return;
+    if (audioFiles.length === 0) {
+      this.cb.onStatusMessage(
+        "Unsupported file — pick an MP3, WAV, FLAC, M4A, or OGG file.",
+      );
+      return;
+    }
 
+    // Unlock audio synchronously while the file-picker user gesture is active.
+    if (!this.powered) {
+      void this.powerOn();
+    } else if (this.audioCtx && this.audioCtx.state !== "running") {
+      void this.audioCtx.resume().catch(() => {});
+    }
+
+    const myPick = ++this.pickId;
     this.presetFetchAbort?.abort();
     this.presetFetchAbort = null;
+    this.pendingWorkerPreset = null;
     this.cb.onStatusMessage("Decoding audio…");
 
-    const decodedResults = await Promise.all(
-      audioFiles.map(async (file): Promise<RawStereoTrack | null> => {
-        try {
-          const decoded = await new OfflineAudioContext(
-            2,
-            1,
-            48000,
-          ).decodeAudioData(await file.arrayBuffer());
-          const L = decoded.getChannelData(0).slice();
-          const R =
-            decoded.numberOfChannels > 1
-              ? decoded.getChannelData(1).slice()
-              : L.slice();
-          return {
-            L,
-            R,
-            title: file.name.replace(/\.[^.]+$/, ""),
-          };
-        } catch {
-          return null;
-        }
-      }),
-    );
+    const decodedTracks: RawStereoTrack[] = [];
+    let targetFs = 48000;
+    for (const file of audioFiles) {
+      if (this.disposed || myPick !== this.pickId) return;
+      try {
+        const buffer = await file.arrayBuffer();
+        if (this.disposed || myPick !== this.pickId) return;
+        const { L, R, fs } = await this.decodeAudioBuffer(buffer, targetFs);
+        if (this.disposed || myPick !== this.pickId) return;
+        if (decodedTracks.length === 0) targetFs = fs;
+        decodedTracks.push({
+          L,
+          R,
+          title: file.name.replace(/\.[^.]+$/, "") || "Custom Track",
+        });
+      } catch {
+        // Skip undecodable file and check if any succeeded below.
+      }
+    }
 
-    if (this.disposed) return;
-    const tracks = decodedResults.filter(
-      (tr): tr is RawStereoTrack => tr !== null,
-    );
-    if (tracks.length === 0) {
-      this.cb.onStatusMessage("Could not decode that audio file.");
+    if (this.disposed || myPick !== this.pickId) return;
+    if (decodedTracks.length === 0) {
+      this.cb.onStatusMessage(
+        "Could not decode that audio file. Try a standard MP3, WAV, M4A, or OGG file.",
+      );
+      if (this.powered && !this.loaded) {
+        this.powered = false;
+        this.cb.onPowerState("idle");
+      }
       return;
     }
 
     const transfer: Transferable[] = [];
-    for (const tr of tracks) {
+    for (const tr of decodedTracks) {
       transfer.push(tr.L.buffer, tr.R.buffer);
     }
 
-    const myPick = ++this.pickId;
     this.activeRecordId = "custom";
-    this.recordLabelTitle = tracks[0]?.title || "Custom Cut";
+    this.recordLabelTitle = decodedTracks[0]?.title || "Custom Cut";
     this.catalogNo = "CUSTOM";
     this.cb.onActiveRecord("custom");
     this.emitNowPlaying({
@@ -560,19 +760,33 @@ export class TurntableStageController {
     const worker = this.ensureWorker();
     if (worker) {
       worker.postMessage(
-        { t: "tracks", id: myPick, tracks, fs: 48000, cond, seed },
+        {
+          t: "tracks",
+          id: myPick,
+          tracks: decodedTracks,
+          fs: targetFs,
+          cond,
+          seed,
+        },
         transfer,
       );
     } else {
-      this.runMasteringFallback(tracks, cond, seed, myPick);
+      this.cb.onStatusMessage("Cutting lacquer grooves…");
+      this.runMasteringFallback(decodedTracks, cond, seed, myPick, targetFs);
     }
   }
 
   private ensureAudioEngine(): Promise<void> {
     if (this.audioInitPromise) return this.audioInitPromise;
     this.audioInitPromise = (async () => {
-      const ctx = new AudioContext({ latencyHint: "interactive" });
+      const ctx =
+        this.audioCtx ?? new AudioContext({ latencyHint: "interactive" });
       this.audioCtx = ctx;
+      ctx.onstatechange = () => {
+        if (!this.disposed && ctx.state === "running") {
+          this.tryBeginPlayback();
+        }
+      };
       await addTurntableWorkletModule(ctx);
       if (this.disposed) {
         void ctx.close().catch(() => {});
@@ -584,6 +798,13 @@ export class TurntableStageController {
         outputChannelCount: [2],
       });
       this.workletNode = node;
+      node.onprocessorerror = () => {
+        if (!this.disposed) {
+          this.cb.onStatusMessage(
+            "Audio engine encountered an error — click to restart.",
+          );
+        }
+      };
       node.port.onmessage = (
         ev: MessageEvent<
           | ({ t: "tel" } & TurntableTelemetry)
@@ -605,37 +826,55 @@ export class TurntableStageController {
         }
       };
       node.connect(ctx.destination);
-      if (!this.powered && ctx.state === "running") {
-        await ctx.suspend();
-      }
     })().catch((err) => {
       this.audioInitPromise = null;
+      if (this.audioCtx) {
+        void this.audioCtx.close().catch(() => {});
+      }
       this.audioCtx = null;
       this.workletNode = null;
+      this.audioReady = false;
       throw err;
     });
     return this.audioInitPromise;
   }
 
   async powerOn(): Promise<void> {
-    if (this.powered || this.disposed) return;
+    if (this.disposed) return;
+    if (this.powered) {
+      if (this.audioCtx && this.audioCtx.state !== "running") {
+        void this.audioCtx.resume().catch(() => {});
+      }
+      this.tryBeginPlayback();
+      return;
+    }
     this.powered = true;
     this.cb.onPowerState("busy");
     try {
-      if (this.audioCtx) {
-        this.audioCtx.resume().catch(() => {});
+      // Create and resume AudioContext synchronously inside the user gesture
+      // before any await so Safari/Firefox/Chrome never drop user activation.
+      if (!this.audioCtx) {
+        this.audioCtx = new AudioContext({ latencyHint: "interactive" });
       }
-      await this.ensureAudioEngine();
       const ctx = this.audioCtx;
-      if (ctx && ctx.state !== "running") {
+      const resumePromise =
+        ctx.state !== "running" ? ctx.resume() : Promise.resolve();
+
+      await this.ensureAudioEngine();
+      await Promise.race([
+        resumePromise,
+        new Promise<void>((resolve) => window.setTimeout(resolve, 3000)),
+      ]);
+      if (ctx.state !== "running") {
         await Promise.race([
           ctx.resume(),
-          new Promise<void>((resolve) => window.setTimeout(resolve, 3000)),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 2000)),
         ]);
       }
-      if (!ctx || ctx.state !== "running") {
+      if (ctx.state !== "running") {
         throw new Error("Audio context did not resume");
       }
+      this.sendPendingRecordToWorklet();
       this.tryBeginPlayback();
     } catch {
       this.powered = false;
@@ -651,12 +890,34 @@ export class TurntableStageController {
       void this.powerOn();
       return;
     }
+    if (this.audioCtx && this.audioCtx.state !== "running") {
+      void this.audioCtx.resume().catch(() => {});
+    }
+    if (!this.started) {
+      this.tryBeginPlayback();
+      return;
+    }
+    if (!this.motor) {
+      const armParked =
+        !this.tel || this.tel.al > armAngleForRadius(DISC_RADIUS + 0.004);
+      if (armParked) {
+        this.cueStartPlay();
+        return;
+      }
+    }
     this.setMotorState(!this.motor);
   }
 
   toggleCue(): void {
     if (!this.powered) {
       void this.powerOn();
+      return;
+    }
+    if (this.audioCtx && this.audioCtx.state !== "running") {
+      void this.audioCtx.resume().catch(() => {});
+    }
+    if (!this.started) {
+      this.tryBeginPlayback();
       return;
     }
     this.postToWorklet({ t: "cue", up: !this.cue });
@@ -723,7 +984,7 @@ export class TurntableStageController {
           ev.preventDefault();
           this.toggleMotor();
         } else if (ev.key === "c" || ev.key === "C") {
-          if (this.powered) this.postToWorklet({ t: "cue", up: !this.cue });
+          this.toggleCue();
         } else if (ev.key === "b" || ev.key === "B") {
           this.knockTable();
         } else if (ev.key === "z" || ev.key === "Z") {
@@ -804,6 +1065,13 @@ export class TurntableStageController {
     canvas.addEventListener(
       "pointerdown",
       (ev) => {
+        if (
+          this.powered &&
+          this.audioCtx &&
+          this.audioCtx.state !== "running"
+        ) {
+          void this.audioCtx.resume().catch(() => {});
+        }
         try {
           canvas.setPointerCapture(ev.pointerId);
         } catch {
@@ -1180,6 +1448,7 @@ export class TurntableStageController {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.clearCueTimer();
     window.cancelAnimationFrame(this.rafId);
     this.rafId = 0;
     this.observer?.disconnect();

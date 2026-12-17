@@ -35,7 +35,11 @@ TurntableRenderer (Three.js)        VinylTurntableProcessor (AudioWorklet)
 
 ## Frontend / API
 
-- **Client-only rendering & DSP**: zero server endpoints; the default track (`/prototypes/vinyl-turntable/everything-in-its-right-place.mp3`) is decoded via `OfflineAudioContext` and cut/pressed on-device in a Web Worker (`mastering.worker.ts`), alongside procedural synthesized EPs and custom dropped audio, with an immediate frame-0 preview disc (`buildInitialDiscPreview`) so the Three.js deck renders instantaneously.
+- **Client-only rendering & DSP**: zero server endpoints; the default track (`/prototypes/vinyl-turntable/everything-in-its-right-place.mp3`) is decoded via `OfflineAudioContext` (with live `AudioContext` fallback and automatic resampling) and cut/pressed on-device in a Web Worker (`mastering.worker.ts`), alongside procedural synthesized EPs and custom uploaded/dropped audio, with an immediate frame-0 preview disc (`buildInitialDiscPreview`) so the Three.js deck renders instantaneously.
+- **Audio & Upload Reliability**:
+  - `AudioContext` is created and resumed synchronously inside the user gesture (`powerOn`, record selection, or audio file upload) before loading the `AudioWorklet` module so strict browser autoplay policies never expire user activation.
+  - The hidden `<input type="file">` stays mounted outside `PopoverContent` with explicit audio extensions (`audio/*,.mp3,.wav,.flac,.m4a,.ogg,.aac,.opus,.webm,.aif,.aiff`) so closing/blurring the popover while the OS file dialog is open never drops `onChange`.
+  - Auto-cue targets ~0.35 revolutions before Track 1 via `sampleGrooveRadius` so music begins shortly after needle-drop without skating off the rim, and the worklet applies a transparent soft-clipper above `±0.9` to prevent needle-drop clipping or `NaN` leakage.
 - **Direct Manipulation & Shortcuts**:
   - Orbit camera by dragging empty space; scroll or two-finger pinch to zoom all the way into the diamond stylus (automatically engaging shallow macro depth-of-field bokeh focused on the needle tip).
   - Click the 3D hardware buttons directly on the deck (`START·STOP`, `33`, `45`, cue lever) or drag the 3D **Pitch** fader (`±8%` speed with magnetic `0%` quartz-lock detent and live optical 60 Hz strobe-lock dot drift; double-click pitch to reset to `0%`).
@@ -79,9 +83,10 @@ PrototypePage (RSC: src/app/[locale]/(skill-hunter)/skill-hunter/[slug]/page.tsx
 ## Error Handling
 
 - Falls back cleanly to `VinylFallback` SVG when WebGL2 is unavailable or `webglcontextlost` fires.
-- Falls back to asynchronous main-thread mastering if Web Worker construction is restricted.
-- Guards Web Audio startup against missing gesture / browser autoplay suspension, returning cleanly to an interactive retry state if `AudioContext.resume()` fails.
-- Numerical blow-up guard inside `AudioWorklet` lifts the stylus and resets filter states if extreme forces occur.
+- Falls back to asynchronous main-thread mastering if Web Worker construction is restricted or if `worker.onerror` fires, and falls back to `Midnight Study EP` if the bundled MP3 fails to fetch or decode.
+- Caps input tracks to the physical 12" LP side capacity before DSP buffer allocation so long MP3 uploads never exhaust worker memory.
+- Guards Web Audio startup against missing gesture / browser autoplay suspension, returning cleanly to an interactive retry state if `AudioContext.resume()` fails, and re-resumes suspended/interrupted contexts on subsequent interactions.
+- Numerical blow-up guard and soft-clipping inside `AudioWorklet` lift the stylus, reset filter states, and prevent non-finite output if extreme forces occur.
 - Disposes all WebGL2 buffers/VAOs/textures/FBOs/programs, `AudioContext`, `Worker`, `Blob` URLs, observers, and listeners on unmount.
 
 ## File Structure

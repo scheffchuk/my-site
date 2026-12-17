@@ -34,6 +34,12 @@ const ALPHA_MIN = armAngleForRadius(0.049);
 const T1 = 3180e-6, T2 = 318e-6, T3 = 75e-6;
 const G1K = (Math.hypot(1, TAU * 1000 * T1) * Math.hypot(1, TAU * 1000 * T3)) / Math.hypot(1, TAU * 1000 * T2);
 const onePole = (f, fs) => 1 - Math.exp((-TAU * f) / fs);
+function softClip(x) {
+  if (!Number.isFinite(x)) return 0;
+  const ax = Math.abs(x);
+  if (ax <= 0.9) return x;
+  return Math.sign(x) * (0.9 + 0.09 * Math.tanh((ax - 0.9) / 0.09));
+}
 
 function besselI0(x) {
   let s = 1, t = 1;
@@ -454,7 +460,7 @@ class TurntableSim {
       const nl = hm + p.preNoise * 3.46 * (rand() - 0.5), nr = 0.8 * hm + p.preNoise * 3.46 * (rand() - 0.5);
       const yl = sb0 * nl + s1; s1 = sb1 * nl - sa1 * yl + s2; s2 = sb2 * nl - sa2 * yl;
       const yr = sb0 * nr + s3; s3 = sb1 * nr - sa1 * yr + s4; s4 = sb2 * nr - sa2 * yr;
-      const oL = (aL + yl) * gain, oR = (aR + yr) * gain;
+      const oL = softClip((aL + yl) * gain), oR = softClip((aR + yr) * gain);
       outL[i] = oL; outR[i] = oR;
 
       tel.nIn += nIn; tel.nOut += nOut; tel.cnt++;

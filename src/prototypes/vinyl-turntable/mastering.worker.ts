@@ -57,8 +57,16 @@ self.onmessage = (ev: MessageEvent<MasterRequest>) => {
     pressRecord(rec, { ...DEFAULT_PRESSING_CONDITION, ...msg.cond }, msg.seed);
     const modMap = buildModulationMap(rec);
 
-    const wallInCopy = rec.wallIn.slice();
-    const wallOutCopy = rec.wallOut.slice();
+    const wallInCopy =
+      rec.wallIn.byteOffset === 0 &&
+      rec.wallIn.byteLength === rec.wallIn.buffer.byteLength
+        ? rec.wallIn
+        : rec.wallIn.slice();
+    const wallOutCopy =
+      rec.wallOut.byteOffset === 0 &&
+      rec.wallOut.byteLength === rec.wallOut.buffer.byteLength
+        ? rec.wallOut
+        : rec.wallOut.slice();
     rec.wallIn = wallInCopy;
     rec.wallOut = wallOutCopy;
 
