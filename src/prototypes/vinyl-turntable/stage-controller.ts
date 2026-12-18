@@ -3,10 +3,10 @@ import {
   DEFAULT_CAMERA_EL,
   DEFAULT_RECORD_ID,
   DISC_RADIUS,
-  hexToLinearRgb,
   LABEL_RADIUS,
   LEADIN_RADIUS,
   OMEGA_33,
+  parseVinylColor,
   PIVOT_X,
   PIVOT_Y,
   PROGRAM_OUTER_RADIUS,
@@ -127,6 +127,7 @@ export class TurntableStageController {
 
   private knobs: VinylDialKnobs;
   private vinylRgb: [number, number, number];
+  private vinylAlpha: number;
   private isDark: boolean;
   private reducedMotion = false;
   private isVisible = true;
@@ -181,7 +182,9 @@ export class TurntableStageController {
     this.stage = stage;
     this.canvas = canvas;
     this.knobs = initialKnobs;
-    this.vinylRgb = hexToLinearRgb(initialKnobs.vinylColor);
+    const initialColor = parseVinylColor(initialKnobs.vinylColor);
+    this.vinylRgb = initialColor.rgb;
+    this.vinylAlpha = initialColor.alpha;
     this.isDark = initialDark;
     this.cb = cb;
 
@@ -244,7 +247,9 @@ export class TurntableStageController {
     this.knobs = knobs;
     this.isDark = isDark;
     if (prev.vinylColor !== knobs.vinylColor) {
-      this.vinylRgb = hexToLinearRgb(knobs.vinylColor);
+      const parsed = parseVinylColor(knobs.vinylColor);
+      this.vinylRgb = parsed.rgb;
+      this.vinylAlpha = parsed.alpha;
     }
     if (
       prev.volume !== knobs.volume ||
@@ -978,8 +983,20 @@ export class TurntableStageController {
     window.addEventListener(
       "keydown",
       (ev) => {
-        const tag = (ev.target as HTMLElement | null)?.tagName;
-        if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+        const target = ev.target as HTMLElement | null;
+        const tag = target?.tagName;
+        if (
+          tag === "INPUT" ||
+          tag === "SELECT" ||
+          tag === "TEXTAREA" ||
+          tag === "BUTTON" ||
+          target?.isContentEditable ||
+          target?.closest(
+            '.dialkit-root, .dialkit-color-popover, .dialkit-select-dropdown, [role="button"], [role="radio"], [role="slider"], [role="combobox"], [role="option"]',
+          )
+        ) {
+          return;
+        }
         if (ev.code === "Space") {
           ev.preventDefault();
           this.toggleMotor();
@@ -1370,6 +1387,7 @@ export class TurntableStageController {
         isLightAppearance: !this.isDark,
         colorVinyl: k.colorVinyl,
         vinylColorRgb: this.vinylRgb,
+        vinylColorAlpha: this.vinylAlpha,
         vinylStyle: k.vinylStyle,
         deckFinish: k.deckFinish,
         pressedControl: this.pressedControl,

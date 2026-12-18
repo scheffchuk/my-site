@@ -434,7 +434,8 @@ export class TurntableRenderer {
           value: Array.from({ length: 12 }, () => new THREE.Vector4()),
         },
         uScratchCount: { value: 0 },
-        uVinylColor: { value: new THREE.Vector3(0.48, 0.015, 0.015) },
+        uVinylColor: { value: new THREE.Vector3(0.48515, 0.01161, 0.01161) },
+        uVinylAlpha: { value: 1 },
         uColorBlend: { value: 0 },
         uVinylStyle: { value: 1 },
         uStrobeLamp: {
@@ -1566,18 +1567,20 @@ export class TurntableRenderer {
 
     // Colored vinyl toggle, specialty pressing style, and beveled rim sheen
     if (st.colorVinyl) {
-      const isTranslucent = st.vinylStyle !== "solid";
+      const isTranslucent =
+        st.vinylStyle !== "solid" || st.vinylColorAlpha < 0.98;
+      const pigmentScale = 0.28 + 0.72 * st.vinylColorAlpha;
       setLinearRgb(
         this.mats.discEdge.color,
         st.vinylColorRgb,
-        isTranslucent ? 0.68 : 0.48,
+        (isTranslucent ? 0.68 : 0.48) * pigmentScale,
       );
       this.mats.discEdge.roughness = isTranslucent ? 0.12 : 0.2;
       this.mats.discEdge.clearcoat = isTranslucent ? 0.9 : 0.55;
       setLinearRgb(
         this.mats.discEdge.emissive,
         st.vinylColorRgb,
-        isTranslucent ? 0.07 : 0,
+        isTranslucent ? 0.07 * pigmentScale : 0,
       );
     } else {
       this.mats.discEdge.color.setRGB(0.008, 0.008, 0.008);
@@ -1592,6 +1595,7 @@ export class TurntableRenderer {
       st.vinylColorRgb[1],
       st.vinylColorRgb[2],
     );
+    du.uVinylAlpha!.value = st.vinylColorAlpha;
     du.uColorBlend!.value = st.colorVinyl ? 1.0 : 0.0;
     du.uVinylStyle!.value = VINYL_STYLE_INDEX[st.vinylStyle];
     (du.uStrobeLamp!.value as THREE.Vector4).w = strobePulse;
