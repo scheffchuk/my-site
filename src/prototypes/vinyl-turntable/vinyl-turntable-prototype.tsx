@@ -41,6 +41,12 @@ export default function VinylTurntablePrototype() {
   const { resolvedTheme } = useTheme();
   const [isDark, setIsDark] = useState(true);
   const actionsRef = useRef<TurntableActions | null>(null);
+  const suppressAutoColorRef = useRef(false);
+  const prevColorStateRef = useRef<{
+    colorVinyl: boolean;
+    vinylColor: string;
+    vinylStyle: string;
+  } | null>(null);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -141,8 +147,10 @@ export default function VinylTurntablePrototype() {
         } else if (action === "repress") {
           actionsRef.current?.repress();
         } else if (action === "randomize") {
+          suppressAutoColorRef.current = true;
           controller.setValues(createRandomVinylKnobs());
         } else if (action === "reset") {
+          suppressAutoColorRef.current = true;
           controller.resetValues();
         }
       },
@@ -150,6 +158,50 @@ export default function VinylTurntablePrototype() {
   );
 
   const raw = controller.values;
+
+  useEffect(() => {
+    const live = controller.getValues();
+    if (
+      live.colorVinyl !== raw.colorVinyl ||
+      live.vinylColor !== raw.vinylColor ||
+      live.vinylStyle !== raw.vinylStyle
+    ) {
+      return;
+    }
+
+    const prev = prevColorStateRef.current;
+    const next = {
+      colorVinyl: raw.colorVinyl,
+      vinylColor: raw.vinylColor,
+      vinylStyle: raw.vinylStyle,
+    };
+    prevColorStateRef.current = next;
+
+    if (prev === null) {
+      return;
+    }
+
+    if (suppressAutoColorRef.current) {
+      suppressAutoColorRef.current = false;
+      return;
+    }
+
+    const colorOrStyleEdited =
+      next.vinylColor !== prev.vinylColor ||
+      next.vinylStyle !== prev.vinylStyle;
+    const activeEl = document.activeElement as HTMLElement | null;
+    const isPanelToolAction = Boolean(activeEl?.closest(".dialkit-tool"));
+
+    if (
+      colorOrStyleEdited &&
+      !prev.colorVinyl &&
+      !next.colorVinyl &&
+      !isPanelToolAction
+    ) {
+      controller.setValue("colorVinyl", true);
+    }
+  }, [controller, raw.colorVinyl, raw.vinylColor, raw.vinylStyle]);
+
   const knobs: VinylDialKnobs = {
     colorVinyl: raw.colorVinyl,
     vinylColor: raw.vinylColor,

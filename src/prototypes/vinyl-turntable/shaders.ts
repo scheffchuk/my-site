@@ -73,6 +73,7 @@ uniform float uDustLevel;
 uniform vec4 uScratches[12];
 uniform int uScratchCount;
 uniform vec3 uVinylColor;
+uniform float uVinylAlpha;
 uniform float uColorBlend;
 uniform int uVinylStyle; // 0: solid, 1: translucent, 2: smoked, 3: splatter
 uniform vec4 uStrobeLamp;
@@ -272,7 +273,9 @@ void main() {
 
     float ndv = max(dot(N, V), 0.12);
     float opticalPath = 1.0 / max(0.32, ndv);
-    float transmitFactor = translucency * uColorBlend * exp(-0.55 * opticalPath);
+    float effectiveTranslucency = mix(0.95, translucency, uVinylAlpha);
+    float pigmentDensity = mix(0.22, 1.0, uVinylAlpha);
+    float transmitFactor = effectiveTranslucency * uColorBlend * exp(-0.55 * opticalPath);
 
     // Subtle platter mat concentric ribs & outer aluminum platter rim visible through translucent wax
     float matRibs = 0.5 + 0.5 * sin(r * 220.0);
@@ -281,12 +284,12 @@ void main() {
     float outerAluminumRim = smoothstep(0.1482, 0.1502, r);
     vec3 underSurface = mix(underMat, vec3(0.32, 0.33, 0.36), outerAluminumRim) * (0.25 + 0.75 * keyFactor);
     vec3 transmittedLight = transmitFactor * (
-      underSurface * (0.35 + 1.45 * waxTint)
-      + waxTint * (0.20 + 0.22 * uStudioLight) * (0.40 + 0.60 * keyFactor)
+      underSurface * (0.35 + 1.45 * waxTint * pigmentDensity)
+      + waxTint * pigmentDensity * (0.20 + 0.22 * uStudioLight) * (0.40 + 0.60 * keyFactor)
     );
 
     // Classic jet-black PVC vs colored vinyl groove body
-    vec3 coloredBody = waxTint * (0.20 + 0.18 * modAmp);
+    vec3 coloredBody = waxTint * pigmentDensity * (0.20 + 0.18 * modAmp);
     vec3 grooveBase = mix(
       vec3(0.0016) + modAmp * 0.003,
       coloredBody * (0.16 + 0.84 * keyFactor) + coloredBody * 0.08 + transmittedLight,
@@ -301,12 +304,12 @@ void main() {
       float th = dot(tangentWorld, H);
       float aniso = exp((-th * th) / (2.0 * sigma * sigma)) * (0.0085 / sigma) * (0.3 + 0.7 * max(dot(N, H), 0.0));
       vec3 iridescence = vec3(0.72, 0.70, 0.67) + 0.28 * cos(6.2832 * (th * 9.0 + r * 55.0 + vec3(0.0, 0.33, 0.67)));
-      vec3 streakTint = mix(iridescence, mix(iridescence, normalize(waxTint + vec3(0.18)) * 1.18, 0.48), uColorBlend);
+      vec3 streakTint = mix(iridescence, mix(iridescence, normalize(waxTint + vec3(0.18)) * 1.18, 0.48 * pigmentDensity), uColorBlend);
       groove += aniso * lc * streakTint;
     }
 
     // Subsurface color scatter inside modulated groove walls
-    groove += uColorBlend * waxTint * (0.06 + 0.15 * modAmp) * (1.0 + 0.65 * translucency) * (0.35 + 0.65 * keyFactor);
+    groove += uColorBlend * waxTint * pigmentDensity * (0.06 + 0.15 * modAmp) * (1.0 + 0.65 * effectiveTranslucency) * (0.35 + 0.65 * keyFactor);
 
     // Red strobe lamp specular + translucent internal edge glow when motor is on
     vec3 lampVec = uStrobeLamp.xyz - vWorldPos;
@@ -314,11 +317,11 @@ void main() {
     groove += evalGgxBrdf(N, V, lampVec / max(lampDist, 1e-5), vec3(0.045), vec3(0.0), 0.22)
       * vec3(1.0, 0.10, 0.04) * uStrobeLamp.w * 0.9 / (1.0 + (lampDist * lampDist) / 0.0016);
     float edgeSubsurface = smoothstep(0.125, 0.1508, r) / (1.0 + (lampDist * lampDist) / 0.0065);
-    groove += transmitFactor * uStrobeLamp.w * vec3(1.0, 0.16, 0.06) * (0.35 + waxTint) * edgeSubsurface * 0.85;
+    groove += transmitFactor * uStrobeLamp.w * vec3(1.0, 0.16, 0.06) * (0.35 + waxTint * pigmentDensity) * edgeSubsurface * 0.85;
 
     float fresnel = pow(1.0 - max(dot(N, V), 0.0), 5.0);
-    vec3 landDiff = mix(vec3(0.002), waxTint * 0.26, uColorBlend);
-    vec3 landAmbient = mix(vec3(0.0012), waxTint * (0.045 + 0.05 * uStudioLight) + transmittedLight * 0.85, uColorBlend);
+    vec3 landDiff = mix(vec3(0.002), waxTint * pigmentDensity * 0.26, uColorBlend);
+    vec3 landAmbient = mix(vec3(0.0012), waxTint * pigmentDensity * (0.045 + 0.05 * uStudioLight) + transmittedLight * 0.85, uColorBlend);
     vec3 land = landAmbient
       + sampleStudioEnv(reflect(-V, N), 0.07) * (0.045 + 0.955 * fresnel) * (0.5 + 0.5 * sh)
       + evalGgxBrdf(N, V, LIGHT_KEY, vec3(0.045), landDiff, 0.12) * KEY_RADIANCE * keyFactor

@@ -151,6 +151,7 @@ export interface RenderFrameState {
   isLightAppearance: boolean;
   colorVinyl: boolean;
   vinylColorRgb: [number, number, number];
+  vinylColorAlpha: number;
   vinylStyle: VinylPressingStyle;
   deckFinish: DeckFinishId;
   pressedControl: DeckControlId | null;
