@@ -39,6 +39,15 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/prototypes/ocean/starmap-2020.webp",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
     ];
   },
 };
