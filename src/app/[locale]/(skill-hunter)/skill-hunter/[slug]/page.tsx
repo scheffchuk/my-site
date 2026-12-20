@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { hasLocale } from "next-intl";
@@ -5,8 +6,14 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import { AccentSwitcher } from "@/components/accent-switcher";
 import { AppearanceSwitcher } from "@/components/appearance-switcher";
 import { LocaleSwitcher } from "@/components/locale-switcher";
+import {
+  PrototypeInfoProvider,
+  PrototypeInfoTrigger,
+} from "@/components/skill-hunter/prototype-info-modal";
+import { PrototypeMdx } from "@/components/skill-hunter/prototype-mdx";
 import { Link } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
+import { getPrototypeHowItWorks } from "@/lib/prototype-docs";
 import { pageSeoMetadata, SITE_URL } from "@/lib/seo";
 import {
   getPrototypeBySlug,
@@ -90,50 +97,79 @@ export default async function PrototypePage({
     notFound();
   }
 
-  const [t, loadedModule] = await Promise.all([
+  const [t, loadedModule, howItWorksSource] = await Promise.all([
     getTranslations("SkillHunter"),
     prototype.load(),
+    getPrototypeHowItWorks(prototype.slug),
   ]);
   const PrototypeComponent = loadedModule.default;
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header
-        data-prototype-chrome=""
-        className="border-border bg-background/80 sticky top-0 z-20 border-b backdrop-blur-sm"
+      <PrototypeInfoProvider
+        title={prototype.metadata.title}
+        description={prototype.metadata.description}
+        tags={prototype.metadata.tags}
+        createdAt={prototype.metadata.createdAt}
+        updatedAt={prototype.metadata.updatedAt}
+        credits={prototype.metadata.credits}
+        howItWorks={
+          howItWorksSource ? <PrototypeMdx source={howItWorksSource} /> : null
+        }
+        labels={{
+          trigger: t("infoModal.trigger"),
+          openModal: t("infoModal.openModal"),
+          close: t("infoModal.close"),
+          creditsHeading: t("infoModal.creditsHeading"),
+          createdLabel: t("infoModal.createdLabel"),
+          updatedLabel: t("infoModal.updatedLabel"),
+          noHowItWorks: t("infoModal.noHowItWorks"),
+        }}
       >
-        <div className="mx-auto flex h-13 max-w-6xl items-center justify-between gap-4 px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <Link
-              href="/skill-hunter"
-              className="text-accent-chrome-muted decoration-accent/30 hover:decoration-accent/60 focus-visible:ring-ring shrink-0 rounded-sm text-sm underline underline-offset-4 transition-opacity duration-150 ease-out hover:opacity-70 focus-visible:ring-2 focus-visible:outline-none active:opacity-70"
-            >
-              {t("backToGallery")}
-            </Link>
-            <span aria-hidden className="text-border select-none">
-              /
-            </span>
-            <h1 className="text-accent-chrome truncate text-sm font-medium tracking-tight">
-              {prototype.metadata.title}
-            </h1>
-            {prototype.metadata.private ? (
-              <span className="border-accent/40 text-accent-chrome shrink-0 rounded-xs border px-1.5 py-0.5 font-mono text-[11px]">
-                {t("privateDraft")}
-              </span>
-            ) : null}
-          </div>
+        <header
+          data-prototype-chrome=""
+          className="border-accent/20 bg-background/80 sticky top-0 z-20 border-b backdrop-blur-sm"
+        >
+          <div className="mx-auto flex h-13 max-w-6xl items-center justify-between gap-4 px-6">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Link
+                href="/skill-hunter"
+                className="group focus-visible:ring-ring -mx-1 inline-grid min-w-0 items-center overflow-hidden rounded-sm px-1 py-1 focus-visible:ring-2 focus-visible:outline-none"
+              >
+                <h1 className="text-accent-chrome col-start-1 row-start-1 truncate text-sm leading-snug font-medium tracking-tight transition-[translate,opacity] duration-200 ease-out group-hover:-translate-y-full group-hover:opacity-0 group-focus-visible:-translate-y-full group-focus-visible:opacity-0 motion-reduce:transition-opacity motion-reduce:group-hover:translate-y-0 motion-reduce:group-focus-visible:translate-y-0">
+                  {prototype.metadata.title}
+                </h1>
+                <span
+                  aria-hidden
+                  className="text-accent-chrome-muted col-start-1 row-start-1 inline-flex translate-y-full items-center gap-1.5 truncate text-sm leading-snug font-medium tracking-tight opacity-0 transition-[translate,opacity] duration-200 ease-out group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:translate-y-0 motion-reduce:transition-opacity"
+                >
+                  <ArrowLeft className="size-3.5 shrink-0" />
+                  <span className="truncate">{t("backToGallery")}</span>
+                </span>
+                <span className="sr-only"> — {t("backToGallery")}</span>
+              </Link>
+              {prototype.metadata.private ? (
+                <span className="border-accent/40 text-accent-chrome shrink-0 rounded-xs border px-1.5 py-0.5 font-mono text-[11px]">
+                  {t("privateDraft")}
+                </span>
+              ) : null}
+            </div>
 
-          <div className="flex shrink-0 items-center gap-1">
-            <LocaleSwitcher />
-            <AppearanceSwitcher />
-            <AccentSwitcher />
+            <div className="flex shrink-0 items-center gap-2">
+              <PrototypeInfoTrigger />
+              <div className="flex items-center gap-1">
+                <LocaleSwitcher />
+                <AppearanceSwitcher />
+                <AccentSwitcher />
+              </div>
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <main className="flex flex-1 flex-col">
-        <PrototypeComponent />
-      </main>
+        <main className="flex flex-1 flex-col">
+          <PrototypeComponent />
+        </main>
+      </PrototypeInfoProvider>
     </div>
   );
 }

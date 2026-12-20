@@ -141,7 +141,16 @@
     "emptyDescription": "まだ何も収めていません。これから作ったプロトタイプを1ページずつ集めていきます。",
     "backToGallery": "盗賊の極意",
     "noPreview": "プレビュー準備中",
-    "privateDraft": "非公開"
+    "privateDraft": "非公開",
+    "infoModal": {
+      "trigger": "仕組み・クレジット",
+      "openModal": "仕組みとクレジットを開く",
+      "close": "閉じる",
+      "creditsHeading": "クレジット",
+      "createdLabel": "作成",
+      "updatedLabel": "更新",
+      "noHowItWorks": "解説はまだありません。"
+    }
   },
   "Dream": {
     "hide": "操作表示を隠す",

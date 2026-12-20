@@ -7,6 +7,13 @@ import { metadata as skillHunterBookMetadata } from "@/prototypes/skill-hunter-b
 import { metadata as dreamMetadata } from "@/prototypes/hunters-dream/metadata";
 import { metadata as vinylTurntableMetadata } from "@/prototypes/vinyl-turntable/metadata";
 
+export interface PrototypeCredit {
+  name: string;
+  role: string;
+  url?: string;
+  note?: string;
+}
+
 export interface PrototypeMetadata {
   title: string;
   description: string;
@@ -14,6 +21,7 @@ export interface PrototypeMetadata {
   createdAt: string;
   updatedAt: string;
   private?: boolean;
+  credits?: readonly PrototypeCredit[];
 }
 
 const prototypes = [

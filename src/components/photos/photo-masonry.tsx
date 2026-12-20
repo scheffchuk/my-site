@@ -48,7 +48,7 @@ export function PhotoMasonry() {
         <LightboxTrigger
           key={photo.slug}
           itemId={photo.src}
-          className="press-feedback border-border focus-visible:ring-ring focus-visible:ring-offset-background mb-2 block w-full cursor-zoom-in break-inside-avoid overflow-hidden rounded-lg border focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+          className="press-feedback border-accent/20 focus-visible:ring-ring focus-visible:ring-offset-background mb-2 block w-full cursor-zoom-in break-inside-avoid overflow-hidden rounded-lg border focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
         >
           {({ imageRef }) => (
             <Image

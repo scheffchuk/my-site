@@ -6,4 +6,11 @@ export const metadata: PrototypeMetadata = {
   tags: ["3d", "webgpu", "three.js"],
   createdAt: "2026-12-09",
   updatedAt: "2026-12-15",
+  credits: [
+    {
+      name: "Yoshihiro Togashi — HUNTER×HUNTER",
+      role: "Concept inspiration",
+      note: "Chrollo Lucilfer’s conjured book, Skill Hunter (盗賊の極意).",
+    },
+  ],
 };

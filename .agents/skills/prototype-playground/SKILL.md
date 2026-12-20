@@ -31,7 +31,7 @@ Read the matching sibling reference only when your prototype enters that branch:
 
 ### Metadata & Privacy
 
-- Export `metadata: PrototypeMetadata` from `@/lib/prototypes` (`title`, `description`, `tags`, `createdAt`, `updatedAt`, optional `private`).
+- Export `metadata: PrototypeMetadata` from `@/lib/prototypes` (`title`, `description`, `tags`, `createdAt`, `updatedAt`, optional `private`, optional `credits`).
 - Keep `description` concise and punchy (~30–40 chars) so it fits a single gallery card line without ellipsis (e.g. `"Hunter's Dream in the browser, 60fps"`).
 - Keep `tags` to 2–3 lowercase entries covering the prototype **type** first and its **main technologies** after (e.g. `["3d", "webgpu", "three.js"]`, `["interaction", "motion", "css-3d"]`); avoid style/camera/origin labels like `first-person` or `remix`.
 - Keep `metadata.ts` English-only; put gallery and chrome strings in all 4 `messages/*.json` files.
@@ -40,13 +40,14 @@ Read the matching sibling reference only when your prototype enters that branch:
 
 ### Documentation (`HOW_IT_WORKS.md`)
 
-Keep `HOW_IT_WORKS.md` current on every change (repo-only, not rendered in UI) with these headings:
+Keep `HOW_IT_WORKS.md` concise and reader-friendly (rendered via MDX inside the prototype's full-screen How it works & Credits modal, so keep Markdown MDX-safe):
 
-- **What It Does** (1–2 sentences)
-- **Architecture** (ASCII data-flow diagram)
-- **Frontend / API** (state, shortcuts, responsive behavior, request/response)
-- **AI Usage** (when a model is called: model ID, why, call shape, parameters, system prompt summary, user prompt shape, env vars)
-- **Key Dependencies**, **Component Tree**, **Error Handling**, **File Structure**
+- Lead with `# <Title>` and a 1–2 sentence overview (avoid repeating the gallery description verbatim).
+- **Pipeline / Architecture**: compact ASCII data-flow diagram.
+- **Key Details**: 3–4 tight, non-redundant bullets covering the interesting mechanics, rendering, physics, or fallbacks.
+- **Controls** (optional): compact shortcut list or table when interactive shortcuts exist.
+- **Stack**: single-line list of main libraries/APIs.
+- Keep `metadata.ts` `credits` focused on the original reference author/URL (for remixes), external assets, data, music, or design inspiration (skip repeating stack libraries already in `Stack` and `tags`).
 
 ### UI, Layout & Craft
 
