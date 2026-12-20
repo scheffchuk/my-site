@@ -141,7 +141,16 @@
     "emptyDescription": "書頁裡還沒收錄任何內容。之後做好的原型會一頁一頁收進這裡。",
     "backToGallery": "盜賊的秘訣",
     "noPreview": "尚無預覽",
-    "privateDraft": "非公開"
+    "privateDraft": "非公開",
+    "infoModal": {
+      "trigger": "原理與鳴謝",
+      "openModal": "開啟原理與鳴謝",
+      "close": "關閉",
+      "creditsHeading": "鳴謝",
+      "createdLabel": "建立",
+      "updatedLabel": "更新",
+      "noHowItWorks": "尚無說明。"
+    }
   },
   "Dream": {
     "hide": "隱藏控制項",

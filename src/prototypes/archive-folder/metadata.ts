@@ -6,4 +6,11 @@ export const metadata: PrototypeMetadata = {
   tags: ["interaction", "motion", "css-3d"],
   createdAt: "2026-12-12",
   updatedAt: "2026-12-15",
+  credits: [
+    {
+      name: "VSHAL (@snvshal) — Archive",
+      role: "Original reference",
+      url: "https://archive.snvshal.workers.dev/",
+    },
+  ],
 };

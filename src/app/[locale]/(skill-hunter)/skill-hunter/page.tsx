@@ -118,9 +118,9 @@ export default async function SkillHunterPage({
                   <Link
                     key={prototype.slug}
                     href={`/skill-hunter/${prototype.slug}`}
-                    className="group border-border bg-card hover:border-accent/40 focus-visible:ring-ring press-feedback flex flex-col overflow-hidden rounded-lg border transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:outline-none"
+                    className="group border-accent/20 bg-card hover:border-accent/50 focus-visible:ring-ring press-feedback flex flex-col overflow-hidden rounded-lg border transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:outline-none"
                   >
-                    <div className="bg-muted/40 border-border relative aspect-16/10 w-full overflow-hidden border-b">
+                    <div className="bg-muted/40 border-accent/20 relative aspect-16/10 w-full overflow-hidden border-b">
                       {preview.light && preview.dark ? (
                         <>
                           <Image
@@ -157,7 +157,7 @@ export default async function SkillHunterPage({
                         />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center p-4">
-                          <span className="border-border text-accent-chrome-muted rounded border border-dashed px-3 py-1.5 font-mono text-xs">
+                          <span className="border-accent/25 text-accent-chrome-muted rounded border border-dashed px-3 py-1.5 font-mono text-xs">
                             {t("noPreview")}
                           </span>
                         </div>
@@ -186,7 +186,7 @@ export default async function SkillHunterPage({
                           {prototype.metadata.tags.map((tag) => (
                             <span
                               key={tag}
-                              className="border-border text-accent-chrome-muted rounded-xs border px-1.5 py-0.5 font-mono text-[11px]"
+                              className="border-accent/25 text-accent-chrome-muted rounded-xs border px-1.5 py-0.5 font-mono text-[11px]"
                             >
                               {tag}
                             </span>

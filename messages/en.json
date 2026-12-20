@@ -141,7 +141,16 @@
     "emptyDescription": "Nothing conjured yet. Prototypes will be collected here one page at a time.",
     "backToGallery": "Skill Hunter",
     "noPreview": "No preview yet",
-    "privateDraft": "Private"
+    "privateDraft": "Private",
+    "infoModal": {
+      "trigger": "How it works",
+      "openModal": "Open credits and how it works",
+      "close": "Close",
+      "creditsHeading": "Credits",
+      "createdLabel": "Created",
+      "updatedLabel": "Updated",
+      "noHowItWorks": "No notes yet."
+    }
   },
   "Dream": {
     "hide": "Hide controls",

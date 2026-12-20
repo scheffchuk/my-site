@@ -6,4 +6,15 @@ export const metadata: PrototypeMetadata = {
   tags: ["interaction", "svg", "layout"],
   createdAt: "2026-12-16",
   updatedAt: "2026-12-16",
+  credits: [
+    {
+      name: "Kenneth Auchenberg (@auchenberg) — Reading",
+      role: "Original reference",
+      url: "https://kenneth.io/reading",
+    },
+    {
+      name: "Dieter Rams — 606 Universal Shelving System",
+      role: "Design inspiration",
+    },
+  ],
 };

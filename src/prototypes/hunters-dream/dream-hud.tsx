@@ -1,8 +1,15 @@
 "use client";
 
 import { Button } from "@ui-sdk/react/button";
-import { ArrowLeft, SlidersHorizontal, Volume2, VolumeX } from "lucide-react";
+import {
+  ArrowLeft,
+  BookOpen,
+  SlidersHorizontal,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { useTranslations } from "next-intl";
+import { usePrototypeInfoModal } from "@/components/skill-hunter/prototype-info-modal";
 import { Link } from "@/i18n/navigation";
 import { gamepadGlyphs, type GamepadFamily } from "./gamepad";
 import type { DollState } from "./doll";
@@ -64,6 +71,7 @@ export function DreamTopBar({
   onToggleSound: () => void;
 }) {
   const t = useTranslations("Dream");
+  const infoModal = usePrototypeInfoModal();
   return (
     <div className={css.top}>
       <Link href="/skill-hunter" aria-label="Skill Hunter" className={css.back}>
@@ -71,6 +79,15 @@ export function DreamTopBar({
       </Link>
       {ready && (
         <div className={css.controls}>
+          {infoModal ? (
+            <Button
+              title={infoModal.labels.openModal}
+              aria-label={infoModal.labels.openModal}
+              onClick={infoModal.openModal}
+            >
+              <BookOpen />
+            </Button>
+          ) : null}
           <Button
             title={t("graphics") + " (G)"}
             aria-label={t("graphics")}

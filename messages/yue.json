@@ -141,7 +141,16 @@
     "emptyDescription": "本書暫時仲未收錄任何內容。之後整好嘅原型會一頁一頁收埋喺呢度。",
     "backToGallery": "盜賊的秘笈",
     "noPreview": "暫時未有預覽",
-    "privateDraft": "私人"
+    "privateDraft": "私人",
+    "infoModal": {
+      "trigger": "原理同鳴謝",
+      "openModal": "打開原理同鳴謝",
+      "close": "關閉",
+      "creditsHeading": "鳴謝",
+      "createdLabel": "建立",
+      "updatedLabel": "更新",
+      "noHowItWorks": "暫時未有說明。"
+    }
   },
   "Dream": {
     "hide": "隱藏控制項",

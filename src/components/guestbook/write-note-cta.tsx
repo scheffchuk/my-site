@@ -49,7 +49,8 @@ function captureSignatureSvg(signature: SignatureRef | null): string | null {
 export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
   const t = useTranslations("Guestbook.cta");
   const [step, setStep] = useState<Step>("idle");
-  const [serverValidationErrors, setServerValidationErrors] = useState<ServerValidationErrors>({});
+  const [serverValidationErrors, setServerValidationErrors] =
+    useState<ServerValidationErrors>({});
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -145,7 +146,10 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
     const clientMessageError = validateMessage(message);
     if (clientNameError || clientMessageError) {
       clearServerErrors();
-      await Promise.all([form.validateField("name", "submit"), form.validateField("message", "submit")]);
+      await Promise.all([
+        form.validateField("name", "submit"),
+        form.validateField("message", "submit"),
+      ]);
       return false;
     }
 
@@ -186,8 +190,14 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
         return;
       }
 
-      const initialX = getRandomPosition(100, typeof window !== "undefined" ? window.innerWidth - 150 : 800);
-      const initialY = getRandomPosition(100, typeof window !== "undefined" ? window.innerHeight - 150 : 600);
+      const initialX = getRandomPosition(
+        100,
+        typeof window !== "undefined" ? window.innerWidth - 150 : 800,
+      );
+      const initialY = getRandomPosition(
+        100,
+        typeof window !== "undefined" ? window.innerHeight - 150 : 600,
+      );
 
       onEntryCreated({
         id: crypto.randomUUID(),
@@ -239,10 +249,10 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
     <MotionConfig transition={transition}>
       <div
         ref={ref}
-        className="absolute bottom-4 right-4 z-50 w-72 max-w-[calc(100%-2rem)] sm:bottom-8 sm:right-8 sm:max-w-[calc(100%-4rem)]"
+        className="absolute right-4 bottom-4 z-50 w-72 max-w-[calc(100%-2rem)] sm:right-8 sm:bottom-8 sm:max-w-[calc(100%-4rem)]"
       >
         <form onSubmit={handleSubmit} aria-busy={loading}>
-          <div className="flex max-h-[calc(100dvh-4rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] w-full flex-col overflow-hidden rounded-lg border border-border bg-background/95 shadow-lg backdrop-blur-sm">
+          <div className="border-accent/25 bg-background/95 flex max-h-[calc(100dvh-4rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] w-full flex-col overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
             <AnimatePresence initial={false} mode="wait">
               {isOpen ? (
                 <m.div
@@ -277,11 +287,13 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
               aria-busy={loading}
               className={cn(
                 "press-feedback inline-flex w-full shrink-0 items-center justify-center gap-2 px-4 py-3 text-sm font-medium",
-                "hover:bg-accent/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                "hover:bg-accent/10 focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
                 "disabled:opacity-70",
               )}
             >
-              {loading && <Loader2 className="animate-spin" size={12} aria-hidden />}
+              {loading && (
+                <Loader2 className="animate-spin" size={12} aria-hidden />
+              )}
               {isOpen || step === "success" ? buttonText : t("idle")}
             </button>
           </div>

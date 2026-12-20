@@ -43,7 +43,7 @@ export function LocaleSwitcher() {
     >
       <Select.Trigger
         aria-label={t("changeLanguage")}
-        className="press-feedback bg-accent text-primary-foreground hover:bg-accent/80 focus-visible:ring-ring inline-flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-xs px-1.5 text-xs font-medium select-none focus-visible:ring-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+        className="press-feedback bg-accent text-primary-foreground hover:bg-accent/80 focus-visible:ring-ring inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-xs p-0 text-[11px] leading-none font-medium tracking-tight select-none focus-visible:ring-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
       >
         <span>{currentMeta.shortLabel}</span>
       </Select.Trigger>
@@ -52,7 +52,7 @@ export function LocaleSwitcher() {
           position="popper"
           align="end"
           sideOffset={6}
-          className="border-border bg-popover text-popover-foreground z-50 min-w-32 overflow-hidden rounded-md border p-1 shadow-md"
+          className="border-accent/25 bg-popover text-popover-foreground z-50 min-w-32 overflow-hidden rounded-md border p-1 shadow-md"
         >
           <Select.Viewport>
             {routing.locales.map((code) => (
