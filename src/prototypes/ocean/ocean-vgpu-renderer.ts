@@ -1,30 +1,40 @@
 import {
   compute,
+  draw,
   effect,
   frame,
   init,
+  pingPong,
   sampler,
   storage,
   surface,
   target,
   texture,
   uniforms,
+  type Draw,
   type Frame,
   type Gpu,
+  type PingPongTargets,
   type Surface,
   type Target,
   type Texture,
 } from "vgpu";
 import type { GeoLocation } from "./astronomy";
 import {
-  computeBaseHorizonHaze,
-  computeSunDirection,
+  computeOceanSlopeVariance,
+  OCEAN_BAND_EDGES,
+  OCEAN_BASE_AMPLITUDE,
+  OCEAN_BASE_CHOPPY_SCALE,
+  OCEAN_BASE_HEIGHT_SCALE,
+  OCEAN_BASE_WIND_SPEED,
   OCEAN_CAMERA_PRESETS,
-  OCEAN_CASCADES,
   OCEAN_GRAVITY,
   OCEAN_GRID_SIZE,
-  OCEAN_LOOP_MS,
-  OCEAN_LOOP_SECONDS,
+  OCEAN_JONSWAP_GAMMA,
+  OCEAN_PATCH_SIZES,
+  OCEAN_REF_PATCH_SIZE,
+  OCEAN_SMALL_WAVE_CUTOFF,
+  OCEAN_WIND_DIR,
   resolveOceanSky,
 } from "./data";
 import atmoMultiscatterShader from "./shaders/atmo-multiscatter.wgsl";
@@ -32,14 +42,11 @@ import atmoSkyviewShader from "./shaders/atmo-skyview.wgsl";
 import atmoTransmittanceShader from "./shaders/atmo-transmittance.wgsl";
 import bloomDownShader from "./shaders/bloom-down.wgsl";
 import bloomUpShader from "./shaders/bloom-up.wgsl";
-import boundsDilateShader from "./shaders/bounds-dilate.wgsl";
-import boundsGlobalShader from "./shaders/bounds-global.wgsl";
-import boundsTilesShader from "./shaders/bounds-tiles.wgsl";
 import fft256Shader from "./shaders/fft-256.wgsl";
-import lutCapillaryShader from "./shaders/lut-capillary.wgsl";
-import lutCloudFoamShader from "./shaders/lut-cloud-foam.wgsl";
+import foamUpdateShader from "./shaders/foam-update.wgsl";
 import oceanPostShader from "./shaders/ocean-post.wgsl";
-import oceanRenderShader from "./shaders/ocean-render.wgsl";
+import oceanSkyShader from "./shaders/ocean-sky.wgsl";
+import oceanWaterShader from "./shaders/ocean-water.wgsl";
 import spectrumInitShader from "./shaders/spectrum-init.wgsl";
 import spectrumTimeShader from "./shaders/spectrum-time.wgsl";
 import surfaceBakeShader from "./shaders/surface-bake.wgsl";
@@ -56,6 +63,22 @@ const MIN_DRS_SCALE = 0.5;
 const MAX_DRS_SCALE = 1.0;
 const TARGET_FRAME_MS = 16.67;
 const BLOOM_LEVELS = 6;
+const WATER_RINGS = 384;
+const WATER_SEGMENTS = 512;
+const WATER_VERTICES = 6 * WATER_RINGS * WATER_SEGMENTS;
+const FOAM_MAP_SIZE = 1024;
+const FOAM_THRESHOLD = 0.9;
+const FOAM_SOFTNESS = 0.08;
+const FOAM_LIFETIME_SEC = 5.0;
+const HAZE_DISTANCE = 2500.0;
+const BASE_ROUGHNESS = 0.22;
+const MICRO_SCALE = 0.19;
+const MICRO_ANGLE = (51 * Math.PI) / 180;
+const MICRO_GAIN = 1.0;
+const RIPPLE_GAIN = 1.5;
+const NEAR_PLANE = 0.1;
+// Wrap continuous wave time at 10 minutes so f32 dispersion phase stays crisp
+const TIME_WRAP_MS = 600_000;
 
 export interface OceanVgpuController {
   setKnobs: (knobs: OceanKnobs) => void;
@@ -101,6 +124,120 @@ function readCssNumber(
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function computeDaySunDirection(
+  elevationDeg: number,
+  azimuthDeg: number,
+): [number, number, number] {
+  const elev = (elevationDeg * Math.PI) / 180;
+  const azim = (azimuthDeg * Math.PI) / 180;
+  const cosE = Math.cos(elev);
+  // Looking along -Z at heading = 0: +X is right, +Y is up, -Z is forward
+  return [cosE * Math.sin(azim), Math.sin(elev), -cosE * Math.cos(azim)];
+}
+
+function buildCameraBasis(
+  width: number,
+  height: number,
+  camY: number,
+  pitchRad: number,
+  headingRad: number,
+  focal: number,
+): {
+  viewProjection: Float32Array;
+  eye: [number, number, number];
+  rayForward: [number, number, number];
+  rayRight: [number, number, number];
+  rayUp: [number, number, number];
+} {
+  const aspect = width / Math.max(height, 1);
+  const refDim =
+    width < height
+      ? width * Math.pow(height / Math.max(width, 1), 0.42)
+      : height;
+  const tanY = (0.5 * height) / Math.max(refDim * focal, 1e-4);
+  const f = 1 / tanY;
+
+  const sinP = Math.sin(pitchRad);
+  const cosP = Math.cos(pitchRad);
+  const sinH = Math.sin(headingRad);
+  const cosH = Math.cos(headingRad);
+
+  // Heading clockwise from True North (-Z): right = (cosH, 0, sinH), forward = (sinH*cosP, sinP, -cosH*cosP)
+  const right: [number, number, number] = [cosH, 0, sinH];
+  const forward: [number, number, number] = [sinH * cosP, sinP, -cosH * cosP];
+  // up = cross(right, forward)
+  const up: [number, number, number] = [-sinH * sinP, cosP, cosH * sinP];
+  const eye: [number, number, number] = [0, camY, 0];
+
+  const dotRightEye = right[0] * eye[0] + right[1] * eye[1] + right[2] * eye[2];
+  const dotUpEye = up[0] * eye[0] + up[1] * eye[1] + up[2] * eye[2];
+  const dotFwdEye =
+    forward[0] * eye[0] + forward[1] * eye[1] + forward[2] * eye[2];
+
+  // Column-major view matrix (rows: right, up, -forward)
+  const view = [
+    right[0],
+    up[0],
+    -forward[0],
+    0,
+    right[1],
+    up[1],
+    -forward[1],
+    0,
+    right[2],
+    up[2],
+    -forward[2],
+    0,
+    -dotRightEye,
+    -dotUpEye,
+    dotFwdEye,
+    1,
+  ];
+
+  // Column-major reversed-Z infinite far projection (near -> 1, inf -> 0)
+  const projection = [
+    f / aspect,
+    0,
+    0,
+    0,
+    0,
+    f,
+    0,
+    0,
+    0,
+    0,
+    0,
+    -1,
+    0,
+    0,
+    NEAR_PLANE,
+    0,
+  ];
+
+  const viewProjection = new Float32Array(16);
+  for (let col = 0; col < 4; col++) {
+    for (let row = 0; row < 4; row++) {
+      let sum = 0;
+      for (let k = 0; k < 4; k++) {
+        sum += projection[k * 4 + row]! * view[col * 4 + k]!;
+      }
+      viewProjection[col * 4 + row] = sum;
+    }
+  }
+
+  return {
+    viewProjection,
+    eye,
+    rayForward: forward,
+    rayRight: [
+      right[0] * tanY * aspect,
+      right[1] * tanY * aspect,
+      right[2] * tanY * aspect,
+    ],
+    rayUp: [up[0] * tanY, up[1] * tanY, up[2] * tanY],
+  };
+}
+
 function uploadMipmappedStarAtlas(gpu: Gpu, img: HTMLImageElement): Texture {
   const width = img.naturalWidth;
   const height = img.naturalHeight;
@@ -115,14 +252,12 @@ function uploadMipmappedStarAtlas(gpu: Gpu, img: HTMLImageElement): Texture {
     label: "ocean-nasa-stars",
   });
 
-  // Upload mip 0 directly from the decoded image with top-left origin
   gpu.gpu.queue.copyExternalImageToTexture(
     { source: img, flipY: false },
     { texture: tex.gpu, mipLevel: 0 },
     [width, height],
   );
 
-  // Build mip chain via high-quality 2D canvas downsampling
   let srcW = width;
   let srcH = height;
   let srcCanvas: HTMLCanvasElement | HTMLImageElement = img;
@@ -195,17 +330,23 @@ export function mountOceanVgpu({
   let fpsMark = performance.now();
   let lastWind = -1;
   let lastWaveHeight = -1;
+  let lastChop = -1;
   let lastSkySunY = Number.NaN;
+  let foamResetPending = true;
+  let slopeVariance: [number, number, number] = computeOceanSlopeVariance(
+    initialKnobs.windSpeed,
+    initialKnobs.waveHeight,
+  );
   let frameCounter = 0;
-
-  const baseHaze = computeBaseHorizonHaze();
 
   let renderStep: (
     timeMs: number,
+    deltaSec: number,
     targetOverride?: Target,
     overrideDims?: [number, number],
     cameraOverride?: OceanCameraPresetId,
     skyOverride?: Exclude<OceanSkyMode, "auto">,
+    forceFoamReset?: boolean,
   ) => void = () => {};
   let redrawOnly: (w: number, h: number) => void = () => {};
   let captureOffscreen: (
@@ -231,6 +372,7 @@ export function mountOceanVgpu({
       ),
       sunAzimuth: readCssNumber(style, "--ocean-sun-azimuth", knobs.sunAzimuth),
       foam: readCssNumber(style, "--ocean-foam", knobs.foam),
+      clouds: readCssNumber(style, "--ocean-clouds", knobs.clouds),
       exposure: readCssNumber(style, "--ocean-exposure", knobs.exposure),
     };
   };
@@ -311,20 +453,22 @@ export function mountOceanVgpu({
 
     if (!paused) {
       const effective = getEffectiveKnobs();
+      let deltaSec = 0;
       if (prevRafNow > 0) {
         const dt = now - prevRafNow;
         updateDrs(dt, now);
         const clampedDt = Math.min(dt, 100);
+        deltaSec = (clampedDt * effective.speed) / 1000;
         simTimeMs =
-          (((simTimeMs + clampedDt * effective.speed) % OCEAN_LOOP_MS) +
-            OCEAN_LOOP_MS) %
-          OCEAN_LOOP_MS;
+          (((simTimeMs + clampedDt * effective.speed) % TIME_WRAP_MS) +
+            TIME_WRAP_MS) %
+          TIME_WRAP_MS;
       }
       prevRafNow = now;
 
       const [tw, th] = computeDesiredSize(now);
       syncSurfaceSize(tw, th);
-      renderStep(simTimeMs);
+      renderStep(simTimeMs, deltaSec);
 
       fpsFrames += 1;
       const elapsed = now - fpsMark;
@@ -378,11 +522,11 @@ export function mountOceanVgpu({
     },
     renderAt: async (timeMs: number, camera?: OceanCameraPresetId) => {
       if (disposed || !gpu || gpu.disposed) return;
-      simTimeMs = ((timeMs % OCEAN_LOOP_MS) + OCEAN_LOOP_MS) % OCEAN_LOOP_MS;
+      simTimeMs = ((timeMs % TIME_WRAP_MS) + TIME_WRAP_MS) % TIME_WRAP_MS;
       if (camera) {
         knobs = { ...knobs, camera };
       }
-      renderStep(simTimeMs, undefined, undefined, camera);
+      renderStep(simTimeMs, 0, undefined, undefined, camera, undefined, true);
       await gpu.gpu.queue.onSubmittedWorkDone();
     },
     capturePngDataUrl: async (
@@ -428,7 +572,7 @@ export function mountOceanVgpu({
       isVisible = Boolean(entry?.isIntersecting);
       if (isVisible) {
         if (wavesReady) {
-          renderStep(simTimeMs);
+          renderStep(simTimeMs, 0);
         }
         kickLoop();
       } else if (rafId !== 0) {
@@ -449,7 +593,6 @@ export function mountOceanVgpu({
   if (typeof navigator === "undefined" || !("gpu" in navigator)) {
     fail();
   } else {
-    // Start loading NASA star atlas immediately in parallel with GPU init
     const starAtlasPromise = loadStarAtlasImage().catch(() => null);
 
     (async () => {
@@ -465,8 +608,12 @@ export function mountOceanVgpu({
         }
 
         gpu = initializedGpu;
-        gpu.onError(() => {
-          if (!disposed) fail();
+        gpu.onError((err) => {
+          if (disposed) return;
+          if (process.env.NODE_ENV !== "production") {
+            console.warn("[ocean-vgpu] gpu.onError:", err.code, err.where);
+          }
+          fail();
         });
 
         maxTexDim = initializedGpu.gpu.limits.maxTextureDimension2D || 4096;
@@ -493,20 +640,6 @@ export function mountOceanVgpu({
           label: "ocean-surface",
         });
 
-        const lutTex = texture(gpu, {
-          kind: "2d",
-          size: [OCEAN_GRID_SIZE, OCEAN_GRID_SIZE],
-          format: "rgba16float",
-          usage: ["storage_binding", "texture_binding"],
-          label: "ocean-lut",
-        });
-        const capTex = texture(gpu, {
-          kind: "2d",
-          size: [128, 128],
-          format: "rgba16float",
-          usage: ["storage_binding", "texture_binding"],
-          label: "ocean-capillary",
-        });
         const makeFieldTex = (label: string) =>
           texture(gpu!, {
             kind: "2d",
@@ -515,12 +648,23 @@ export function mountOceanVgpu({
             usage: ["storage_binding", "texture_binding"],
             label,
           });
-        const hd0Tex = makeFieldTex("ocean-hd0");
-        const sl0Tex = makeFieldTex("ocean-sl0");
-        const hd1Tex = makeFieldTex("ocean-hd1");
-        const sl1Tex = makeFieldTex("ocean-sl1");
+        const field0Tex = makeFieldTex("ocean-field0");
+        const field1Tex = makeFieldTex("ocean-field1");
+        const field2Tex = makeFieldTex("ocean-field2");
 
-        // Cloudless physical atmosphere LUT textures
+        // Persistent split-precision Jacobian foam history (1024^2 rg16float ping-pong)
+        const foamPair: PingPongTargets = pingPong(
+          gpu,
+          FOAM_MAP_SIZE,
+          FOAM_MAP_SIZE,
+          {
+            format: "rg16float",
+            clearColor: [0, 0, 0, 0],
+            label: "ocean-foam",
+          },
+        );
+
+        // Physical maritime atmosphere LUTs
         const transTex = texture(gpu, {
           kind: "2d",
           size: [256, 64],
@@ -543,7 +687,6 @@ export function mountOceanVgpu({
           label: "ocean-atmo-skyview",
         });
 
-        // Placeholder 1x1 black star atlas swapped once NASA WebP finishes loading
         let starTex = texture(gpu, {
           kind: "2d",
           size: [1, 1],
@@ -558,7 +701,7 @@ export function mountOceanVgpu({
           { width: 1, height: 1 },
         );
 
-        const linearSampler = sampler(gpu, {
+        const repeatSampler = sampler(gpu, {
           addressModeU: "repeat",
           addressModeV: "repeat",
           magFilter: "linear",
@@ -579,73 +722,133 @@ export function mountOceanVgpu({
         });
 
         const gridCells = OCEAN_GRID_SIZE * OCEAN_GRID_SIZE;
+        // 3 cascades x vec4<f32> (h0(k), conj(h0(-k)))
         const initialSpectrumBuf = storage(
           gpu,
-          2 * gridCells * 16,
+          3 * gridCells * 16,
           "read-write",
         );
-        const fftBufA = storage(gpu, 6 * gridCells * 8, "read-write");
-        const fftBufB = storage(gpu, 6 * gridCells * 8, "read-write");
-        const tileBoundsBuf = storage(gpu, 1024 * 16, "read-write");
-        const globalBoundsBuf = storage(gpu, 16, "read-write");
-        const blockMaxBuf = storage(gpu, 1024 * 4, "read-write");
-        const blockMinBuf = storage(gpu, 1024 * 4, "read-write");
+        // 3 cascades x 3 fields (h, dx, dz) x vec2<f32>
+        const fftBufA = storage(gpu, 9 * gridCells * 8, "read-write");
+        const fftBufB = storage(gpu, 9 * gridCells * 8, "read-write");
 
         const spectrumUniforms = uniforms(gpu, {
           controls: [
-            knobs.windSpeed,
-            knobs.waveHeight,
+            OCEAN_BASE_WIND_SPEED * knobs.windSpeed,
+            OCEAN_SMALL_WAVE_CUTOFF,
             OCEAN_GRAVITY,
-            OCEAN_LOOP_SECONDS,
+            OCEAN_JONSWAP_GAMMA,
+          ],
+          windAmp: [
+            OCEAN_WIND_DIR[0],
+            OCEAN_WIND_DIR[1],
+            OCEAN_BASE_AMPLITUDE,
+            OCEAN_REF_PATCH_SIZE,
+          ],
+          patchSizes: [
+            OCEAN_PATCH_SIZES[0],
+            OCEAN_PATCH_SIZES[1],
+            OCEAN_PATCH_SIZES[2],
+            0,
+          ],
+          bandEdges: [
+            OCEAN_BAND_EDGES[0],
+            OCEAN_BAND_EDGES[1],
+            OCEAN_BAND_EDGES[2],
+            1e30,
           ],
         });
         const evolveUniforms = uniforms(gpu, {
-          timing: [0, 1 / OCEAN_LOOP_SECONDS, 0, 0],
+          timing: [0, OCEAN_GRAVITY, 0, 0],
+          patchSizes: [
+            OCEAN_PATCH_SIZES[0],
+            OCEAN_PATCH_SIZES[1],
+            OCEAN_PATCH_SIZES[2],
+            0,
+          ],
         });
         const bakeUniforms = uniforms(gpu, {
-          chop: [
-            OCEAN_CASCADES[0].choppiness * knobs.choppiness,
-            OCEAN_CASCADES[1].choppiness * knobs.choppiness,
-            1 / OCEAN_CASCADES[0].domainLength,
-            1 / OCEAN_CASCADES[1].domainLength,
+          scales: [
+            OCEAN_BASE_HEIGHT_SCALE * knobs.waveHeight,
+            OCEAN_BASE_CHOPPY_SCALE * knobs.choppiness,
+            0,
+            0,
           ],
+        });
+        const foamUniforms = uniforms(gpu, {
+          params: [OCEAN_PATCH_SIZES[0], FOAM_THRESHOLD, FOAM_SOFTNESS, 1.0],
+          flags: [1, 0, 0, 0],
         });
         const skyViewUniforms = uniforms(gpu, {
           sunHaze: [0, 0.2, 0.98, 1.0],
         });
 
-        const defaultCam = OCEAN_CAMERA_PRESETS[knobs.camera];
-        const defaultSun = computeSunDirection(
-          knobs.sunElevation,
-          knobs.sunAzimuth,
+        const initCam = buildCameraBasis(
+          renderW,
+          renderH,
+          OCEAN_CAMERA_PRESETS[knobs.camera].height,
+          Math.atan2(
+            OCEAN_CAMERA_PRESETS[knobs.camera].pitchSin,
+            OCEAN_CAMERA_PRESETS[knobs.camera].pitchCos,
+          ),
+          0,
+          OCEAN_CAMERA_PRESETS[knobs.camera].focal,
         );
-        const renderUniforms = uniforms(gpu, {
-          viewport: [renderW, renderH, 0, 0],
-          camera: [
-            defaultCam.height,
-            defaultCam.pitchSin,
-            defaultCam.pitchCos,
-            defaultCam.focal,
+        const sceneUniforms = uniforms(gpu, {
+          viewProjection: initCam.viewProjection,
+          cameraPosTime: [initCam.eye[0], initCam.eye[1], initCam.eye[2], 0],
+          rayRightHaze: [
+            initCam.rayRight[0],
+            initCam.rayRight[1],
+            initCam.rayRight[2],
+            HAZE_DISTANCE,
           ],
-          sunDir: [defaultSun[0], defaultSun[1], defaultSun[2], 22.0],
-          hazeFoam: [baseHaze[0], baseHaze[1], baseHaze[2], knobs.foam],
-          grading: [knobs.exposure, 0, 0, 1],
+          rayUpRough: [
+            initCam.rayUp[0],
+            initCam.rayUp[1],
+            initCam.rayUp[2],
+            BASE_ROUGHNESS,
+          ],
+          rayForwardExp: [
+            initCam.rayForward[0],
+            initCam.rayForward[1],
+            initCam.rayForward[2],
+            1.1,
+          ],
+          sunDir: [0.24, 0.182, -0.9535, 14.0],
           moonDir: [0, -1, 0, 0.0046],
           moonLight: [0, 1, 0, 0.5],
           eqRowX: [1, 0, 0, 0],
           eqRowY: [0, 1, 0, 0],
           eqRowZ: [0, 0, 1, 0],
-          night: [0, 0.65, 0.015, 0.0002],
+          night: [0, 0, 0, 0],
+          slopeVariance: [
+            slopeVariance[0],
+            slopeVariance[1],
+            slopeVariance[2],
+            knobs.foam,
+          ],
+          patchSizes: [
+            OCEAN_PATCH_SIZES[0],
+            OCEAN_PATCH_SIZES[1],
+            OCEAN_PATCH_SIZES[2],
+            knobs.clouds,
+          ],
+          windMicro: [
+            OCEAN_WIND_DIR[0],
+            OCEAN_WIND_DIR[1],
+            MICRO_SCALE,
+            MICRO_GAIN,
+          ],
+          microRotGain: [
+            Math.cos(MICRO_ANGLE),
+            Math.sin(MICRO_ANGLE),
+            RIPPLE_GAIN,
+            0,
+          ],
         });
 
-        const lutCloudFoamComp = compute(gpu, lutCloudFoamShader, {
-          set: { lutOut: lutTex },
-          label: "ocean-lut-cloud-foam",
-        });
-        const lutCapillaryComp = compute(gpu, lutCapillaryShader, {
-          set: { capOut: capTex },
-          label: "ocean-lut-capillary",
-        });
+        // Compute kernels
         const atmoTransComp = compute(gpu, atmoTransmittanceShader, {
           set: { transOut: transTex },
           label: "ocean-atmo-trans",
@@ -688,63 +891,71 @@ export function mountOceanVgpu({
           set: {
             bake: bakeUniforms,
             spatialFields: fftBufA,
-            hd0Out: hd0Tex,
-            sl0Out: sl0Tex,
-            hd1Out: hd1Tex,
-            sl1Out: sl1Tex,
+            field0Out: field0Tex,
+            field1Out: field1Tex,
+            field2Out: field2Tex,
           },
           label: "ocean-surface-bake",
         });
-        const boundsTilesComp = compute(gpu, boundsTilesShader, {
-          set: { spatialFields: fftBufA, tileBounds: tileBoundsBuf },
-          label: "ocean-bounds-tiles",
-        });
-        const boundsGlobalComp = compute(gpu, boundsGlobalShader, {
-          set: { tileBounds: tileBoundsBuf, globalBounds: globalBoundsBuf },
-          label: "ocean-bounds-global",
-        });
-        const boundsDilateComp = compute(gpu, boundsDilateShader, {
+
+        const foamUpdateEffect = effect(gpu, foamUpdateShader, {
           set: {
-            tileBounds: tileBoundsBuf,
-            globalBounds: globalBoundsBuf,
-            blockMax: blockMaxBuf,
-            blockMin: blockMinBuf,
+            cfg: foamUniforms,
+            field0Tex,
+            prevFoamTex: foamPair.read,
+            repeatSampler,
           },
-          label: "ocean-bounds-dilate",
+          label: "ocean-foam-update",
         });
 
-        const oceanEffect = effect(gpu, oceanRenderShader, {
-          set: {
-            params: renderUniforms,
-            linearSampler,
-            hd0Tex,
-            sl0Tex,
-            hd1Tex,
-            sl1Tex,
-            lutTex,
-            capTex,
-            blockMax: blockMaxBuf,
-            blockMin: blockMinBuf,
-            globalBounds: globalBoundsBuf,
-            clampSampler,
-            starSampler,
-            transTex,
-            skyViewTex,
-            starTex,
-          },
-          label: "ocean-render",
-        });
-
-        // HDR scene target + 6-level dual-filter Karis-averaged bloom chain + AgX composite
+        // HDR target with reversed-Z depth32float for sky triangle + radial water mesh
         const g = gpu;
         let hdrW = Math.max(64, renderW);
         let hdrH = Math.max(64, renderH);
         const hdrTarget = target(g, {
           size: [hdrW, hdrH],
           format: "rgba16float",
+          depth: "depth32float",
           label: "ocean-hdr",
         });
 
+        const skyDraw: Draw = draw(g, {
+          shader: oceanSkyShader,
+          vertices: 3,
+          depth: false,
+          label: "ocean-sky",
+          set: {
+            scene: sceneUniforms,
+            clampSampler,
+            starSampler,
+            transTex,
+            skyViewTex,
+            starTex,
+          },
+        });
+
+        const waterDraw: Draw = draw(g, {
+          shader: oceanWaterShader,
+          vertices: WATER_VERTICES,
+          cull: "none",
+          depth: { compare: "greater" },
+          label: "ocean-water",
+          set: {
+            scene: sceneUniforms,
+            repeatSampler,
+            clampSampler,
+            starSampler,
+            field0Tex,
+            field1Tex,
+            field2Tex,
+            foamTex: foamPair.read,
+            transTex,
+            skyViewTex,
+            starTex,
+          },
+        });
+
+        // 6-level dual-filter Karis-averaged bloom chain + highlight-knee AgX composite
         const bloomDownTargets: Target[] = [];
         const bloomUpTargets: Target[] = [];
         const bloomDownUniformsList = Array.from({ length: BLOOM_LEVELS }, () =>
@@ -810,8 +1021,8 @@ export function mountOceanVgpu({
         );
 
         const postUniforms = uniforms(g, {
-          p: [1.35, 0.1, 0, 0.1] as [number, number, number, number],
-          q: [1.05, 1.06, -0.19, BLOOM_LEVELS] as [
+          p: [1.0, 0.06, 0, 0.14] as [number, number, number, number],
+          q: [1.14, 1.05, 0.0, BLOOM_LEVELS] as [
             number,
             number,
             number,
@@ -861,8 +1072,6 @@ export function mountOceanVgpu({
         syncBloomSizes(hdrW, hdrH, true);
 
         await Promise.all([
-          lutCloudFoamComp.compile(),
-          lutCapillaryComp.compile(),
           atmoTransComp.compile(),
           atmoMsComp.compile(),
           atmoSkyViewComp.compile(),
@@ -871,11 +1080,9 @@ export function mountOceanVgpu({
           fftRowComp.compile(),
           fftColComp.compile(),
           surfaceBakeComp.compile(),
-          boundsTilesComp.compile(),
-          boundsGlobalComp.compile(),
-          boundsDilateComp.compile(),
-          oceanEffect.compile(surf),
-          oceanEffect.compile(hdrTarget),
+          foamUpdateEffect.compile(foamPair.write),
+          skyDraw.compile(hdrTarget),
+          waterDraw.compile(hdrTarget),
           ...bloomDownEffects.map((fx, m) => fx.compile(bloomDownTargets[m]!)),
           ...bloomUpEffects.map((fx, m) => fx.compile(bloomUpTargets[m]!)),
           postEffect.compile(surf),
@@ -883,14 +1090,15 @@ export function mountOceanVgpu({
 
         if (disposed || gpu.disposed) return;
 
-        // Bake static LUTs + physical transmittance & multi-scatter LUTs once on GPU
+        // Bake maritime transmittance & multi-scatter LUTs once on GPU
         frame(gpu, (f) => {
           f.computePass({ label: "ocean-static-luts" }, (pass) => {
-            pass.dispatch(lutCloudFoamComp, 16, 16, 1);
-            pass.dispatch(lutCapillaryComp, 8, 8, 1);
             pass.dispatch(atmoTransComp, 32, 8, 1);
             pass.dispatch(atmoMsComp, 4, 4, 1);
           });
+          // Clear both foam ping-pong halves cleanly
+          f.pass({ target: foamPair.read, clear: [0, 0, 0, 0] }, () => {});
+          f.pass({ target: foamPair.write, clear: [0, 0, 0, 0] }, () => {});
         });
 
         // Swap in full NASA SVS 2020 star atlas when loaded
@@ -898,11 +1106,12 @@ export function mountOceanVgpu({
           if (!img || disposed || !gpu || gpu.disposed) return;
           const prevStarTex = starTex;
           starTex = uploadMipmappedStarAtlas(gpu, img);
-          oceanEffect.set({ starTex });
+          skyDraw.set({ starTex });
+          waterDraw.set({ starTex });
           prevStarTex.destroy();
           starAtlasReady = true;
           if (wavesReady) {
-            renderStep(simTimeMs);
+            redrawOnly(renderW, renderH);
           }
         });
 
@@ -923,19 +1132,18 @@ export function mountOceanVgpu({
             location,
             skyOverride,
           );
-
-          const loopFrac = (((timeSec / OCEAN_LOOP_SECONDS) % 1) + 1) % 1;
-          const capShift = 16.0 * loopFrac;
           const { celestial } = resolved;
 
           const sunVec = resolved.isAstronomical
             ? celestial.moon.sunDirection
-            : computeSunDirection(effective.sunElevation, effective.sunAzimuth);
+            : computeDaySunDirection(
+                effective.sunElevation,
+                effective.sunAzimuth,
+              );
 
           const needSkyLut =
-            resolved.isAstronomical &&
-            (!Number.isFinite(lastSkySunY) ||
-              Math.abs(sunVec[1] - lastSkySunY) > 1e-4);
+            !Number.isFinite(lastSkySunY) ||
+            Math.abs(sunVec[1] - lastSkySunY) > 1e-4;
 
           if (needSkyLut) {
             lastSkySunY = sunVec[1];
@@ -944,25 +1152,55 @@ export function mountOceanVgpu({
             });
           }
 
-          // Wider sky-friendly FOV & subtle pitch lift in astronomical mode to frame Milky Way, Moon & ocean road
           const pitchLift = resolved.isAstronomical
-            ? resolved.celestial.isNight
+            ? celestial.isNight
               ? 0.14
               : 0.06
-            : 0;
+            : 0.04;
           const basePitch = Math.atan2(camPreset.pitchSin, camPreset.pitchCos);
           const adjPitch = basePitch + pitchLift;
           const focal = resolved.isAstronomical
             ? camPreset.focal * 0.72
-            : camPreset.focal;
+            : camPreset.focal * 0.86;
+          // Keep eye safely above largest displaced wave crests
+          const safeCamY = Math.max(
+            camPreset.height,
+            2.8 * Math.max(1.0, effective.waveHeight),
+          );
 
-          renderUniforms.set({
-            viewport: [w, h, timeSec, capShift],
-            camera: [
-              camPreset.height,
-              Math.sin(adjPitch),
-              Math.cos(adjPitch),
-              focal,
+          const cam = buildCameraBasis(
+            w,
+            h,
+            safeCamY,
+            adjPitch,
+            resolved.headingRad,
+            focal,
+          );
+
+          const nightAdapt = resolved.isAstronomical
+            ? celestial.nightAdaptation
+            : 0;
+
+          sceneUniforms.set({
+            viewProjection: cam.viewProjection,
+            cameraPosTime: [cam.eye[0], cam.eye[1], cam.eye[2], timeSec],
+            rayRightHaze: [
+              cam.rayRight[0],
+              cam.rayRight[1],
+              cam.rayRight[2],
+              HAZE_DISTANCE,
+            ],
+            rayUpRough: [
+              cam.rayUp[0],
+              cam.rayUp[1],
+              cam.rayUp[2],
+              BASE_ROUGHNESS,
+            ],
+            rayForwardExp: [
+              cam.rayForward[0],
+              cam.rayForward[1],
+              cam.rayForward[2],
+              resolved.exposure,
             ],
             sunDir: [
               sunVec[0],
@@ -970,25 +1208,22 @@ export function mountOceanVgpu({
               sunVec[2],
               resolved.sunIlluminanceScale,
             ],
-            hazeFoam: [baseHaze[0], baseHaze[1], baseHaze[2], effective.foam],
-            grading: [
-              resolved.exposure,
-              resolved.isAstronomical ? 1 : 0,
-              Math.sin(resolved.headingRad),
-              Math.cos(resolved.headingRad),
-            ],
-            moonDir: [
-              celestial.moon.moonDirection[0],
-              celestial.moon.moonDirection[1],
-              celestial.moon.moonDirection[2],
-              celestial.moon.angularRadiusRad,
-            ],
-            moonLight: [
-              celestial.moon.illuminationDirection[0],
-              celestial.moon.illuminationDirection[1],
-              celestial.moon.illuminationDirection[2],
-              celestial.moon.illuminatedFraction,
-            ],
+            moonDir: resolved.isAstronomical
+              ? [
+                  celestial.moon.moonDirection[0],
+                  celestial.moon.moonDirection[1],
+                  celestial.moon.moonDirection[2],
+                  celestial.moon.angularRadiusRad,
+                ]
+              : [0, -1, 0, 0.0046],
+            moonLight: resolved.isAstronomical
+              ? [
+                  celestial.moon.illuminationDirection[0],
+                  celestial.moon.illuminationDirection[1],
+                  celestial.moon.illuminationDirection[2],
+                  celestial.moon.illuminatedFraction,
+                ]
+              : [0, 1, 0, 0],
             eqRowX: [
               celestial.eqRowX[0],
               celestial.eqRowX[1],
@@ -1007,36 +1242,64 @@ export function mountOceanVgpu({
               celestial.eqRowZ[2],
               0,
             ],
-            night: [
-              celestial.starVisibility,
-              celestial.moonSurfaceRadiance,
-              resolved.starRadianceScale,
-              celestial.earthshineScale,
+            night: resolved.isAstronomical
+              ? [
+                  celestial.starVisibility,
+                  celestial.moonSurfaceRadiance,
+                  resolved.starRadianceScale,
+                  celestial.earthshineScale,
+                ]
+              : [0, 0, 0, 0],
+            slopeVariance: [
+              slopeVariance[0],
+              slopeVariance[1],
+              slopeVariance[2],
+              effective.foam,
+            ],
+            patchSizes: [
+              OCEAN_PATCH_SIZES[0],
+              OCEAN_PATCH_SIZES[1],
+              OCEAN_PATCH_SIZES[2],
+              resolved.cloudCoverage,
+            ],
+            windMicro: [
+              OCEAN_WIND_DIR[0],
+              OCEAN_WIND_DIR[1],
+              MICRO_SCALE,
+              MICRO_GAIN,
+            ],
+            microRotGain: [
+              Math.cos(MICRO_ANGLE),
+              Math.sin(MICRO_ANGLE),
+              RIPPLE_GAIN,
+              nightAdapt,
             ],
           });
 
-          if (resolved.isAstronomical) {
-            syncBloomSizes(w, h);
-            const bloomStrength = 0.1 - 0.048 * celestial.nightAdaptation;
-            postUniforms.set({
-              p: [resolved.exposure, bloomStrength, frameCounter % 64, 0.1],
-              q: [1.05, 1.06, -0.19, BLOOM_LEVELS],
-            });
-          }
+          syncBloomSizes(w, h);
+          const bloomStrength = resolved.isAstronomical
+            ? 0.085 - 0.038 * nightAdapt
+            : 0.045;
+          // Warm-neutral in daylight/sunset, cool marine white balance under night sky
+          const warmth = resolved.isAstronomical
+            ? 0.015 - 0.16 * nightAdapt
+            : 0.015;
+          const saturation = resolved.isAstronomical
+            ? 1.18 - 0.1 * nightAdapt
+            : 1.22;
+          postUniforms.set({
+            p: [1.0, bloomStrength, frameCounter % 64, 0.16],
+            q: [saturation, 1.06, warmth, BLOOM_LEVELS],
+          });
 
-          return { needSkyLut, isAstronomical: resolved.isAstronomical };
+          return { needSkyLut };
         };
 
-        const encodeRenderPasses = (
-          f: Frame,
-          drawTarget: Target | Surface,
-          isAstronomical: boolean,
-        ) => {
-          if (!isAstronomical) {
-            f.pass({ target: drawTarget, clear: false }, oceanEffect);
-            return;
-          }
-          f.pass({ target: hdrTarget, clear: false }, oceanEffect);
+        const encodeRenderPasses = (f: Frame, drawTarget: Target | Surface) => {
+          f.pass({ target: hdrTarget, clearDepth: 0 }, (pass) => {
+            pass.draw(skyDraw);
+            pass.draw(waterDraw);
+          });
           for (let m = 0; m < BLOOM_LEVELS; m++) {
             f.pass(
               { target: bloomDownTargets[m]!, clear: false },
@@ -1052,53 +1315,88 @@ export function mountOceanVgpu({
           f.pass({ target: drawTarget, clear: false }, postEffect);
         };
 
+        const syncWaveParams = (effective: OceanKnobs) => {
+          const windChanged = Math.abs(effective.windSpeed - lastWind) > 1e-4;
+          const heightChanged =
+            Math.abs(effective.waveHeight - lastWaveHeight) > 1e-4;
+          const chopChanged = Math.abs(effective.choppiness - lastChop) > 1e-4;
+
+          if (windChanged || heightChanged) {
+            slopeVariance = computeOceanSlopeVariance(
+              effective.windSpeed,
+              effective.waveHeight,
+            );
+          }
+          if (windChanged) {
+            lastWind = effective.windSpeed;
+            spectrumUniforms.set({
+              controls: [
+                OCEAN_BASE_WIND_SPEED * effective.windSpeed,
+                OCEAN_SMALL_WAVE_CUTOFF,
+                OCEAN_GRAVITY,
+                OCEAN_JONSWAP_GAMMA,
+              ],
+            });
+          }
+          if (heightChanged || chopChanged) {
+            lastWaveHeight = effective.waveHeight;
+            lastChop = effective.choppiness;
+            bakeUniforms.set({
+              scales: [
+                OCEAN_BASE_HEIGHT_SCALE * effective.waveHeight,
+                OCEAN_BASE_CHOPPY_SCALE * effective.choppiness,
+                0,
+                0,
+              ],
+            });
+          }
+          if (windChanged || heightChanged || chopChanged) {
+            foamResetPending = true;
+          }
+          return { needSpectrumRebake: windChanged };
+        };
+
         renderStep = (
           timeMs: number,
+          deltaSec: number,
           targetOverride?: Target,
           overrideDims?: [number, number],
           cameraOverride?: OceanCameraPresetId,
           skyOverride?: Exclude<OceanSkyMode, "auto">,
+          forceFoamReset = false,
         ) => {
           if (disposed || !gpu || gpu.disposed || !surf || surf.disposed) {
             return;
           }
           const effective = getEffectiveKnobs();
           const wrappedMs =
-            ((timeMs % OCEAN_LOOP_MS) + OCEAN_LOOP_MS) % OCEAN_LOOP_MS;
+            ((timeMs % TIME_WRAP_MS) + TIME_WRAP_MS) % TIME_WRAP_MS;
           const timeSec = wrappedMs / 1000;
           const drawTarget = targetOverride ?? surf;
           const [tw, th] = overrideDims ?? [renderW, renderH];
 
-          const needSpectrumRebake =
-            Math.abs(effective.windSpeed - lastWind) > 1e-4 ||
-            Math.abs(effective.waveHeight - lastWaveHeight) > 1e-4;
-
-          if (needSpectrumRebake) {
-            lastWind = effective.windSpeed;
-            lastWaveHeight = effective.waveHeight;
-            spectrumUniforms.set({
-              controls: [
-                effective.windSpeed,
-                effective.waveHeight,
-                OCEAN_GRAVITY,
-                OCEAN_LOOP_SECONDS,
-              ],
-            });
-          }
+          const { needSpectrumRebake } = syncWaveParams(effective);
+          const resetFoam = forceFoamReset || foamResetPending;
+          foamResetPending = false;
 
           evolveUniforms.set({
-            timing: [timeSec, 1 / OCEAN_LOOP_SECONDS, 0, 0],
+            timing: [timeSec, OCEAN_GRAVITY, 0, 0],
           });
-          bakeUniforms.set({
-            chop: [
-              OCEAN_CASCADES[0].choppiness * effective.choppiness,
-              OCEAN_CASCADES[1].choppiness * effective.choppiness,
-              1 / OCEAN_CASCADES[0].domainLength,
-              1 / OCEAN_CASCADES[1].domainLength,
+
+          const decayFactor =
+            deltaSec > 0 ? Math.exp(-deltaSec / FOAM_LIFETIME_SEC) : 1.0;
+          foamUniforms.set({
+            params: [
+              OCEAN_PATCH_SIZES[0],
+              FOAM_THRESHOLD,
+              FOAM_SOFTNESS,
+              decayFactor,
             ],
+            flags: [resetFoam ? 1 : 0, 0, 0, 0],
           });
+
           frameCounter += 1;
-          const { needSkyLut, isAstronomical } = syncRenderUniforms(
+          const { needSkyLut } = syncRenderUniforms(
             tw,
             th,
             timeSec,
@@ -1107,23 +1405,27 @@ export function mountOceanVgpu({
             skyOverride,
           );
 
+          foamUpdateEffect.set({ prevFoamTex: foamPair.read });
+
           frame(gpu, (f) => {
             f.computePass({ label: "ocean-sim-compute" }, (pass) => {
               if (needSkyLut) {
                 pass.dispatch(atmoSkyViewComp, 32, 18, 1);
               }
               if (needSpectrumRebake) {
-                pass.dispatch(spectrumInitComp, 16, 16, 2);
+                pass.dispatch(spectrumInitComp, 16, 16, 3);
               }
-              pass.dispatch(spectrumTimeComp, 16, 16, 2);
-              pass.dispatch(fftRowComp, OCEAN_GRID_SIZE, 6, 1);
-              pass.dispatch(fftColComp, OCEAN_GRID_SIZE, 6, 1);
+              pass.dispatch(spectrumTimeComp, 16, 16, 3);
+              pass.dispatch(fftRowComp, OCEAN_GRID_SIZE, 9, 1);
+              pass.dispatch(fftColComp, OCEAN_GRID_SIZE, 9, 1);
               pass.dispatch(surfaceBakeComp, 16, 16, 1);
-              pass.dispatch(boundsTilesComp, 32, 32, 1);
-              pass.dispatch(boundsGlobalComp, 1, 1, 1);
-              pass.dispatch(boundsDilateComp, 4, 4, 1);
             });
-            encodeRenderPasses(f, drawTarget, isAstronomical);
+
+            f.pass({ target: foamPair.write, clear: false }, foamUpdateEffect);
+            foamPair.swap();
+            waterDraw.set({ foamTex: foamPair.read });
+
+            encodeRenderPasses(f, drawTarget);
           });
           wavesReady = true;
         };
@@ -1134,7 +1436,7 @@ export function mountOceanVgpu({
           }
           syncSurfaceSize(nextW, nextH);
           const effective = getEffectiveKnobs();
-          const { needSkyLut, isAstronomical } = syncRenderUniforms(
+          const { needSkyLut } = syncRenderUniforms(
             renderW,
             renderH,
             simTimeMs / 1000,
@@ -1146,8 +1448,54 @@ export function mountOceanVgpu({
                 pass.dispatch(atmoSkyViewComp, 32, 18, 1);
               });
             }
-            encodeRenderPasses(f, surf!, isAstronomical);
+            encodeRenderPasses(f, surf!);
           });
+        };
+
+        const runFoamWarmup = (
+          targetTimeMs: number,
+          steps: number,
+          stepMs: number,
+        ) => {
+          if (!gpu || gpu.disposed) return;
+          const effective = getEffectiveKnobs();
+          const { needSpectrumRebake } = syncWaveParams(effective);
+          for (let i = steps; i >= 1; i--) {
+            const tStep = Math.max(0, targetTimeMs - i * stepMs);
+            const wrappedMs =
+              ((tStep % TIME_WRAP_MS) + TIME_WRAP_MS) % TIME_WRAP_MS;
+            const isFirst = i === steps;
+            evolveUniforms.set({
+              timing: [wrappedMs / 1000, OCEAN_GRAVITY, 0, 0],
+            });
+            foamUniforms.set({
+              params: [
+                OCEAN_PATCH_SIZES[0],
+                FOAM_THRESHOLD,
+                FOAM_SOFTNESS,
+                isFirst ? 1.0 : Math.exp(-(stepMs / 1000) / FOAM_LIFETIME_SEC),
+              ],
+              flags: [isFirst ? 1 : 0, 0, 0, 0],
+            });
+            foamUpdateEffect.set({ prevFoamTex: foamPair.read });
+            frame(gpu, (f) => {
+              f.computePass({ label: "ocean-foam-warmup" }, (pass) => {
+                if (isFirst && needSpectrumRebake) {
+                  pass.dispatch(spectrumInitComp, 16, 16, 3);
+                }
+                pass.dispatch(spectrumTimeComp, 16, 16, 3);
+                pass.dispatch(fftRowComp, OCEAN_GRID_SIZE, 9, 1);
+                pass.dispatch(fftColComp, OCEAN_GRID_SIZE, 9, 1);
+                pass.dispatch(surfaceBakeComp, 16, 16, 1);
+              });
+              f.pass(
+                { target: foamPair.write, clear: false },
+                foamUpdateEffect,
+              );
+              foamPair.swap();
+            });
+          }
+          foamResetPending = false;
         };
 
         captureOffscreen = async (
@@ -1164,7 +1512,17 @@ export function mountOceanVgpu({
             label: "ocean-capture",
           });
           try {
-            renderStep(timeMs, offscreen, [w, h], camera, skyOverride);
+            // Warm up persistent foam trails across the 3.2 s leading up to timeMs (compute + foam only)
+            runFoamWarmup(timeMs, 8, 400);
+            renderStep(
+              timeMs,
+              0.4,
+              offscreen,
+              [w, h],
+              camera,
+              skyOverride,
+              false,
+            );
             const device = gpu.gpu;
             const bytesPerRow = Math.ceil((w * 4) / 256) * 256;
             const readBuf = device.createBuffer({
@@ -1204,10 +1562,15 @@ export function mountOceanVgpu({
           }
         };
 
-        renderStep(simTimeMs);
+        // Seed foam trails with compute-only warmup, then render the first frame
+        runFoamWarmup(simTimeMs, 4, 400);
+        renderStep(simTimeMs, 0.4);
         onReady(buildDebugHandle());
         kickLoop();
-      } catch {
+      } catch (err) {
+        if (process.env.NODE_ENV !== "production") {
+          console.warn("[ocean-vgpu] init error:", err);
+        }
         fail();
       }
     })();
@@ -1217,7 +1580,7 @@ export function mountOceanVgpu({
     setKnobs: (nextKnobs: OceanKnobs) => {
       knobs = nextKnobs;
       if (wavesReady && paused) {
-        renderStep(simTimeMs);
+        renderStep(simTimeMs, 0);
       }
     },
     setPaused: (nextPaused: boolean) => {
@@ -1233,13 +1596,13 @@ export function mountOceanVgpu({
       if (isDark === nextIsDark) return;
       isDark = nextIsDark;
       if (wavesReady) {
-        renderStep(simTimeMs);
+        redrawOnly(renderW, renderH);
       }
     },
     setLocation: (nextLocation: GeoLocation) => {
       location = nextLocation;
       if (wavesReady) {
-        renderStep(simTimeMs);
+        redrawOnly(renderW, renderH);
       }
     },
     getDebugHandle: buildDebugHandle,

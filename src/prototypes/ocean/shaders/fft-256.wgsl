@@ -47,7 +47,8 @@ fn cs_main(
     workgroupBarrier();
   }
 
-  // Write transposed so a second pass transforms columns and restores row-major order
-  fftOutput[fieldBase + (col0 << 8u) + row] = sharedRow[col0];
-  fftOutput[fieldBase + (col1 << 8u) + row] = sharedRow[col1];
+  // Write transposed with 1/N normalization per pass (1/N^2 after row + col)
+  let invN = 1.0 / 256.0;
+  fftOutput[fieldBase + (col0 << 8u) + row] = sharedRow[col0] * invN;
+  fftOutput[fieldBase + (col1 << 8u) + row] = sharedRow[col1] * invN;
 }

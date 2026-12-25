@@ -5,7 +5,8 @@ const RT: f32 = 6460.0;
 const TRANS_W: f32 = 256.0;
 const TRANS_H: f32 = 64.0;
 const RAYLEIGH_SCAT: vec3<f32> = vec3<f32>(5.802e-3, 13.558e-3, 33.1e-3);
-const MIE_EXT: f32 = 4.40e-3;
+// Clear maritime air: half Earth-default Mie turbidity for deeper marine zenith above a warm horizon
+const MIE_EXT: f32 = 2.20e-3;
 const OZONE_ABS: vec3<f32> = vec3<f32>(0.650e-3, 1.881e-3, 0.085e-3);
 
 fn raySphereDist(ro: vec3<f32>, rd: vec3<f32>, radius: f32) -> vec2<f32> {

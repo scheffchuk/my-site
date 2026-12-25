@@ -1,6 +1,12 @@
 struct SpectrumConfig {
-  // x: windScale, y: amplitudeScale, z: gravity, w: loopPeriod
+  // x: windSpeed (m/s), y: smallWaveCutoff (m), z: gravity, w: jonswapGamma
   controls: vec4<f32>,
+  // x: windDirX, y: windDirZ, z: baseAmplitude, w: refPatchSize
+  windAmp: vec4<f32>,
+  // xyz: patch sizes for cascades 0, 1, 2 (metres)
+  patchSizes: vec4<f32>,
+  // x: edge0, y: edge1, z: edge2, w: edge3 (rad/m)
+  bandEdges: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> cfg: SpectrumConfig;
@@ -8,70 +14,100 @@ struct SpectrumConfig {
 
 const TWO_PI: f32 = 6.28318530718;
 
-fn hashPair(a: u32, b: u32) -> f32 {
-  var h = a * 0x165667b1u + b * 0x27d4eb2fu;
-  h ^= h >> 13u;
-  h *= 0x4bf375f1u;
-  h ^= h >> 16u;
-  return f32(h & 0x7fffffu) * (1.0 / 8388608.0);
+fn uhash(x: u32) -> u32 {
+  var v = x;
+  v ^= v >> 16u;
+  v *= 0x7feb352du;
+  v ^= v >> 15u;
+  v *= 0x846ca68bu;
+  v ^= v >> 16u;
+  return v;
+}
+
+fn rand01(cell: vec2<u32>, salt: u32, seed: u32) -> f32 {
+  let h = uhash(cell.x * 1973u + cell.y * 9277u + salt * 26699u + 1u + seed * 0x9e3779b9u);
+  return f32(h) * (1.0 / 4294967296.0);
+}
+
+fn gauss(cell: vec2<u32>, seed: u32) -> vec2<f32> {
+  let u1 = max(rand01(cell, 0u, seed), 1e-6);
+  let u2 = rand01(cell, 1u, seed);
+  let r = sqrt(-2.0 * log(u1));
+  return vec2<f32>(r * cos(TWO_PI * u2), r * sin(TWO_PI * u2));
+}
+
+fn phillipsJonswap(
+  k: vec2<f32>,
+  amp: f32,
+  kMin: f32,
+  kMax: f32,
+) -> f32 {
+  let k2 = dot(k, k);
+  if (k2 < 1e-8) {
+    return 0.0;
+  }
+  let kmag = sqrt(k2);
+  if (!(kmag >= kMin && kmag < kMax)) {
+    return 0.0;
+  }
+
+  let windSpeed = max(cfg.controls.x, 0.5);
+  let small = cfg.controls.y;
+  let g = cfg.controls.z;
+  let jonswapGamma = cfg.controls.w;
+  let windDir = normalize(cfg.windAmp.xy);
+
+  let bigL = (windSpeed * windSpeed) / g;
+  let kdotw = dot(k / kmag, windDir);
+
+  var ph = (amp * exp(-1.0 / (k2 * bigL * bigL) - k2 * small * small)) / (k2 * k2);
+  ph *= kdotw * kdotw;
+  if (kdotw < 0.0) {
+    ph *= 0.07;
+  }
+
+  let omega = sqrt(g * kmag);
+  let peakOmega = (0.855 * g) / windSpeed;
+  let peakDelta = (omega - peakOmega) / (0.09 * peakOmega);
+  ph *= 1.0 + jonswapGamma * exp(-0.5 * peakDelta * peakDelta);
+  return ph;
 }
 
 @compute @workgroup_size(16, 16, 1)
 fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
-  if (gid.x >= 256u || gid.y >= 256u || gid.z >= 2u) {
+  if (gid.x >= 256u || gid.y >= 256u || gid.z >= 3u) {
     return;
   }
 
   let cascade = gid.z;
-  let isDetail = cascade == 1u;
+  var patchSize = cfg.patchSizes.x;
+  var kMin = cfg.bandEdges.x;
+  var kMax = cfg.bandEdges.y;
+  if (cascade == 1u) {
+    patchSize = cfg.patchSizes.y;
+    kMin = cfg.bandEdges.y;
+    kMax = cfg.bandEdges.z;
+  } else if (cascade == 2u) {
+    patchSize = cfg.patchSizes.z;
+    kMin = cfg.bandEdges.z;
+    kMax = cfg.bandEdges.w;
+  }
 
-  let domainLen = select(180.0, 23.0, isDetail);
-  let baseWind = select(19.0, 13.0, isDetail) * cfg.controls.x;
-  let baseAmp = select(9.5e-6, 4.8e-4, isDetail);
-  let windDir = select(vec2<f32>(0.65, 0.76), vec2<f32>(0.74, 0.67), isDetail);
-  let kMin = select(0.0, 0.28, isDetail);
-  let seed = select(0x1337cafeu, 0x9e3779b9u, isDetail);
+  let ratio = cfg.windAmp.w / patchSize;
+  let amp = cfg.windAmp.z * ratio * ratio;
 
   let nx = select(i32(gid.x), i32(gid.x) - 256, gid.x >= 128u);
   let nz = select(i32(gid.y), i32(gid.y) - 256, gid.y >= 128u);
-  let scaleK = TWO_PI / domainLen;
-  let kx = f32(nx) * scaleK;
-  let kz = f32(nz) * scaleK;
-  let k2 = kx * kx + kz * kz;
-  let k = sqrt(k2);
+  let k = (TWO_PI / patchSize) * vec2<f32>(f32(nx), f32(nz));
 
-  let flatIdx = (gid.y << 8u) | gid.x;
-  let outIdx = cascade * 65536u + flatIdx;
+  let phK = phillipsJonswap(k, amp, kMin, kMax);
+  let phMK = phillipsJonswap(-k, amp, kMin, kMax);
 
-  if (k <= max(kMin, 1e-6)) {
-    initialSpectrum[outIdx] = vec4<f32>(0.0);
-    return;
-  }
+  let h0k = sqrt(phK * 0.5) * gauss(gid.xy, cascade);
+  let mx = (256u - gid.x) & 255u;
+  let mz = (256u - gid.y) & 255u;
+  let h0mk = sqrt(phMK * 0.5) * gauss(vec2<u32>(mx, mz), cascade);
 
-  let g = cfg.controls.z;
-  let largestScale = (baseWind * baseWind) / g;
-  let klp = k * largestScale;
-  var spectralDensity = baseAmp * exp(-1.0 / (klp * klp) - 0.00035 * k2) / (k2 * k2);
-
-  let dirCos = (kx * windDir.x + kz * windDir.y) / k;
-  let dirSq = dirCos * dirCos;
-  let spreading = select(
-    dirSq * 0.12,
-    dirSq * dirSq * 0.85 + 0.15,
-    dirCos > 0.0,
-  );
-  spectralDensity *= spreading;
-
-  let omega = sqrt(g * k);
-  let peakOmega = (0.855 * g) / baseWind;
-  let peakDelta = (omega - peakOmega) / (0.09 * peakOmega);
-  let jonswapBoost = 1.0 + 2.3 * exp(-0.5 * peakDelta * peakDelta);
-  spectralDensity *= jonswapBoost;
-
-  let u1 = max(hashPair(flatIdx ^ seed, gid.y), 1e-6);
-  let amplitude = sqrt(-log(u1) * spectralDensity) * cfg.controls.y;
-  let phase0 = hashPair((flatIdx + 1013u) ^ seed, gid.y + 31337u) * TWO_PI;
-
-  let loopCycles = max(1.0, round(omega * (cfg.controls.w / TWO_PI)));
-  initialSpectrum[outIdx] = vec4<f32>(amplitude, phase0, loopCycles, 1.0);
+  let outIdx = cascade * 65536u + ((gid.y << 8u) | gid.x);
+  initialSpectrum[outIdx] = vec4<f32>(h0k, vec2<f32>(h0mk.x, -h0mk.y));
 }

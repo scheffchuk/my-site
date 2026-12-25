@@ -1,5 +1,5 @@
 struct PostUniforms {
-  // x: exposure, y: bloomStrength, z: frameIndex, w: vignette
+  // x: postExposure (1.0 when pre-exposed), y: bloomStrength, z: frameIndex, w: vignette
   p: vec4<f32>,
   // x: saturation, y: contrastPower, z: warmth, w: bloomLevels
   q: vec4<f32>,
@@ -9,6 +9,10 @@ struct PostUniforms {
 @group(0) @binding(1) var hdrTex: texture_2d<f32>;
 @group(0) @binding(2) var bloomTex: texture_2d<f32>;
 @group(0) @binding(3) var linearSampler: sampler;
+
+// Logarithmic highlight compression knee above 1.2 preserves tonal separation
+// inside intense solar/lunar glitter paths instead of clipping to a flat white plateau.
+const HIGHLIGHT_KNEE: f32 = 1.2;
 
 fn agxContrast(x: vec3<f32>) -> vec3<f32> {
   let x2 = x * x;
@@ -60,19 +64,26 @@ fn fs_main(@builtin(position) fragPos: vec4<f32>) -> @location(0) vec4<f32> {
   c = mix(c, b, post.p.y);
   c *= post.p.x;
 
+  // White balance before highlight compression
+  c *= vec3<f32>(1.0 + post.q.z, 1.0, 1.0 - post.q.z);
+
+  // Pre-tonemap logarithmic highlight knee keeps glints differentiated above white
+  let rawLum = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+  if (rawLum > HIGHLIGHT_KNEE) {
+    c *= (HIGHLIGHT_KNEE * (1.0 + log(rawLum / HIGHLIGHT_KNEE))) / rawLum;
+  }
+
+  // Saturate mid-tones while letting intense highlights roll off naturally toward white
+  let lum = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+  let midSat = mix(post.q.x, 1.0, smoothstep(0.6, 3.0, lum));
+  c = max(mix(vec3<f32>(lum), c, midSat), vec3<f32>(0.0));
+
   // Subtle photographic vignette
   let d = (uv - 0.5) * vec2<f32>(dims.x / max(dims.y, 1.0), 1.0);
   c *= 1.0 - post.p.w * dot(d, d);
 
-  // Cool marine white balance
-  c *= vec3<f32>(1.0 + post.q.z, 1.0, 1.0 - post.q.z);
-
-  // Sensor-like highlight desaturation (bright glints and Moon/Sun approach clean white)
-  let lum = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
-  c = mix(c, vec3<f32>(lum), smoothstep(0.7, 6.0, lum) * 0.55);
-
   var o = agx(c);
-  o = agxLook(o, post.q.x, post.q.y);
+  o = agxLook(o, 1.0, post.q.y);
   o = agxEotf(o);
 
   // Triangular IGN dither prevents banding in dark sky gradients

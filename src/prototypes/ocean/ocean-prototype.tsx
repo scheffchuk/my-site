@@ -48,7 +48,7 @@ export default function OceanPrototype() {
           { value: "twilight", label: "Sunset (S)" },
           { value: "live", label: "Live Sky (L)" },
           { value: "custom", label: "Custom Hour" },
-          { value: "day", label: "Classic Day (D)" },
+          { value: "day", label: "Golden Day (D)" },
         ],
         default: DEFAULT_OCEAN_KNOBS.skyMode,
       },
@@ -79,6 +79,7 @@ export default function OceanPrototype() {
       lighting: {
         _collapsed: true,
         foam: [DEFAULT_OCEAN_KNOBS.foam, 0, 2.0, 0.05],
+        clouds: [DEFAULT_OCEAN_KNOBS.clouds, 0, 1.0, 0.05],
         exposure: [DEFAULT_OCEAN_KNOBS.exposure, 0.6, 1.8, 0.05],
         sunElevation: [DEFAULT_OCEAN_KNOBS.sunElevation, 2, 45, 0.5],
         sunAzimuth: [DEFAULT_OCEAN_KNOBS.sunAzimuth, -60, 60, 1],
@@ -113,6 +114,7 @@ export default function OceanPrototype() {
             },
             lighting: {
               foam: next.foam,
+              clouds: next.clouds,
               exposure: next.exposure,
               sunElevation: next.sunElevation,
               sunAzimuth: next.sunAzimuth,
@@ -187,6 +189,7 @@ export default function OceanPrototype() {
     waveHeight: raw.waves.waveHeight,
     windSpeed: raw.waves.windSpeed,
     foam: raw.lighting.foam,
+    clouds: raw.lighting.clouds,
     exposure: raw.lighting.exposure,
     sunElevation: raw.lighting.sunElevation,
     sunAzimuth: raw.lighting.sunAzimuth,

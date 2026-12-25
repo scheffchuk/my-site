@@ -19,6 +19,99 @@ export const OCEAN_LOOP_SECONDS = 10.0;
 export const OCEAN_LOOP_MS = 10_000;
 export const OCEAN_GRAVITY = 9.81;
 
+// Three incommensurate band-limited FFT cascades for WebGPU (metres):
+// 1000 m swell (no horizon tiling), 120 m medium waves, 15 m short ripples.
+export const OCEAN_PATCH_SIZES: readonly [number, number, number] = [
+  1000.0, 120.0, 15.0,
+];
+export const OCEAN_REF_PATCH_SIZE = 265.0;
+export const OCEAN_BASE_AMPLITUDE = 4.0;
+export const OCEAN_BASE_WIND_SPEED = 12.0;
+export const OCEAN_SMALL_WAVE_CUTOFF = 0.02;
+export const OCEAN_BASE_HEIGHT_SCALE = 34.0;
+export const OCEAN_BASE_CHOPPY_SCALE = 16.0;
+export const OCEAN_WIND_DIR: readonly [number, number] = [
+  Math.cos(Math.PI / 10),
+  Math.sin(Math.PI / 10),
+];
+export const OCEAN_JONSWAP_GAMMA = 1.4;
+export const OCEAN_BAND_EDGES: readonly [number, number, number, number] = [
+  0.0,
+  (13 * Math.PI) / OCEAN_PATCH_SIZES[1],
+  (13 * Math.PI) / OCEAN_PATCH_SIZES[2],
+  Number.POSITIVE_INFINITY,
+];
+
+// Analytical per-axis slope variance E[(dY/dx)^2 + (dY/dz)^2] / 2 for each cascade,
+// mirroring spectrum-init.wgsl so faded cascades fold cleanly into microfacet roughness.
+export function computeOceanSlopeVariance(
+  windScale: number,
+  heightScaleFactor: number,
+): [number, number, number] {
+  const N = OCEAN_GRID_SIZE;
+  const g = OCEAN_GRAVITY;
+  const windSpeed = Math.max(0.5, OCEAN_BASE_WIND_SPEED * windScale);
+  const bigL = (windSpeed * windSpeed) / g;
+  const invBigL2 = 1.0 / (bigL * bigL);
+  const peakOmega = (0.855 * g) / windSpeed;
+  const invPeakWidth = 1.0 / (0.09 * peakOmega);
+  const small2 = OCEAN_SMALL_WAVE_CUTOFF * OCEAN_SMALL_WAVE_CUTOFF;
+  const [wx, wz] = OCEAN_WIND_DIR;
+  const heightScale = OCEAN_BASE_HEIGHT_SCALE * heightScaleFactor;
+  const norm = (heightScale * heightScale) / (N * N * N * N);
+
+  const phillipsJonswap = (
+    kx: number,
+    kz: number,
+    amp: number,
+    kMin: number,
+    kMax: number,
+  ): number => {
+    const k2 = kx * kx + kz * kz;
+    if (k2 < 1e-8) return 0;
+    const k = Math.sqrt(k2);
+    if (!(k >= kMin && k < kMax)) return 0;
+    const kdotw = (kx * wx + kz * wz) / k;
+    let ph = (amp * Math.exp(-invBigL2 / k2 - k2 * small2)) / (k2 * k2);
+    ph *= kdotw * kdotw;
+    if (kdotw < 0) ph *= 0.07;
+    const omega = Math.sqrt(g * k);
+    const delta = (omega - peakOmega) * invPeakWidth;
+    ph *= 1.0 + OCEAN_JONSWAP_GAMMA * Math.exp(-0.5 * delta * delta);
+    return ph;
+  };
+
+  const out: [number, number, number] = [0, 0, 0];
+  const twoPi = Math.PI * 2;
+  for (let c = 0; c < 3; c++) {
+    const L = OCEAN_PATCH_SIZES[c]!;
+    const amp =
+      OCEAN_BASE_AMPLITUDE *
+      (OCEAN_REF_PATCH_SIZE / L) *
+      (OCEAN_REF_PATCH_SIZE / L);
+    const kMin = OCEAN_BAND_EDGES[c]!;
+    const kMax = OCEAN_BAND_EDGES[c + 1]!;
+    const scaleK = twoPi / L;
+    let sum = 0;
+    for (let z = 0; z < N; z++) {
+      const nz = z >= N / 2 ? z - N : z;
+      const kz = nz * scaleK;
+      const kz2 = kz * kz;
+      for (let x = 0; x < N; x++) {
+        const nx = x >= N / 2 ? x - N : x;
+        const kx = nx * scaleK;
+        const both =
+          phillipsJonswap(kx, kz, amp, kMin, kMax) +
+          phillipsJonswap(-kx, -kz, amp, kMin, kMax);
+        sum += 0.5 * (kx * kx + kz2) * both;
+      }
+    }
+    out[c] = sum * norm;
+  }
+  return out;
+}
+
+// Legacy 2-cascade specs retained for WebGL CPU fallback
 export const OCEAN_CASCADES: readonly [OceanCascadeSpec, OceanCascadeSpec] = [
   {
     domainLength: 180.0,
@@ -92,6 +185,7 @@ export const DEFAULT_OCEAN_KNOBS: OceanKnobs = {
   sunElevation: DEFAULT_SUN_ELEVATION_DEG,
   sunAzimuth: DEFAULT_SUN_AZIMUTH_DEG,
   foam: 1.0,
+  clouds: 0.42,
   exposure: 1.1,
 };
 
@@ -203,21 +297,33 @@ export function resolveOceanSky(
     (((celestial.defaultHeadingDeg + knobs.headingOffset) % 360) + 360) % 360;
   const headingRad = (headingDeg * Math.PI) / 180;
 
-  // Exposure: classic uses knob directly; astronomical uses dark-adapted AgX exposure
+  // Exposure: night/twilight uses dark-adapted AgX exposure; day adapts gently to sun elevation
   const exposureMultiplier = knobs.exposure / 1.1;
+  const daySunSin = Math.max(
+    0.02,
+    Math.sin((knobs.sunElevation * Math.PI) / 180),
+  );
+  const dayAdapted = 1.12 * Math.pow(daySunSin * 2.2 + 0.45, -1 / 3);
   const exposure = isAstronomical
     ? celestial.adaptedExposure * exposureMultiplier
-    : knobs.exposure;
+    : dayAdapted * exposureMultiplier;
+
+  // Cloudless Night preserves the clear starfield unless user explicitly boosts clouds above default
+  const cloudCoverage =
+    effectiveMode === "night"
+      ? Math.max(0, (knobs.clouds - 0.42) * 1.4)
+      : knobs.clouds;
 
   return {
     isAstronomical,
     effectiveMode,
     celestial,
-    headingRad,
-    headingDeg,
+    headingRad: isAstronomical ? headingRad : 0,
+    headingDeg: isAstronomical ? headingDeg : 0,
     exposure,
     sunIlluminanceScale: 14.0,
     starRadianceScale: celestial.starRadianceScale * knobs.starBrightness,
+    cloudCoverage,
   };
 }
 
@@ -245,6 +351,7 @@ export function createRandomOceanKnobs(): OceanKnobs {
     sunElevation: round(5 + Math.random() * 24, 0.5),
     sunAzimuth: round(-35 + Math.random() * 70, 1),
     foam: round(0.4 + Math.random() * 1.2, 0.05),
+    clouds: round(0.15 + Math.random() * 0.55, 0.05),
     exposure: round(0.95 + Math.random() * 0.35, 0.05),
   };
 }
