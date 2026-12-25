@@ -41,6 +41,7 @@ export interface OceanKnobs {
   readonly sunElevation: number;
   readonly sunAzimuth: number;
   readonly foam: number;
+  readonly clouds: number;
   readonly exposure: number;
 }
 
@@ -53,6 +54,7 @@ export interface ResolvedOceanSky {
   readonly exposure: number;
   readonly sunIlluminanceScale: number;
   readonly starRadianceScale: number;
+  readonly cloudCoverage: number;
 }
 
 export interface OceanDebugHandle {

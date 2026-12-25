@@ -186,6 +186,7 @@ export function OceanStage({
     "--ocean-sun-elevation": String(knobs.sunElevation),
     "--ocean-sun-azimuth": String(knobs.sunAzimuth),
     "--ocean-foam": String(knobs.foam),
+    "--ocean-clouds": String(knobs.clouds),
     "--ocean-exposure": String(knobs.exposure),
   } as CSSProperties;
 
@@ -202,7 +203,7 @@ export function OceanStage({
           ref={canvasRef}
           data-agent-native-node-id="ocean-canvas"
           data-agent-native-layer-name="Ocean WebGPU Canvas"
-          aria-label="Real-time two-cascade FFT ocean rendered with vgpu"
+          aria-label="Real-time three-cascade FFT ocean rendered with vgpu"
           className="absolute inset-0 block h-full w-full"
         />
       ) : backend === "webgl" ? (

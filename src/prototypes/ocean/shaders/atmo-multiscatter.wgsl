@@ -7,8 +7,9 @@ const RG: f32 = 6360.0;
 const RT: f32 = 6460.0;
 const MS_SIZE: f32 = 32.0;
 const RAYLEIGH_SCAT: vec3<f32> = vec3<f32>(5.802e-3, 13.558e-3, 33.1e-3);
-const MIE_SCAT: f32 = 3.996e-3;
-const MIE_EXT: f32 = 4.40e-3;
+// Clear maritime air matching transmittance & skyview LUTs
+const MIE_SCAT: f32 = 1.998e-3;
+const MIE_EXT: f32 = 2.20e-3;
 const OZONE_ABS: vec3<f32> = vec3<f32>(0.650e-3, 1.881e-3, 0.085e-3);
 
 struct MediumSample {
