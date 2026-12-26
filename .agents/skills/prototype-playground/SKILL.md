@@ -8,7 +8,7 @@ description: Skill Hunter prototype playground (/skill-hunter). Use when creatin
 ## Steps
 
 1. **Scaffold `src/prototypes/<slug>/`** (kebab-case) with `metadata.ts`, `HOW_IT_WORKS.md`, and decomposed files: a thin entry component (`<slug>-prototype.tsx`, ~60 lines), plus separate `types.ts`, `data.ts`, pure logic modules, and focused UI components. Done when every file lives under `src/prototypes/<slug>/` with zero imports from other prototypes.
-2. **Register** a lazy `load: () => import("@/prototypes/<slug>/<slug>-prototype")` entry in `src/lib/prototypes.ts`.
+2. **Register** metadata in `src/lib/prototypes.ts` and a client-side `next/dynamic` entry for the slug in `src/components/skill-hunter/prototype-renderer.tsx` (use `{ ssr: false, loading: PrototypeLoadingShell }` for canvas/WebGL/WebGPU prototypes and omit `ssr: false` for DOM-based prototypes — keeps per-prototype JS chunks isolated so each `/skill-hunter/<slug>` page only downloads its own bundle).
 3. **Capture thumbnails** against a running server (`pnpm dev` or `pnpm start`):
    - Single or named prototypes: `pnpm thumbnails <slug> [slug2...]`
    - Missing only: `pnpm thumbnails --missing`

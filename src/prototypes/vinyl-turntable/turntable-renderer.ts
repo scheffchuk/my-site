@@ -1,8 +1,7 @@
 import * as THREE from "three";
-import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import type { BokehPass } from "three/addons/postprocessing/BokehPass.js";
+import type { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import type { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import {
   DECK_FINISH_PALETTES,
   DISC_RADIUS,
@@ -62,7 +61,8 @@ const PIVOT_HEIGHT = 0.03;
 const DECK_TOP_Z = -0.022;
 const TABLE_Z = -0.08;
 const CAMERA_FOV_DEG = 30;
-const SHADOW_SIZE = 2048;
+const SHADOW_SIZE_DESKTOP = 2048;
+const SHADOW_SIZE_MOBILE = 1024;
 
 const PITCH_CENTER_Y = -0.11;
 const PITCH_HALF_TRAVEL = 0.05; // y = -0.06 (-8%) to y = -0.16 (+8%)
@@ -171,13 +171,15 @@ export class TurntableRenderer {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly fog: THREE.Fog;
 
-  private readonly composer: EffectComposer;
-  private readonly bokehPass: BokehPass;
-  private readonly outputPass: OutputPass;
-  private readonly composerTarget: THREE.WebGLRenderTarget;
+  private composer: EffectComposer | null = null;
+  private bokehPass: BokehPass | null = null;
+  private outputPass: OutputPass | null = null;
+  private composerTarget: THREE.WebGLRenderTarget | null = null;
+  private postProcessingPromise: Promise<void> | null = null;
+  private readonly onInvalidate?: () => void;
 
-  private readonly darkEnvTex: THREE.Texture;
-  private readonly lightEnvTex: THREE.Texture;
+  private darkEnvTex: THREE.Texture | null = null;
+  private lightEnvTex: THREE.Texture | null = null;
   private readonly keyLight: THREE.DirectionalLight;
   private readonly fillLight: THREE.DirectionalLight;
   private readonly hemiLight: THREE.HemisphereLight;
@@ -203,7 +205,8 @@ export class TurntableRenderer {
 
   private lutTex: THREE.DataTexture;
   private modTex: THREE.DataTexture;
-  private labelTex: THREE.CanvasTexture | null = null;
+  private labelTex: THREE.Texture | null = null;
+  private lastLabelKey = "";
   private hasRecord = false;
   private discEcc: [number, number] = [0, 0];
 
@@ -220,8 +223,13 @@ export class TurntableRenderer {
   private readonly pickHit = new THREE.Vector3();
   private readonly stylusVec = new THREE.Vector3();
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    initialIsLight = false,
+    onInvalidate?: () => void,
+  ) {
     this.canvas = canvas;
+    this.onInvalidate = onInvalidate;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -243,8 +251,9 @@ export class TurntableRenderer {
     );
 
     this.scene = new THREE.Scene();
-    this.scene.background = DARK_BG_COLOR.clone();
-    this.fog = new THREE.Fog(DARK_BG_COLOR.getHex(), 1.9, 6.2);
+    const initialBg = initialIsLight ? LIGHT_BG_COLOR : DARK_BG_COLOR;
+    this.scene.background = initialBg.clone();
+    this.fog = new THREE.Fog(initialBg.getHex(), 1.9, 6.2);
     this.scene.fog = this.fog;
 
     this.camera = new THREE.PerspectiveCamera(
@@ -255,35 +264,27 @@ export class TurntableRenderer {
     );
     this.camera.up.set(0, 0, 1);
 
-    // Macro bokeh DoF composer (engaged smoothly only when zoomed toward the stylus)
-    const initW = Math.max(1, canvas.clientWidth || 1280);
-    const initH = Math.max(1, canvas.clientHeight || 800);
-    this.composerTarget = new THREE.WebGLRenderTarget(initW, initH, {
-      type: THREE.HalfFloatType,
-      samples: 4,
-    });
-    this.composer = new EffectComposer(this.renderer, this.composerTarget);
-    this.composer.setPixelRatio(dpr);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bokehPass = new BokehPass(this.scene, this.camera, {
-      focus: 0.25,
-      aperture: 0.002,
-      maxblur: 0.008,
-    });
-    this.composer.addPass(this.bokehPass);
-    this.outputPass = new OutputPass();
-    this.composer.addPass(this.outputPass);
-
-    // Pre-bake dark studio & light gallery PMREM softbox reflections
-    this.darkEnvTex = buildStudioEnvironment(this.renderer, false);
-    this.lightEnvTex = buildStudioEnvironment(this.renderer, true);
-    this.scene.environment = this.darkEnvTex;
-    this.scene.environmentIntensity = 0.88;
+    // Bake only the active appearance's PMREM studio environment upfront;
+    // the alternate appearance is baked lazily if the user switches theme.
+    if (initialIsLight) {
+      this.lightEnvTex = buildStudioEnvironment(this.renderer, true);
+      this.scene.environment = this.lightEnvTex;
+      this.scene.environmentIntensity = 0.72;
+    } else {
+      this.darkEnvTex = buildStudioEnvironment(this.renderer, false);
+      this.scene.environment = this.darkEnvTex;
+      this.scene.environmentIntensity = 0.88;
+    }
 
     // Studio lighting rig (Z-up)
     const keyTarget = new THREE.Object3D();
     keyTarget.position.set(0.04, 0, -0.02);
     this.scene.add(keyTarget);
+
+    const shadowSize =
+      Math.min(window.innerWidth, window.innerHeight) < 640
+        ? SHADOW_SIZE_MOBILE
+        : SHADOW_SIZE_DESKTOP;
 
     this.keyLight = new THREE.DirectionalLight(0xfff4e4, 2.75);
     this.keyLight.position.set(
@@ -293,7 +294,7 @@ export class TurntableRenderer {
     );
     this.keyLight.target = keyTarget;
     this.keyLight.castShadow = true;
-    this.keyLight.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
+    this.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.keyLight.shadow.camera.left = -0.36;
     this.keyLight.shadow.camera.right = 0.36;
     this.keyLight.shadow.camera.top = 0.36;
@@ -1222,11 +1223,96 @@ export class TurntableRenderer {
       this.mats.holder,
     );
 
-    this.updateLabel([""]);
+    // 1x1 placeholder label until setRecord() renders the active pressing's label
+    const placeholderLabel = new THREE.DataTexture(
+      new Uint8Array([48, 48, 50, 255]),
+      1,
+      1,
+      THREE.RGBAFormat,
+    );
+    placeholderLabel.needsUpdate = true;
+    this.labelTex = placeholderLabel;
+    this.mats.discSurface.uniforms.uLabelTex!.value = placeholderLabel;
+  }
+
+  private ensurePostProcessing(): void {
+    if (this.composer || this.postProcessingPromise || this.disposed) return;
+    this.postProcessingPromise = Promise.all([
+      import("three/addons/postprocessing/EffectComposer.js"),
+      import("three/addons/postprocessing/RenderPass.js"),
+      import("three/addons/postprocessing/BokehPass.js"),
+      import("three/addons/postprocessing/OutputPass.js"),
+    ])
+      .then(
+        ([
+          { EffectComposer },
+          { RenderPass },
+          { BokehPass },
+          { OutputPass },
+        ]) => {
+          if (this.disposed) return;
+          const dpr = Math.min(2, window.devicePixelRatio || 1);
+          const w = Math.max(
+            1,
+            this.lastCanvasWidth || this.canvas.clientWidth || 1280,
+          );
+          const h = Math.max(
+            1,
+            this.lastCanvasHeight || this.canvas.clientHeight || 800,
+          );
+          const target = new THREE.WebGLRenderTarget(w, h, {
+            type: THREE.HalfFloatType,
+            samples: 4,
+          });
+          const composer = new EffectComposer(this.renderer, target);
+          composer.setPixelRatio(dpr);
+          composer.setSize(w, h);
+          composer.addPass(new RenderPass(this.scene, this.camera));
+          const bokehPass = new BokehPass(this.scene, this.camera, {
+            focus: 0.25,
+            aperture: 0.002,
+            maxblur: 0.008,
+          });
+          composer.addPass(bokehPass);
+          const outputPass = new OutputPass();
+          composer.addPass(outputPass);
+          this.composerTarget = target;
+          this.composer = composer;
+          this.bokehPass = bokehPass;
+          this.outputPass = outputPass;
+          this.onInvalidate?.();
+        },
+      )
+      .catch(() => {
+        this.postProcessingPromise = null;
+      });
+  }
+
+  isCueSettled(cueUp: boolean): boolean {
+    const target = cueUp ? 1 : 0;
+    return Math.abs(target - this.cueTilt) < 1e-3;
+  }
+
+  async compileShadersAsync(): Promise<void> {
+    if (this.disposed) return;
+    if (
+      !this.renderer.getContext().getExtension("KHR_parallel_shader_compile")
+    ) {
+      return;
+    }
+    try {
+      await this.renderer.compileAsync(this.scene, this.camera);
+    } catch {
+      // Fallback: first render() compiles synchronously if compileAsync is unavailable
+    }
   }
 
   updateLabel(titles: readonly string[], catalogNo = "KID-A01"): void {
     if (this.disposed) return;
+    const key = `${catalogNo}\0${titles.join("\0")}`;
+    if (key === this.lastLabelKey && this.labelTex) return;
+    this.lastLabelKey = key;
+
     const labelCanvas = renderLabelCanvas(titles, catalogNo);
     const nextTex = new THREE.CanvasTexture(labelCanvas);
     nextTex.colorSpace = THREE.NoColorSpace;
@@ -1457,7 +1543,17 @@ export class TurntableRenderer {
     this.fog.near = isLight ? 2.2 : 1.7;
     this.fog.far = isLight ? 7.5 : 5.8;
 
-    this.scene.environment = isLight ? this.lightEnvTex : this.darkEnvTex;
+    if (isLight) {
+      if (!this.lightEnvTex) {
+        this.lightEnvTex = buildStudioEnvironment(this.renderer, true);
+      }
+      this.scene.environment = this.lightEnvTex;
+    } else {
+      if (!this.darkEnvTex) {
+        this.darkEnvTex = buildStudioEnvironment(this.renderer, false);
+      }
+      this.scene.environment = this.darkEnvTex;
+    }
 
     if (isLight) {
       this.mats.floor.color.setRGB(0.57, 0.565, 0.555);
@@ -1496,8 +1592,10 @@ export class TurntableRenderer {
       this.lastCanvasHeight = cssHeight;
       this.renderer.setPixelRatio(dpr);
       this.renderer.setSize(cssWidth, cssHeight, false);
-      this.composer.setPixelRatio(dpr);
-      this.composer.setSize(cssWidth, cssHeight);
+      if (this.composer) {
+        this.composer.setPixelRatio(dpr);
+        this.composer.setSize(cssWidth, cssHeight);
+      }
     }
 
     const aspect = Math.max(0.25, cssWidth / cssHeight);
@@ -1606,23 +1704,27 @@ export class TurntableRenderer {
     // Engage creamy macro depth-of-field focused on the diamond stylus when zoomed in
     const dofAmount = smoothstep(0.28, 0.9, st.zoom);
     if (dofAmount > 0.01) {
-      const [sx, sy] = stylusWorldXY(st.al);
-      this.stylusVec.set(sx, sy, 0);
-      const focusDist = this.camera.position.distanceTo(this.stylusVec);
-      const bokehUniforms = this.bokehPass.uniforms as Record<
-        string,
-        THREE.IUniform<number>
-      >;
-      bokehUniforms.focus!.value = focusDist;
-      bokehUniforms.aperture!.value = dofAmount * 0.014;
-      bokehUniforms.maxblur!.value = dofAmount * 0.013;
+      this.ensurePostProcessing();
+      if (this.composer && this.bokehPass) {
+        const [sx, sy] = stylusWorldXY(st.al);
+        this.stylusVec.set(sx, sy, 0);
+        const focusDist = this.camera.position.distanceTo(this.stylusVec);
+        const bokehUniforms = this.bokehPass.uniforms as Record<
+          string,
+          THREE.IUniform<number>
+        >;
+        bokehUniforms.focus!.value = focusDist;
+        bokehUniforms.aperture!.value = dofAmount * 0.014;
+        bokehUniforms.maxblur!.value = dofAmount * 0.013;
 
-      du.uSkipOutputTransform!.value = 1.0;
-      this.composer.render();
-    } else {
-      du.uSkipOutputTransform!.value = 0.0;
-      this.renderer.render(this.scene, this.camera);
+        du.uSkipOutputTransform!.value = 1.0;
+        this.composer.render();
+        return;
+      }
     }
+
+    du.uSkipOutputTransform!.value = 0.0;
+    this.renderer.render(this.scene, this.camera);
   }
 
   dispose(): void {
@@ -1656,18 +1758,22 @@ export class TurntableRenderer {
       }
     });
 
-    if (!disposedTexs.has(this.darkEnvTex)) this.darkEnvTex.dispose();
-    if (!disposedTexs.has(this.lightEnvTex)) this.lightEnvTex.dispose();
+    if (this.darkEnvTex && !disposedTexs.has(this.darkEnvTex)) {
+      this.darkEnvTex.dispose();
+    }
+    if (this.lightEnvTex && !disposedTexs.has(this.lightEnvTex)) {
+      this.lightEnvTex.dispose();
+    }
     if (!disposedTexs.has(this.lutTex)) this.lutTex.dispose();
     if (!disposedTexs.has(this.modTex)) this.modTex.dispose();
     if (this.labelTex && !disposedTexs.has(this.labelTex)) {
       this.labelTex.dispose();
     }
 
-    this.bokehPass.dispose();
-    this.outputPass.dispose();
-    this.composer.dispose();
-    this.composerTarget.dispose();
+    this.bokehPass?.dispose();
+    this.outputPass?.dispose();
+    this.composer?.dispose();
+    this.composerTarget?.dispose();
     this.renderer.dispose();
   }
 }

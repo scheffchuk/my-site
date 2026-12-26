@@ -420,8 +420,8 @@ export function createStrobeRimTextures(maxAnisotropy: number): {
   roughnessMap: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
 } {
-  const width = 4096;
-  const height = 128;
+  const width = 2048;
+  const height = 64;
 
   const colorCanvas = document.createElement("canvas");
   colorCanvas.width = width;
@@ -450,41 +450,70 @@ export function createStrobeRimTextures(maxAnisotropy: number): {
   const rowHeight = height / 4;
   const aspectCorrection = width / (Math.PI * 2 * 0.1645) / (height / 0.0125);
 
+  // Pre-render bump dot stamps once per size instead of 852 radial gradient allocations
+  const makeBumpStamp = (radiusX: number, radiusY: number) => {
+    const rx = radiusX * 1.12;
+    const ry = radiusY * 1.12;
+    const sw = Math.max(4, Math.ceil(rx * 2 + 2));
+    const sh = Math.max(4, Math.ceil(ry * 2 + 2));
+    const stamp = document.createElement("canvas");
+    stamp.width = sw;
+    stamp.height = sh;
+    const sCtx = stamp.getContext("2d")!;
+    const cx = sw / 2;
+    const cy = sh / 2;
+    const grad = sCtx.createRadialGradient(
+      cx,
+      cy,
+      0,
+      cx,
+      cy,
+      Math.max(radiusX, radiusY),
+    );
+    grad.addColorStop(0, "rgb(252, 252, 252)");
+    grad.addColorStop(0.7, "rgb(218, 218, 218)");
+    grad.addColorStop(1, "rgba(32, 32, 32, 0)");
+    sCtx.fillStyle = grad;
+    sCtx.beginPath();
+    sCtx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    sCtx.fill();
+    return { stamp, halfW: sw / 2, halfH: sh / 2 };
+  };
+
+  const largeRadiusY = rowHeight * 0.34;
+  const smallRadiusY = rowHeight * 0.24;
+  const largeStamp = makeBumpStamp(
+    largeRadiusY * aspectCorrection,
+    largeRadiusY,
+  );
+  const smallStamp = makeBumpStamp(
+    smallRadiusY * aspectCorrection,
+    smallRadiusY,
+  );
+
+  rCtx.fillStyle = "rgb(42, 42, 42)";
   for (let row = 0; row < 4; row++) {
     const dotsInRow = dotCounts[row]!;
     const cy = height - (row + 0.5) * rowHeight;
-    const radiusY = row === 1 ? rowHeight * 0.34 : rowHeight * 0.24;
+    const radiusY = row === 1 ? largeRadiusY : smallRadiusY;
     const radiusX = radiusY * aspectCorrection;
+    const { stamp, halfW, halfH } = row === 1 ? largeStamp : smallStamp;
+
+    cCtx.fillStyle = row === 1 ? "#eaedf2" : "#d8dce4";
+    cCtx.beginPath();
+    rCtx.beginPath();
 
     for (let i = 0; i < dotsInRow; i++) {
       const cx = ((i + 0.5) / dotsInRow) * width;
-
-      cCtx.fillStyle = row === 1 ? "#eaedf2" : "#d8dce4";
-      cCtx.beginPath();
+      cCtx.moveTo(cx + radiusX, cy);
       cCtx.ellipse(cx, cy, radiusX, radiusY, 0, 0, Math.PI * 2);
-      cCtx.fill();
-
-      rCtx.fillStyle = "rgb(42, 42, 42)";
-      rCtx.beginPath();
+      rCtx.moveTo(cx + radiusX, cy);
       rCtx.ellipse(cx, cy, radiusX, radiusY, 0, 0, Math.PI * 2);
-      rCtx.fill();
-
-      const grad = bCtx.createRadialGradient(
-        cx,
-        cy,
-        0,
-        cx,
-        cy,
-        Math.max(radiusX, radiusY),
-      );
-      grad.addColorStop(0, "rgb(252, 252, 252)");
-      grad.addColorStop(0.7, "rgb(218, 218, 218)");
-      grad.addColorStop(1, "rgb(32, 32, 32)");
-      bCtx.fillStyle = grad;
-      bCtx.beginPath();
-      bCtx.ellipse(cx, cy, radiusX * 1.12, radiusY * 1.12, 0, 0, Math.PI * 2);
-      bCtx.fill();
+      bCtx.drawImage(stamp, cx - halfW, cy - halfH);
     }
+
+    cCtx.fill();
+    rCtx.fill();
   }
 
   const configure = (canvas: HTMLCanvasElement, isColor: boolean) => {
@@ -596,11 +625,12 @@ export function createDeckSilkscreenTexture(
   const width = 2048;
   const height = 1708;
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = width / 2;
+  canvas.height = height / 2;
   const ctx = canvas.getContext("2d")!;
 
-  ctx.clearRect(0, 0, width, height);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.scale(0.5, 0.5);
   ctx.fillStyle = "#ffffff";
   ctx.strokeStyle = "#ffffff";
   ctx.textBaseline = "middle";
@@ -765,7 +795,7 @@ export function createRadialBrushedTexture(
 export function createTableContactAoTexture(
   maxAnisotropy: number,
 ): THREE.CanvasTexture {
-  const size = 512;
+  const size = 256;
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
@@ -777,20 +807,24 @@ export function createTableContactAoTexture(
   const h = 0.38 * size;
   const x0 = (size - w) / 2;
   const y0 = (size - h) / 2;
+  const off = size * 2;
 
+  // Cast soft shadows via shadowBlur off-canvas (avoids slow CPU ctx.filter blur on Safari/WebKit).
+  // Canvas shadowBlur is ~2x Gaussian sigma, so 38/14 at 256px matches the prior blur(38px)/blur(14px) at 512px.
   ctx.save();
-  ctx.filter = "blur(38px)";
-  ctx.fillStyle = "rgba(0, 0, 0, 0.24)";
+  ctx.fillStyle = "#000000";
+  ctx.shadowColor = "rgba(0, 0, 0, 0.24)";
+  ctx.shadowBlur = 38;
+  ctx.shadowOffsetX = off;
+  ctx.shadowOffsetY = 0;
   ctx.beginPath();
-  ctx.roundRect(x0 + 6, y0 + 6, w - 12, h - 12, 24);
+  ctx.roundRect(x0 + 3 - off, y0 + 3, w - 6, h - 6, 12);
   ctx.fill();
-  ctx.restore();
 
-  ctx.save();
-  ctx.filter = "blur(14px)";
-  ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+  ctx.shadowColor = "rgba(0, 0, 0, 0.42)";
+  ctx.shadowBlur = 14;
   ctx.beginPath();
-  ctx.roundRect(x0 + 12, y0 + 12, w - 24, h - 24, 16);
+  ctx.roundRect(x0 + 6 - off, y0 + 6, w - 12, h - 12, 8);
   ctx.fill();
   ctx.restore();
 

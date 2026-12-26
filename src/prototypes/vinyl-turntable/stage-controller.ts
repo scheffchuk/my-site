@@ -106,6 +106,7 @@ export class TurntableStageController {
   private readonly renderer: TurntableRenderer | null = null;
   private readonly eventsAbort = new AbortController();
   private readonly observer: IntersectionObserver | null = null;
+  private readonly resizeObserver: ResizeObserver | null = null;
   private readonly motionQuery: MediaQueryList | null = null;
   private readonly onMotionChange: ((ev: MediaQueryListEvent) => void) | null =
     null;
@@ -123,6 +124,8 @@ export class TurntableStageController {
   private audioInitPromise: Promise<void> | null = null;
   private presetFetchAbort: AbortController | null = null;
   private cueTimerId = 0;
+  private defaultPresetTimerId = 0;
+  private defaultPresetStarted = false;
   private activeCueRadius = PROGRAM_OUTER_RADIUS + 0.0004;
 
   private knobs: VinylDialKnobs;
@@ -133,6 +136,12 @@ export class TurntableStageController {
   private isVisible = true;
   private disposed = false;
   private rafId = 0;
+  private shadersReady = false;
+  private renderDirty = true;
+  private firstFrameDrawn = false;
+  private loopFrameIndex = 0;
+  private prevCameraMoved = false;
+  private isPointerDragging = false;
 
   // Simulation & interaction state read inside RAF
   private tel: TurntableTelemetry | null = null;
@@ -200,7 +209,9 @@ export class TurntableStageController {
     };
 
     try {
-      this.renderer = new TurntableRenderer(canvas);
+      this.renderer = new TurntableRenderer(canvas, !initialDark, () =>
+        this.requestRender(),
+      );
     } catch (err) {
       this.cb.onWebglError(
         err instanceof Error
@@ -224,26 +235,61 @@ export class TurntableStageController {
     );
     this.renderer.setRecord(preview.rec, preview.vis, defaultPreset.catalogNo);
 
-    // Start mastering default 48 kHz record in the background
-    this.selectPreset(DEFAULT_RECORD_ID);
-
     this.bindEvents();
     this.observer = new IntersectionObserver(
       (entries) => {
         const visible = entries[0]?.isIntersecting ?? true;
         this.isVisible = visible;
-        if (visible && this.rafId === 0 && !this.disposed) {
-          this.startLoop();
+        if (visible && !this.disposed) {
+          this.requestRender();
         }
       },
       { threshold: 0.01 },
     );
     this.observer.observe(this.stage);
-    this.startLoop();
+
+    if (typeof ResizeObserver !== "undefined") {
+      this.resizeObserver = new ResizeObserver(() => {
+        this.requestRender();
+      });
+      this.resizeObserver.observe(this.stage);
+    }
+
+    // Compile shaders asynchronously where supported (KHR_parallel_shader_compile)
+    // before presenting frame 1, then kick off background audio mastering.
+    void this.renderer.compileShadersAsync().finally(() => {
+      if (!this.disposed) {
+        this.shadersReady = true;
+        this.requestRender();
+      }
+    });
+  }
+
+  private ensureDefaultPresetLoading(): void {
+    if (this.defaultPresetStarted || this.disposed) return;
+    this.defaultPresetStarted = true;
+    if (this.defaultPresetTimerId !== 0) {
+      window.clearTimeout(this.defaultPresetTimerId);
+      this.defaultPresetTimerId = 0;
+    }
+    this.selectPreset(DEFAULT_RECORD_ID);
+  }
+
+  private requestRender(): void {
+    this.renderDirty = true;
+    if (
+      this.shadersReady &&
+      this.isVisible &&
+      !this.disposed &&
+      this.rafId === 0
+    ) {
+      this.rafId = window.requestAnimationFrame(this.tick);
+    }
   }
 
   updateProps(knobs: VinylDialKnobs, isDark: boolean): void {
     const prev = this.knobs;
+    const prevDark = this.isDark;
     this.knobs = knobs;
     this.isDark = isDark;
     if (prev.vinylColor !== knobs.vinylColor) {
@@ -260,6 +306,16 @@ export class TurntableStageController {
       prev.cartridge.mainsHum !== knobs.cartridge.mainsHum
     ) {
       this.pushAudioParams();
+    }
+    if (
+      prevDark !== isDark ||
+      prev.colorVinyl !== knobs.colorVinyl ||
+      prev.vinylColor !== knobs.vinylColor ||
+      prev.vinylStyle !== knobs.vinylStyle ||
+      prev.deckFinish !== knobs.deckFinish ||
+      prev.speed !== knobs.speed
+    ) {
+      this.requestRender();
     }
   }
 
@@ -304,6 +360,7 @@ export class TurntableStageController {
       this.clearCueTimer();
     }
     this.postToWorklet({ t: "motor", on });
+    this.requestRender();
   }
 
   private cueStartPlay(): void {
@@ -386,6 +443,7 @@ export class TurntableStageController {
     if (this.disposed || id !== this.pickId) return;
     this.pendingWorkerPreset = null;
     this.renderer?.setRecord(rec, modMap, this.catalogNo);
+    this.requestRender();
     this.pendingRec = rec;
     this.pendingPick = id;
     this.cb.onStatusMessage(
@@ -491,15 +549,17 @@ export class TurntableStageController {
 
   private async decodeAudioBuffer(
     arrayBuffer: ArrayBuffer,
-    targetFs = 48000,
+    targetFs?: number,
   ): Promise<{ L: Float32Array; R: Float32Array; fs: number }> {
     let decoded: AudioBuffer | null = null;
     let lastError: unknown = null;
 
-    // Try OfflineAudioContext first (decodes and resamples directly to targetFs
-    // without requiring a live hardware audio device).
+    // Decode at 44.1 kHz by default (matches standard MP3s like the bundled track
+    // without a second 250-second OfflineAudioContext resample pass; higher-rate
+    // uploads decode to 44.1 kHz, which GrooveScanner handles via rec.spr).
+    const decodeFs = targetFs ?? 44100;
     try {
-      const offline = new OfflineAudioContext(2, 1, targetFs);
+      const offline = new OfflineAudioContext(2, 1, decodeFs);
       decoded = await offline.decodeAudioData(arrayBuffer.slice(0));
     } catch (err) {
       lastError = err;
@@ -526,9 +586,9 @@ export class TurntableStageController {
         : new Error("Audio decode returned empty buffer");
     }
 
-    // Resample to targetFs if the decoder returned a different sample rate.
+    // Only resample when a caller explicitly requires matching a prior track's sample rate.
     let finalBuffer = decoded;
-    if (decoded.sampleRate !== targetFs) {
+    if (targetFs !== undefined && decoded.sampleRate !== targetFs) {
       try {
         const outLen = Math.max(1, Math.ceil(decoded.duration * targetFs));
         const resampler = new OfflineAudioContext(
@@ -561,6 +621,11 @@ export class TurntableStageController {
   ): void {
     const preset =
       RECORD_PRESETS.find((r) => r.id === presetId) ?? RECORD_PRESETS[0]!;
+    this.defaultPresetStarted = true;
+    if (this.defaultPresetTimerId !== 0) {
+      window.clearTimeout(this.defaultPresetTimerId);
+      this.defaultPresetTimerId = 0;
+    }
     const myPick = ++this.pickId;
     this.presetFetchAbort?.abort();
     this.presetFetchAbort = null;
@@ -598,7 +663,7 @@ export class TurntableStageController {
           if (this.disposed || myPick !== this.pickId) return;
 
           this.cb.onStatusMessage("Decoding audio…");
-          const { L, R, fs } = await this.decodeAudioBuffer(arrayBuffer, 48000);
+          const { L, R, fs } = await this.decodeAudioBuffer(arrayBuffer);
           if (this.disposed || myPick !== this.pickId) return;
 
           const tracks: RawStereoTrack[] = [
@@ -708,13 +773,18 @@ export class TurntableStageController {
     }
 
     const myPick = ++this.pickId;
+    this.defaultPresetStarted = true;
+    if (this.defaultPresetTimerId !== 0) {
+      window.clearTimeout(this.defaultPresetTimerId);
+      this.defaultPresetTimerId = 0;
+    }
     this.presetFetchAbort?.abort();
     this.presetFetchAbort = null;
     this.pendingWorkerPreset = null;
     this.cb.onStatusMessage("Decoding audio…");
 
     const decodedTracks: RawStereoTrack[] = [];
-    let targetFs = 48000;
+    let targetFs: number | undefined;
     for (const file of audioFiles) {
       if (this.disposed || myPick !== this.pickId) return;
       try {
@@ -760,6 +830,7 @@ export class TurntableStageController {
       playing: false,
     });
 
+    const resolvedFs = targetFs ?? 44100;
     const cond = knobsToCondition(this.knobs);
     const seed = 1 + Math.floor(Math.random() * 1e6);
     const worker = this.ensureWorker();
@@ -769,7 +840,7 @@ export class TurntableStageController {
           t: "tracks",
           id: myPick,
           tracks: decodedTracks,
-          fs: targetFs,
+          fs: resolvedFs,
           cond,
           seed,
         },
@@ -777,7 +848,7 @@ export class TurntableStageController {
       );
     } else {
       this.cb.onStatusMessage("Cutting lacquer grooves…");
-      this.runMasteringFallback(decodedTracks, cond, seed, myPick, targetFs);
+      this.runMasteringFallback(decodedTracks, cond, seed, myPick, resolvedFs);
     }
   }
 
@@ -819,10 +890,22 @@ export class TurntableStageController {
         if (this.disposed) return;
         const msg = ev.data;
         if (msg.t === "tel") {
+          const prev = this.tel;
           this.tel = msg;
           this.tRecv = performance.now();
           if (msg.view) this.grooveView = msg.view;
+          const cueChanged = this.cue !== msg.cueUp;
           this.cue = msg.cueUp;
+          if (
+            cueChanged ||
+            this.motor ||
+            Math.abs(msg.wp) > 0.002 ||
+            !prev ||
+            Math.abs(msg.al - prev.al) > 1e-4 ||
+            Math.abs(msg.zb + msg.ze - (prev.zb + prev.ze)) > 1e-5
+          ) {
+            this.requestRender();
+          }
         } else if (msg.t === "ready") {
           this.audioReady = true;
           this.pushAudioParams();
@@ -846,6 +929,7 @@ export class TurntableStageController {
 
   async powerOn(): Promise<void> {
     if (this.disposed) return;
+    this.ensureDefaultPresetLoading();
     if (this.powered) {
       if (this.audioCtx && this.audioCtx.state !== "running") {
         void this.audioCtx.resume().catch(() => {});
@@ -926,6 +1010,7 @@ export class TurntableStageController {
       return;
     }
     this.postToWorklet({ t: "cue", up: !this.cue });
+    this.requestRender();
   }
 
   knockTable(): void {
@@ -948,6 +1033,7 @@ export class TurntableStageController {
         ((((cam.az - DEFAULT_CAMERA_AZ + Math.PI) % TAU) + TAU) % TAU) -
         Math.PI;
     }
+    this.requestRender();
   }
 
   private emitNowPlaying(next: NowPlayingState): void {
@@ -1006,6 +1092,7 @@ export class TurntableStageController {
           this.knockTable();
         } else if (ev.key === "z" || ev.key === "Z") {
           this.cam.zoomTarget = this.cam.zoomTarget > 0.5 ? 0 : 0.92;
+          this.requestRender();
         } else if (ev.key === "r" || ev.key === "R") {
           this.resetView();
         }
@@ -1018,7 +1105,9 @@ export class TurntableStageController {
     let lastHoverMode: "none" | "button" | "pitch" = "none";
 
     const setDraggingAttr = (active: boolean) => {
+      this.isPointerDragging = active;
       canvas.dataset.dragging = active ? "true" : "false";
+      this.requestRender();
     };
 
     const updatePitchFromPointer = (clientX: number, clientY: number) => {
@@ -1032,6 +1121,7 @@ export class TurntableStageController {
         t: "speed",
         rpm: SPEED_RPM[this.knobs.speed] * (1 + snapped / 100),
       });
+      this.requestRender();
     };
 
     const armAngleAt = (p: [number, number]) => {
@@ -1289,6 +1379,7 @@ export class TurntableStageController {
             t: "speed",
             rpm: SPEED_RPM[this.knobs.speed],
           });
+          this.requestRender();
         }
       },
       { signal },
@@ -1318,158 +1409,179 @@ export class TurntableStageController {
           -0.8,
           Math.min(0.985, this.cam.zoomTarget - ev.deltaY * step),
         );
+        this.requestRender();
       },
       { passive: false, signal },
     );
   }
 
-  private startLoop(): void {
+  private readonly tick = (): void => {
+    this.rafId = 0;
     const renderer = this.renderer;
-    if (!renderer) return;
+    if (!renderer || !this.isVisible || this.disposed) {
+      return;
+    }
 
-    let frameIndex = 0;
-    let prevCameraMoved = false;
-    let firstFrameDrawn = false;
+    this.renderDirty = false;
+    const cam = this.cam;
+    const t = this.tel;
+    const dt = t ? Math.min(0.1, (performance.now() - this.tRecv) / 1000) : 0;
 
-    const tick = () => {
-      if (!this.isVisible || this.disposed) {
-        this.rafId = 0;
-        return;
-      }
-      this.rafId = window.requestAnimationFrame(tick);
-
-      const cam = this.cam;
-      const t = this.tel;
-      const dt = t ? Math.min(0.1, (performance.now() - this.tRecv) / 1000) : 0;
-
-      if (this.reducedMotion) {
+    if (this.reducedMotion) {
+      cam.zoom = cam.zoomTarget;
+    } else {
+      cam.zoom += (cam.zoomTarget - cam.zoom) * 0.12;
+      if (Math.abs(cam.zoomTarget - cam.zoom) < 1e-4) {
         cam.zoom = cam.zoomTarget;
-      } else {
-        cam.zoom += (cam.zoomTarget - cam.zoom) * 0.12;
       }
+    }
 
-      if (cam.resetting) {
-        cam.az += (DEFAULT_CAMERA_AZ - cam.az) * 0.12;
-        cam.el += (DEFAULT_CAMERA_EL - cam.el) * 0.12;
-        if (
-          Math.abs(cam.az - DEFAULT_CAMERA_AZ) < 1e-3 &&
-          Math.abs(cam.el - DEFAULT_CAMERA_EL) < 1e-3
-        ) {
-          cam.az = DEFAULT_CAMERA_AZ;
-          cam.el = DEFAULT_CAMERA_EL;
-          cam.resetting = false;
-        }
+    if (cam.resetting) {
+      cam.az += (DEFAULT_CAMERA_AZ - cam.az) * 0.12;
+      cam.el += (DEFAULT_CAMERA_EL - cam.el) * 0.12;
+      if (
+        Math.abs(cam.az - DEFAULT_CAMERA_AZ) < 1e-3 &&
+        Math.abs(cam.el - DEFAULT_CAMERA_EL) < 1e-3
+      ) {
+        cam.az = DEFAULT_CAMERA_AZ;
+        cam.el = DEFAULT_CAMERA_EL;
+        cam.resetting = false;
       }
+    }
 
-      const moved =
-        Math.abs(cam.zoomTarget) > 0.01 ||
-        Math.abs(cam.az - DEFAULT_CAMERA_AZ) > 0.01 ||
-        Math.abs(cam.el - DEFAULT_CAMERA_EL) > 0.01;
-      if (moved !== prevCameraMoved) {
-        prevCameraMoved = moved;
-        this.cb.onCameraMoved(moved);
+    const moved =
+      Math.abs(cam.zoomTarget) > 0.01 ||
+      Math.abs(cam.az - DEFAULT_CAMERA_AZ) > 0.01 ||
+      Math.abs(cam.el - DEFAULT_CAMERA_EL) > 0.01;
+    if (moved !== this.prevCameraMoved) {
+      this.prevCameraMoved = moved;
+      this.cb.onCameraMoved(moved);
+    }
+
+    const k = this.knobs;
+    renderer.draw({
+      thp: t ? t.thp + t.wp * dt : 0,
+      al: t ? t.al : ARM_REST_ANGLE,
+      zt: t ? t.zb + t.ze : 5e-3,
+      ze: t ? t.ze : 0,
+      xi: t ? t.xi : 0,
+      cueUp: this.cue,
+      zoom: cam.zoom,
+      az: cam.az,
+      el: cam.el,
+      motor: this.motor,
+      rpm: SPEED_RPM[k.speed] * (1 + this.pitchPercent / 100),
+      pitchPercent: this.pitchPercent,
+      isLightAppearance: !this.isDark,
+      colorVinyl: k.colorVinyl,
+      vinylColorRgb: this.vinylRgb,
+      vinylColorAlpha: this.vinylAlpha,
+      vinylStyle: k.vinylStyle,
+      deckFinish: k.deckFinish,
+      pressedControl: this.pressedControl,
+      timeSec: performance.now() / 1000,
+    });
+
+    if (!this.firstFrameDrawn) {
+      this.firstFrameDrawn = true;
+      this.cb.onCanvasReady();
+      // Start fetching & mastering the default record only after frame 1 paints
+      // so network/decoding/worker never contend with WebGL startup.
+      if (!this.defaultPresetStarted && this.defaultPresetTimerId === 0) {
+        this.defaultPresetTimerId = window.setTimeout(() => {
+          this.defaultPresetTimerId = 0;
+          this.ensureDefaultPresetLoading();
+        }, 80);
       }
+    }
 
-      const k = this.knobs;
-      renderer.draw({
-        thp: t ? t.thp + t.wp * dt : 0,
-        al: t ? t.al : ARM_REST_ANGLE,
-        zt: t ? t.zb + t.ze : 5e-3,
-        ze: t ? t.ze : 0,
-        xi: t ? t.xi : 0,
-        cueUp: this.cue,
-        zoom: cam.zoom,
-        az: cam.az,
-        el: cam.el,
-        motor: this.motor,
-        rpm: SPEED_RPM[k.speed] * (1 + this.pitchPercent / 100),
-        pitchPercent: this.pitchPercent,
-        isLightAppearance: !this.isDark,
-        colorVinyl: k.colorVinyl,
-        vinylColorRgb: this.vinylRgb,
-        vinylColorAlpha: this.vinylAlpha,
-        vinylStyle: k.vinylStyle,
-        deckFinish: k.deckFinish,
-        pressedControl: this.pressedControl,
-        timeSec: performance.now() / 1000,
-      });
-
-      if (!firstFrameDrawn) {
-        firstFrameDrawn = true;
-        this.cb.onCanvasReady();
+    this.loopFrameIndex++;
+    if (this.loopFrameIndex % 3 === 0 && t) {
+      const down = t.hc < 40e-6;
+      const now = performance.now();
+      if (down) this.lastDown = now;
+      const showHud = down || (this.lastDown > 0 && now - this.lastDown < 3000);
+      if (showHud !== this.hudOn || showHud) {
+        this.hudOn = showHud;
+        this.cb.onHudUpdate(showHud, showHud ? t : null, this.grooveView);
       }
+    }
 
-      frameIndex++;
-      if (frameIndex % 3 === 0 && t) {
-        const down = t.hc < 40e-6;
-        const now = performance.now();
-        if (down) this.lastDown = now;
-        const showHud =
-          down || (this.lastDown > 0 && now - this.lastDown < 3000);
-        if (showHud !== this.hudOn || showHud) {
-          this.hudOn = showHud;
-          this.cb.onHudUpdate(showHud, showHud ? t : null, this.grooveView);
-        }
+    if (this.loopFrameIndex % 6 === 0 && t) {
+      const down = t.hc < 40e-6;
+      const activeRec =
+        this.activeRec &&
+        this.activeRec.pick === this.pickId &&
+        t.recSeq === this.activeRec.seq &&
+        (this.activeRec.lifted ||= !down)
+          ? this.activeRec
+          : null;
+      const track =
+        activeRec && down && !Number.isNaN(t.xg)
+          ? activeRec.tracks.find(
+              (tr) => t.theta >= tr.theta0 && t.theta < tr.theta1,
+            )
+          : null;
+
+      if (track) {
+        const elapsed = formatTime((t.theta - track.theta0) / OMEGA_33);
+        const total = formatTime((track.theta1 - track.theta0) / OMEGA_33);
+        const spinning = (Math.abs(t.wp) * 60) / TAU > 5;
+        this.emitNowPlaying({
+          title: track.title,
+          time: `${elapsed} / ${total}`,
+          playing: spinning,
+        });
+      } else if (activeRec) {
+        const lastTrack = activeRec.tracks[activeRec.tracks.length - 1];
+        const firstTrack = activeRec.tracks[0];
+        const zone = !down
+          ? ""
+          : Number.isNaN(t.xg)
+            ? "off groove"
+            : t.theta >= activeRec.thetaLock
+              ? "run-out"
+              : lastTrack && t.theta > lastTrack.theta1
+                ? "lead-out"
+                : firstTrack && t.theta < firstTrack.theta0
+                  ? "lead-in"
+                  : "between tracks";
+        this.emitNowPlaying({
+          title: this.recordLabelTitle,
+          time: zone,
+          playing: false,
+        });
       }
+    }
 
-      if (frameIndex % 6 === 0 && t) {
-        const down = t.hc < 40e-6;
-        const activeRec =
-          this.activeRec &&
-          this.activeRec.pick === this.pickId &&
-          t.recSeq === this.activeRec.seq &&
-          (this.activeRec.lifted ||= !down)
-            ? this.activeRec
-            : null;
-        const track =
-          activeRec && down && !Number.isNaN(t.xg)
-            ? activeRec.tracks.find(
-                (tr) => t.theta >= tr.theta0 && t.theta < tr.theta1,
-              )
-            : null;
+    const keepRunning =
+      this.renderDirty ||
+      this.motor ||
+      this.isPointerDragging ||
+      this.pressedControl !== null ||
+      cam.resetting ||
+      Math.abs(cam.zoomTarget - cam.zoom) > 1e-4 ||
+      !renderer.isCueSettled(this.cue) ||
+      this.hudOn ||
+      (t !== null && Math.abs(t.wp) > 0.002);
 
-        if (track) {
-          const elapsed = formatTime((t.theta - track.theta0) / OMEGA_33);
-          const total = formatTime((track.theta1 - track.theta0) / OMEGA_33);
-          const spinning = (Math.abs(t.wp) * 60) / TAU > 5;
-          this.emitNowPlaying({
-            title: track.title,
-            time: `${elapsed} / ${total}`,
-            playing: spinning,
-          });
-        } else if (activeRec) {
-          const lastTrack = activeRec.tracks[activeRec.tracks.length - 1];
-          const firstTrack = activeRec.tracks[0];
-          const zone = !down
-            ? ""
-            : Number.isNaN(t.xg)
-              ? "off groove"
-              : t.theta >= activeRec.thetaLock
-                ? "run-out"
-                : lastTrack && t.theta > lastTrack.theta1
-                  ? "lead-out"
-                  : firstTrack && t.theta < firstTrack.theta0
-                    ? "lead-in"
-                    : "between tracks";
-          this.emitNowPlaying({
-            title: this.recordLabelTitle,
-            time: zone,
-            playing: false,
-          });
-        }
-      }
-    };
-
-    this.rafId = window.requestAnimationFrame(tick);
-  }
+    if (keepRunning && this.isVisible && !this.disposed) {
+      this.rafId = window.requestAnimationFrame(this.tick);
+    }
+  };
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.clearCueTimer();
+    if (this.defaultPresetTimerId !== 0) {
+      window.clearTimeout(this.defaultPresetTimerId);
+      this.defaultPresetTimerId = 0;
+    }
     window.cancelAnimationFrame(this.rafId);
     this.rafId = 0;
     this.observer?.disconnect();
+    this.resizeObserver?.disconnect();
     this.eventsAbort.abort();
     this.presetFetchAbort?.abort();
     this.presetFetchAbort = null;
