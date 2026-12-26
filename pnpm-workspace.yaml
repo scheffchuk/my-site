@@ -10,5 +10,6 @@ allowBuilds:
   webgpu: false
 
 overrides:
+  '@modelcontextprotocol/server': '>=2.3.0 <3.0.0'
   '@types/react': 19.3.4
   '@types/react-dom': 19.3.0
