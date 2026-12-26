@@ -4,7 +4,7 @@ import {
   buildSpineSvg,
 } from "./book-artwork";
 
-export interface CoverBitmapSet {
+interface CoverBitmapSet {
   albedo: HTMLCanvasElement;
   bump: HTMLCanvasElement;
   roughness: HTMLCanvasElement;

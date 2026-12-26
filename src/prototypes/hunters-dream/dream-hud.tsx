@@ -18,7 +18,7 @@ import type { Metrics, Settings } from "./graphics";
 import Panel from "./panel";
 import css from "./dream.module.css";
 
-export function DollDialogue({
+function DollDialogue({
   dialogue,
   padFamily,
   onInteract,
@@ -57,7 +57,7 @@ export function DollDialogue({
   );
 }
 
-export function DreamTopBar({
+function DreamTopBar({
   ready,
   panel,
   sound,
@@ -138,7 +138,7 @@ function FlyKeycap({ padFamily }: { padFamily: GamepadFamily | null }) {
   return <>{padHints.fly}</>;
 }
 
-export function DreamHints({
+function DreamHints({
   padFamily,
   flying,
 }: {

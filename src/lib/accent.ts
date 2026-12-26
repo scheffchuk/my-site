@@ -2,7 +2,7 @@ const ACCENTS = ["blue", "green", "red"] as const;
 const DEFAULT_ACCENT = "blue";
 export const ACCENT_STORAGE_KEY = "color-accent";
 
-export function resolveAccent(value: string | null | undefined) {
+function resolveAccent(value: string | null | undefined) {
   for (const accent of ACCENTS) {
     if (value === accent) return accent;
   }
