@@ -6,12 +6,14 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "typecheck": "next typegen && tsc --noEmit",
     "lint": "oxlint",
     "format:write": "prettier --write \"**/*.{ts,tsx,js,jsx,mdx}\" --cache",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,mdx}\" --cache",
     "knip": "knip",
     "thumbnails": "node scripts/capture-thumbnails.mjs",
-    "doctor": "npx react-doctor@latest"
+    "doctor": "npx react-doctor@latest",
+    "verify": "pnpm typecheck && pnpm lint && pnpm build"
   },
   "dependencies": {
     "@radix-ui/react-label": "^2.1.21",
