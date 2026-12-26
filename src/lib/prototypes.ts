@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 
 import { metadata as archiveFolderMetadata } from "@/prototypes/archive-folder/metadata";
+import { metadata as frostAlarmMetadata } from "@/prototypes/frost-alarm/metadata";
 import { metadata as modularBookshelfMetadata } from "@/prototypes/modular-bookshelf/metadata";
 import { metadata as oceanMetadata } from "@/prototypes/ocean/metadata";
 import { metadata as skillHunterBookMetadata } from "@/prototypes/skill-hunter-book/metadata";
@@ -25,6 +26,11 @@ export interface PrototypeMetadata {
 }
 
 const prototypes = [
+  {
+    slug: "frost-alarm",
+    metadata: frostAlarmMetadata,
+    load: () => import("@/prototypes/frost-alarm/frost-alarm-prototype"),
+  },
   {
     slug: "ocean",
     metadata: oceanMetadata,
