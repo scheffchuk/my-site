@@ -23,3 +23,5 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
+        env:
+          NEXT_PUBLIC_CONVEX_URL: https://placeholder.convex.cloud
