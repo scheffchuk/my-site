@@ -8,6 +8,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
+## Verification & Security
+
+- Read [`SECURITY.md`](./SECURITY.md) before touching `convex/guestbook*`, public form inputs, or environment variables.
+- Before declaring any task done, run `pnpm verify` (`tsc --noEmit`, `oxlint`, `next build`) and confirm exit code 0. Run `pnpm knip` when removing or refactoring files.
+
 ## UI checks
 
 Use agent-browser for UI checks (pnpm add -g agent-browser && agent-browser install). Before first use, run `agent-browser skills get core` and follow it. Before declaring a UI change done, open the dev server, snapshot, click through the changed flow, and check console errors.
