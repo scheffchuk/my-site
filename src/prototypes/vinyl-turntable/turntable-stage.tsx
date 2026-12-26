@@ -52,8 +52,8 @@ export function TurntableStage({
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const controllerRef = useRef<TurntableStageController | null>(null);
-  const initialKnobsRef = useRef(knobs);
-  const initialDarkRef = useRef(isDark);
+  const latestKnobsRef = useRef(knobs);
+  const latestDarkRef = useRef(isDark);
   const onSpeedChangeRef = useRef(onSpeedChange);
 
   const [webglError, setWebglError] = useState<string | null>(null);
@@ -82,52 +82,63 @@ export function TurntableStage({
   }, [onSpeedChange]);
 
   useEffect(() => {
+    latestKnobsRef.current = knobs;
+    latestDarkRef.current = isDark;
+    controllerRef.current?.updateProps(knobs, isDark);
+  }, [knobs, isDark]);
+
+  useEffect(() => {
     const stage = stageRef.current;
     const canvas = canvasRef.current;
     if (!stage || !canvas) return;
 
-    const controller = new TurntableStageController(
-      stage,
-      canvas,
-      initialKnobsRef.current,
-      initialDarkRef.current,
-      {
-        onWebglError: setWebglError,
-        onCanvasReady: () => setCanvasReady(true),
-        onPowerState: setPowerState,
-        onStatusMessage: setStatusMessage,
-        onActiveRecord: setActiveRecordId,
-        onCameraMoved: setCameraMoved,
-        onHudUpdate: (visible, telemetry, grooveView) => {
-          setHudVisible(visible);
-          if (visible) {
-            setHudTelemetry(telemetry);
-            if (grooveView) setHudGrooveView(grooveView);
-          }
-        },
-        onNowPlaying: setNowPlaying,
-        onSpeedChange: (speed) => onSpeedChangeRef.current(speed),
-      },
-    );
-    controllerRef.current = controller;
+    let cancelled = false;
+    let controller: TurntableStageController | null = null;
 
-    actionsRef.current = {
-      toggleMotor: () => controller.toggleMotor(),
-      toggleCue: () => controller.toggleCue(),
-      knockTable: () => controller.knockTable(),
-      repress: () => controller.repress(),
-    };
+    // Yield one animation frame so the route shell and controls paint before WebGL init
+    const rafId = window.requestAnimationFrame(() => {
+      if (cancelled) return;
+      controller = new TurntableStageController(
+        stage,
+        canvas,
+        latestKnobsRef.current,
+        latestDarkRef.current,
+        {
+          onWebglError: setWebglError,
+          onCanvasReady: () => setCanvasReady(true),
+          onPowerState: setPowerState,
+          onStatusMessage: setStatusMessage,
+          onActiveRecord: setActiveRecordId,
+          onCameraMoved: setCameraMoved,
+          onHudUpdate: (visible, telemetry, grooveView) => {
+            setHudVisible(visible);
+            if (visible) {
+              setHudTelemetry(telemetry);
+              if (grooveView) setHudGrooveView(grooveView);
+            }
+          },
+          onNowPlaying: setNowPlaying,
+          onSpeedChange: (speed) => onSpeedChangeRef.current(speed),
+        },
+      );
+      controllerRef.current = controller;
+
+      actionsRef.current = {
+        toggleMotor: () => controller?.toggleMotor(),
+        toggleCue: () => controller?.toggleCue(),
+        knockTable: () => controller?.knockTable(),
+        repress: () => controller?.repress(),
+      };
+    });
 
     return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
       actionsRef.current = null;
       controllerRef.current = null;
-      controller.dispose();
+      controller?.dispose();
     };
   }, [actionsRef]);
-
-  useEffect(() => {
-    controllerRef.current?.updateProps(knobs, isDark);
-  }, [knobs, isDark]);
 
   const handleDragEnter = useCallback((ev: DragEvent<HTMLDivElement>) => {
     if (!ev.dataTransfer.types.includes("Files")) return;

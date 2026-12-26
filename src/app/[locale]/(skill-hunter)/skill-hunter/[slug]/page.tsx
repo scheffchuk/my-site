@@ -11,6 +11,7 @@ import {
   PrototypeInfoTrigger,
 } from "@/components/skill-hunter/prototype-info-modal";
 import { PrototypeMdx } from "@/components/skill-hunter/prototype-mdx";
+import { PrototypeRenderer } from "@/components/skill-hunter/prototype-renderer";
 import { Link } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
 import { getPrototypeHowItWorks } from "@/lib/prototype-docs";
@@ -97,12 +98,10 @@ export default async function PrototypePage({
     notFound();
   }
 
-  const [t, loadedModule, howItWorksSource] = await Promise.all([
+  const [t, howItWorksSource] = await Promise.all([
     getTranslations("SkillHunter"),
-    prototype.load(),
     getPrototypeHowItWorks(prototype.slug),
   ]);
-  const PrototypeComponent = loadedModule.default;
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -167,7 +166,7 @@ export default async function PrototypePage({
         </header>
 
         <main className="flex flex-1 flex-col">
-          <PrototypeComponent />
+          <PrototypeRenderer slug={prototype.slug} />
         </main>
       </PrototypeInfoProvider>
     </div>
