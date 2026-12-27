@@ -1,22 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
-import {
-  ACCENT_STORAGE_KEY,
-  applyAccent,
-  readStoredAccent,
-} from "@/lib/accent";
+import { useAccentSync } from "@/hooks/useAccentSync";
 
 export function AccentApply() {
-  useEffect(() => {
-    applyAccent(readStoredAccent());
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === ACCENT_STORAGE_KEY) {
-        applyAccent(readStoredAccent());
-      }
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
+  useAccentSync();
   return null;
 }

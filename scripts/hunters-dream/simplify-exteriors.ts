@@ -1,13 +1,4 @@
 #!/usr/bin/env -S node --experimental-strip-types
-/**
- * Surgical, border-locked geometry simplification for exterior repeating/distant
- * meshes (Tombstone, Metal Fence, Stone Patch (Grassy), horizon Island/Ground),
- * followed by a full lod.bin rebuild across all GLBs so LOD indices match the
- * updated vertex buffers exactly.
- *
- * Keeps Workshop exterior, Workshop interior, Doll, Messenger Bath, Moon, and
- * all Tree canopies 100% untouched.
- */
 import { statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -243,7 +234,6 @@ for (const file of ["garden.glb", "horizon.glb"]) {
   );
 }
 
-// Rebuild lod.bin across all 5 GLBs so LOD indices match updated vertex counts.
 const lodEntries: Array<{ id: number; count: number; blob: Uint8Array }> = [];
 for (const part of [
   "horizon.glb",

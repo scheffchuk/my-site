@@ -65,7 +65,7 @@ const SHADOW_SIZE_DESKTOP = 2048;
 const SHADOW_SIZE_MOBILE = 1024;
 
 const PITCH_CENTER_Y = -0.11;
-const PITCH_HALF_TRAVEL = 0.05; // y = -0.06 (-8%) to y = -0.16 (+8%)
+const PITCH_HALF_TRAVEL = 0.05;
 
 const COS_BETA = Math.cos(HEADSHELL_OFFSET);
 const SIN_BETA = Math.sin(HEADSHELL_OFFSET);
@@ -117,7 +117,6 @@ const setLinearRgb = (
   target.setRGB(rgb[0] * scale, rgb[1] * scale, rgb[2] * scale);
 };
 
-// Attenuate studio IBL inside key-light shadows so metallic deck surfaces show grounded cast shadows
 function applyStudioShadowOcclusion(mat: THREE.MeshPhysicalMaterial): void {
   mat.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -192,14 +191,13 @@ export class TurntableRenderer {
   private readonly armGroup: THREE.Group;
   private readonly cantileverGroup: THREE.Group;
 
-  // Interactive 3D hardware controls
   private readonly startStopGroup: THREE.Group;
   private readonly btn33Group: THREE.Group;
   private readonly btn45Group: THREE.Group;
   private readonly pitchKnobGroup: THREE.Group;
   private readonly cueLeverGroup: THREE.Group;
   private readonly interactiveControls: THREE.Object3D[] = [];
-  private cueTilt = 1; // 1 = cue up, 0 = cue down
+  private cueTilt = 1;
 
   private readonly mats: ManagedMaterials;
 
@@ -216,7 +214,6 @@ export class TurntableRenderer {
   private lastCanvasHeight = 0;
   private disposed = false;
 
-  // Reusable picking & focus scratch objects (zero per-frame allocation)
   private readonly raycaster = new THREE.Raycaster();
   private readonly ndc = new THREE.Vector2();
   private readonly pickPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
@@ -264,8 +261,6 @@ export class TurntableRenderer {
     );
     this.camera.up.set(0, 0, 1);
 
-    // Bake only the active appearance's PMREM studio environment upfront;
-    // the alternate appearance is baked lazily if the user switches theme.
     if (initialIsLight) {
       this.lightEnvTex = buildStudioEnvironment(this.renderer, true);
       this.scene.environment = this.lightEnvTex;
@@ -276,7 +271,6 @@ export class TurntableRenderer {
       this.scene.environmentIntensity = 0.88;
     }
 
-    // Studio lighting rig (Z-up)
     const keyTarget = new THREE.Object3D();
     keyTarget.position.set(0.04, 0, -0.02);
     this.scene.add(keyTarget);
@@ -334,14 +328,12 @@ export class TurntableRenderer {
     );
     this.scene.add(this.strobeLight);
 
-    // Procedural PBR surface detail textures
     const strobeTextures = createStrobeRimTextures(maxAnisotropy);
     const plateTextures = createDeckPlateTextures(maxAnisotropy);
     const silkscreenTex = createDeckSilkscreenTexture(maxAnisotropy);
     const radialBrushedTex = createRadialBrushedTexture(maxAnisotropy);
     const contactShadowTex = createTableContactAoTexture(maxAnisotropy);
 
-    // Placeholder 1x1 DataTextures until setRecord() runs
     this.lutTex = new THREE.DataTexture(
       new Float32Array([0]),
       1,
@@ -367,7 +359,6 @@ export class TurntableRenderer {
     this.modTex.generateMipmaps = false;
     this.modTex.needsUpdate = true;
 
-    // Materials
     const chromeMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color().setRGB(0.62, 0.63, 0.66),
       roughness: 0.16,
@@ -571,7 +562,6 @@ export class TurntableRenderer {
     applyStudioShadowOcclusion(this.mats.plate);
     applyStudioShadowOcclusion(this.mats.platter);
 
-    // Geometry assembly helpers
     const offset = (
       d: RawMeshData,
       x: number,
@@ -601,7 +591,6 @@ export class TurntableRenderer {
       this.interactiveControls.push(obj);
     };
 
-    // Studio tabletop + grounded contact shadow decal
     const floorMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(40, 40),
       this.mats.floor,
@@ -617,7 +606,6 @@ export class TurntableRenderer {
     contactMesh.position.set(0.0425, 0, TABLE_Z + 0.0003);
     this.scene.add(contactMesh);
 
-    // Static plinth, feet, plate, silkscreen legends
     const foot = buildLatheProfile(
       [
         [0, TABLE_Z],
@@ -661,7 +649,6 @@ export class TurntableRenderer {
       this.mats.plate,
     );
 
-    // Silk-screened hardware legends flush on top deck plate
     const silkscreenMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(0.268 - -0.183, 0.188 - -0.188),
       this.mats.silkscreen,
@@ -718,7 +705,6 @@ export class TurntableRenderer {
     );
     lensMesh.rotation.z = 0.7917;
 
-    // Rear dust-cover hinge brackets (static)
     addPart(
       this.scene,
       mergeMeshParts(
@@ -746,7 +732,6 @@ export class TurntableRenderer {
       this.mats.buttons,
     );
 
-    // Interactive hardware buttons & LEDs
     const ledCap = buildLatheProfile(
       [
         [0.0016, 0],
@@ -831,7 +816,6 @@ export class TurntableRenderer {
     this.scene.add(this.btn45Group);
     registerControl(this.btn45Group, "speed45");
 
-    // Recessed pitch fader track + draggable 3D pitch knob + quartz-lock LED
     const pitchSlotMesh = addPart(
       this.scene,
       buildChamferedBox(
@@ -866,7 +850,6 @@ export class TurntableRenderer {
       ),
       this.mats.buttons,
     );
-    // Crisp center index line across top of pitch slider cap
     addPart(
       this.pitchKnobGroup,
       buildBox(
@@ -989,7 +972,6 @@ export class TurntableRenderer {
       chromeMat,
     );
 
-    // Interactive animated cueing lever next to tonearm base
     this.cueLeverGroup = new THREE.Group();
     this.cueLeverGroup.position.set(PIVOT_X + 0.042, PIVOT_Y - 0.046, -0.0155);
     addPart(
@@ -1004,7 +986,6 @@ export class TurntableRenderer {
       ),
       chromeMat,
     );
-    // Slightly larger invisible hit pad around the fine cue lever so clicking feels effortless
     const cueHitMesh = new THREE.Mesh(
       new THREE.SphereGeometry(0.012, 8, 8),
       new THREE.MeshBasicMaterial({ visible: false }),
@@ -1014,7 +995,6 @@ export class TurntableRenderer {
     this.scene.add(this.cueLeverGroup);
     registerControl(this.cueLeverGroup, "cueLever");
 
-    // Spinning platter hierarchy
     this.platterGroup = new THREE.Group();
     this.scene.add(this.platterGroup);
 
@@ -1057,7 +1037,6 @@ export class TurntableRenderer {
       slipmatMat,
     );
 
-    // Eccentricity-shifted vinyl disc inside platterGroup
     this.discGroup = new THREE.Group();
     this.platterGroup.add(this.discGroup);
 
@@ -1079,7 +1058,6 @@ export class TurntableRenderer {
     );
     this.discSurfaceMesh.visible = false;
 
-    // Articulated 9-inch S-shaped tonearm hierarchy
     this.armGroup = new THREE.Group();
     this.armGroup.position.set(PIVOT_X, PIVOT_Y, PIVOT_HEIGHT);
     this.armGroup.rotation.order = "ZYX";
@@ -1128,13 +1106,11 @@ export class TurntableRenderer {
       chromeMat,
     );
 
-    // Headshell & cartridge assembly mounted at Baerwald offset angle
     const headshellGroup = new THREE.Group();
     headshellGroup.position.set(TONEARM_LENGTH, 0, 0);
     headshellGroup.rotation.z = -HEADSHELL_OFFSET;
     this.armGroup.add(headshellGroup);
 
-    // Static bayonet collar & mounting screws
     addPart(
       headshellGroup,
       mergeMeshParts(
@@ -1168,7 +1144,6 @@ export class TurntableRenderer {
       chromeMat,
     );
 
-    // Live flexing cantilever & diamond stylus tip pivoted at the suspension bushing
     this.cantileverGroup = new THREE.Group();
     this.cantileverGroup.position.set(-0.0045, 0, -0.027);
     headshellGroup.add(this.cantileverGroup);
@@ -1223,7 +1198,6 @@ export class TurntableRenderer {
       this.mats.holder,
     );
 
-    // 1x1 placeholder label until setRecord() renders the active pressing's label
     const placeholderLabel = new THREE.DataTexture(
       new Uint8Array([48, 48, 50, 255]),
       1,
@@ -1303,7 +1277,6 @@ export class TurntableRenderer {
     try {
       await this.renderer.compileAsync(this.scene, this.camera);
     } catch {
-      // Fallback: first render() compiles synchronously if compileAsync is unavailable
     }
   }
 
@@ -1517,7 +1490,6 @@ export class TurntableRenderer {
     setLinearRgb(this.mats.holder.color, f.holder);
     setLinearRgb(this.mats.strobe.color, f.strobe);
 
-    // Flip silkscreen ink between charcoal on light plates and crisp white on dark/orange plates
     const isLightPlate =
       finishId === "silver" ||
       finishId === "sand" ||
@@ -1603,7 +1575,6 @@ export class TurntableRenderer {
     this.applyFinish(st.deckFinish);
     this.applyAppearance(st.isLightAppearance);
 
-    // Kinematic updates: platter, eccentric disc, tonearm, live cantilever flex
     this.platterGroup.rotation.z = -st.thp;
     this.discGroup.position.set(this.discEcc[0], this.discEcc[1], 0);
 
@@ -1611,11 +1582,9 @@ export class TurntableRenderer {
     this.armGroup.rotation.z = st.al;
     this.armGroup.rotation.y = armPitch;
 
-    // Live cantilever suspension flex driven by real AudioWorklet stylus deflection
     this.cantileverGroup.rotation.y = clamp(st.ze * 650, -0.18, 0.18);
     this.cantileverGroup.rotation.z = clamp(st.xi * 950, -0.22, 0.22);
 
-    // Physical 3D button depression, cue lever tilt, and pitch fader slider travel
     this.startStopGroup.position.z =
       st.pressedControl === "startStop" ? -0.0018 : 0;
     this.btn33Group.position.z = st.pressedControl === "speed33" ? -0.0014 : 0;
@@ -1628,7 +1597,6 @@ export class TurntableRenderer {
     this.pitchKnobGroup.position.y =
       PITCH_CENTER_Y - (clamp(st.pitchPercent, -8, 8) / 8) * PITCH_HALF_TRAVEL;
 
-    // Indicators, optical strobe lamp pulse, and quartz-lock green LED
     const motorOn = st.motor ? 1 : 0;
     const strobePulse =
       motorOn * (0.88 + 0.12 * Math.sin(st.timeSec * TAU * 12.5));
@@ -1663,7 +1631,6 @@ export class TurntableRenderer {
       0.77 * quartzLocked,
     );
 
-    // Colored vinyl toggle, specialty pressing style, and beveled rim sheen
     if (st.colorVinyl) {
       const isTranslucent =
         st.vinylStyle !== "solid" || st.vinylColorAlpha < 0.98;
@@ -1701,7 +1668,6 @@ export class TurntableRenderer {
     this.discEdgeMesh.visible = this.hasRecord;
     this.discSurfaceMesh.visible = this.hasRecord;
 
-    // Engage creamy macro depth-of-field focused on the diamond stylus when zoomed in
     const dofAmount = smoothstep(0.28, 0.9, st.zoom);
     if (dofAmount > 0.01) {
       this.ensurePostProcessing();

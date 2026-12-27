@@ -20,11 +20,8 @@ export type EntryDialogHandle = {
 };
 
 export type EntryDialogProps = {
-  /** Current loading stage: < 0 = error, 0..5.99 = loading, 6 = ready for entry. */
   step: number;
-  /** True while fading out after confirming YES. */
   exiting?: boolean;
-  /** Localized strings. */
   labels: {
     loading: string;
     failed: string;

@@ -20,14 +20,12 @@ function getAudioContext(): AudioContext | null {
   return sharedCtx;
 }
 
-/** Synthesizes a subtle tactile mechanical detent click when sliding the frost alarm switch. */
 export function playSwitchClick(armed: boolean) {
   const ctx = getAudioContext();
   if (!ctx) return;
 
   const now = ctx.currentTime;
 
-  // Short damped ABS slide click (filtered noise impulse)
   const length = Math.floor(ctx.sampleRate * 0.022);
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
   const ch = buffer.getChannelData(0);
@@ -53,7 +51,6 @@ export function playSwitchClick(armed: boolean) {
   noiseGain.connect(ctx.destination);
   noise.start(now);
 
-  // Subtle low plastic housing thump
   const osc = ctx.createOscillator();
   const thumpGain = ctx.createGain();
   osc.type = "triangle";

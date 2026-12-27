@@ -2,7 +2,6 @@ import { Vector3, type PerspectiveCamera } from "three";
 
 export const dollPosition = new Vector3(-6.51, 40.31, -2.12);
 
-// Keep the breath before each phrase and the natural decay after it.
 const lines = {
   welcome: { file: "doll-welcome-home.mp3", offset: 0.2, seconds: 2.4 },
   desire: { file: "doll-desire.mp3", offset: 0.45, seconds: 2.2 },
@@ -150,12 +149,10 @@ export function createDoll(
       else finishSequence();
     };
     present(line);
-    // Captions still advance if audio is muted, unavailable or slow to load.
     timer = setTimeout(advance, seconds * 1000);
     void prepare(line)?.then((buffer) => {
       if (generation !== id || !mix) return;
       if (!buffer) {
-        // Retry a failed clip on the next conversation, never every frame.
         clips.delete(file);
         duck(false);
         return;
@@ -189,7 +186,6 @@ export function createDoll(
     const x = p.x - dollPosition.x;
     const z = p.z - dollPosition.z;
     const distance = Math.hypot(x, z);
-    // The Doll stands against the hedge. Don't offer Talk through it from behind.
     if (
       distance >= 3.5 ||
       Math.abs(p.y - dollPosition.y) >= 1.25 ||
@@ -198,8 +194,6 @@ export function createDoll(
       if (state) leave();
       return;
     }
-    // Test her upper body against the actual view, including the portrait crop.
-    // Give the prompt a slightly wider exit threshold to absorb camera sway.
     camera.worldToLocal(relative.copy(dollPosition));
     const view = camera.projectionMatrix.elements;
     const edge = -relative.z * (state ? 0.98 : 0.85);

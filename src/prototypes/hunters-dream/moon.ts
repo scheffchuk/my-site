@@ -1,23 +1,16 @@
-// Centered 1024px high-resolution lunar disc with radial limb bleed so mipmaps
-// stay crisp and gap-free around the entire rim.
 export const moon = {
   x: 0.5,
   y: 0.5,
   radius: 476 / 1024,
   aspect: 1,
   inset: 0,
-  // True 3D lunar disc center, tangent basis, and world radius in horizon.glb (world_511).
   center: [-67.608, 363.782, -650.28] as const,
   dirU: [-0.99969, -0.02366, -0.0077] as const,
   dirV: [0.02549, -0.9073, -0.41972] as const,
   worldRadius: 82.172,
 } as const;
 
-// Project the lunar quad as an isotropic screen-space circle centered on its
-// true 3D sky position so wide first-person FOV never stretches the Moon into
-// an oval near the frame corners. Also pre-compensates the subtle walking lens
-// barrel warp (0.065 in effects.ts) so the final displayed disc stays 1:1 round.
-export const projectMoon = /* glsl */ `
+export const projectMoon =  `
 vec2 moonBarrel(vec2 ndc, vec2 lens) {
   float sum = lens.x + lens.y;
   if (sum <= 0.) return ndc;
@@ -65,7 +58,7 @@ vec4 projectMoon(vec4 worldPos, vec2 uv, vec2 lens) {
   return vec4(frameNdc * cClip.w, cClip.z, cClip.w);
 }`;
 
-export const sampleSky = /* glsl */ `
+export const sampleSky =  `
 vec4 sampleSky(vec2 uv) {
   if (kind == 1) {
     // The Skybox dome UVs in horizon.glb are inset to [0.00977, 1.99023],

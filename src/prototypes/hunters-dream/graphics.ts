@@ -49,9 +49,6 @@ const pixelBudget = {
   custom: 8_300_000,
 };
 
-// High targets mid-range discrete and Apple Pro/Max GPUs: cap internal 3D
-// scene pixels around ~1512p (~70% linear of 4K) and reconstruct native 4K
-// via TAAU, cutting fragment shading in half while staying 1:1 at <= 1440p.
 const taauSceneBudget: Partial<Record<Settings["preset"], number>> = {
   high: 4_100_000,
 };
@@ -96,7 +93,6 @@ export function effectSizes(
   height: number,
   preset: Settings["preset"],
 ) {
-  // Use one divisor for both axes so wide or portrait views keep square texels.
   function fit(divisor: number, maxWidth: number, maxHeight: number) {
     const scale = Math.max(divisor, width / maxWidth, height / maxHeight);
     return [
@@ -138,7 +134,6 @@ function classifyGpu(
 
   const laptop = /\b(laptop|mobile|max-q)\b/.test(gpu);
 
-  // Apple Silicon (explicit model in Chromium/ANGLE, or masked "Apple GPU" in Safari/Firefox)
   const appleM = gpu.match(/\bapple\s+m(\d+)(?:\s+(pro|max|ultra))?\b/);
   if (appleM) {
     const gen = Number(appleM[1]);
@@ -153,7 +148,6 @@ function classifyGpu(
       : "balanced";
   }
 
-  // NVIDIA RTX (workstation vs GeForce)
   const rtx = gpu.match(/\brtx\s*(?:pro\s+)?a?(\d{4})\b/);
   if (rtx) {
     const num = Number(rtx[1]);
@@ -190,7 +184,6 @@ function classifyGpu(
   }
   if (/\btitan\s+(?:rtx|v|xp)\b/.test(gpu)) return "high";
 
-  // NVIDIA GTX / GT / MX / Quadro
   const gtx = gpu.match(/\bgtx\s*(\d{3,4})\b/);
   if (gtx) {
     const num = Number(gtx[1]);
@@ -209,7 +202,6 @@ function classifyGpu(
     return "performance";
   }
 
-  // AMD Radeon discrete & workstation
   const rx4 = gpu.match(/\brx\s*(\d{4})([ms])?\b/);
   if (rx4) {
     const num = Number(rx4[1]);
@@ -253,11 +245,9 @@ function classifyGpu(
   if (/\b(?:radeon\s+vii|vega\s*(?:56|64))\b/.test(gpu)) return "balanced";
   if (/\bradeon\b.*\b(?:r[23457]\b|hd\s*\d{4}|vega\s*[36]\b)/.test(gpu))
     return "performance";
-  // Mesa radeonsi codenames when marketing name is omitted
   if (/\bnavi31\b/.test(gpu)) return laptop ? "high" : "cinematic";
   if (/\b(?:navi32|navi21|navi22|gfx1201)\b/.test(gpu)) return "high";
 
-  // Intel Arc / Iris / UHD / HD
   const arcDiscrete = gpu.match(/\barc(?:\(tm\))?\s+([abc])(\d{3})\b/);
   if (arcDiscrete) {
     const gen = arcDiscrete[1];

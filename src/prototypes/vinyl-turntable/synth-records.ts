@@ -195,7 +195,6 @@ function buildWarmRhodesGroove(fs: number): RawStereoTrack {
   const buf = createStereoBuffer(fs, bars * 4 * beat + 1.5);
   const rand = createSeededRng(17);
 
-  // Warm jazz-tinted progression (Fmaj9 -> Em7 -> Dm9 -> G13)
   const chords: readonly [number, readonly number[]][] = [
     [53, [64, 67, 69, 72, 76]],
     [52, [62, 67, 71, 74]],
@@ -281,7 +280,6 @@ function buildCalibrationBand(fs: number): RawStereoTrack {
     }
   };
 
-  // 1 kHz reference, L/R channel ID, log sweep (40 Hz - 16 kHz), vertical phase test, silent groove
   addSegment(0.4, 3.0, (t) => {
     const s = 0.32 * Math.sin(TAU * 1000 * t);
     return [s, s];

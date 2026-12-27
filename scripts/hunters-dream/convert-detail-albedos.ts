@@ -1,11 +1,4 @@
 #!/usr/bin/env -S node --experimental-strip-types
-/**
- * Converts albedo (`c`) textures in public/prototypes/hunters-dream/detail/
- * from UASTC KTX2 to full-resolution WebP (q=90), while keeping all normal
- * maps (`n`) in GPU-compressed KTX2.
- *
- * Updates detail/index.json entries for albedo slots to "<id>.webp".
- */
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -74,7 +67,6 @@ for (const id of [...albedoIds].sort((a, b) => a - b)) {
   const h = ktx.getHeight();
   const hasAlpha = Boolean(ktx.getHasAlpha());
   ktx.startTranscoding();
-  // cTFRGBA32 = 13
   const size = ktx.getImageTranscodedSizeInBytes(0, 0, 0, 13);
   const rgba = new Uint8Array(size);
   const ok = ktx.transcodeImage(rgba, 0, 0, 0, 13, 0, -1, -1);
@@ -101,7 +93,6 @@ for (const id of [...albedoIds].sort((a, b) => a - b)) {
   );
 }
 
-// Sanitize any remaining normal-map KTX2 files whose header levelCount exceeds mip chain depth.
 for (const id of [...normalIds].sort((a, b) => a - b)) {
   const ktxPath = path.join(DETAIL, `${id}.ktx2`);
   if (!fs.existsSync(ktxPath)) continue;

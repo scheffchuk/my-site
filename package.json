@@ -7,13 +7,14 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
-    "lint": "oxlint",
+    "lint": "oxlint --deny-warnings",
     "format:write": "prettier --write \"**/*.{ts,tsx,js,jsx,mdx}\" --cache",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,mdx}\" --cache",
     "knip": "knip",
     "thumbnails": "node scripts/capture-thumbnails.mjs",
+    "check:md": "node scripts/check-markdown-allowlist.mjs",
     "doctor": "npx react-doctor@latest",
-    "verify": "pnpm typecheck && pnpm lint && pnpm build"
+    "verify": "pnpm typecheck && pnpm lint && pnpm build && pnpm check:md"
   },
   "dependencies": {
     "@radix-ui/react-label": "^2.1.21",

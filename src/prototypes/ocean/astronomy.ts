@@ -1,15 +1,3 @@
-/**
- * NOAA/Meeus solar, lunar, and sidereal J2000 coordinate engine.
- *
- * - Solar geometry: NOAA Solar Calculator equations (checked against NREL SPA).
- * - Lunar ephemeris: Meeus Astronomical Algorithms (Ch. 21, 22, 40, 47, 48)
- *   with full 60-term longitude/distance (Table 47.A) and 60-term latitude
- *   (Table 47.B) periodic series, nutation, and WGS84 topocentric parallax.
- * - Starfield alignment: J2000 precession + nutation matrix mapping local
- *   horizon rays (+X East, +Y Zenith, +Z South) to ICRF/J2000 equatorial axes
- *   matching NASA SVS Deep Star Maps 2020.
- */
-
 export interface GeoLocation {
   readonly latitude: number;
   readonly longitude: number;
@@ -36,10 +24,8 @@ interface LunarPosition {
   readonly angularRadiusRad: number;
   readonly isWaxing: boolean;
   readonly phaseName: string;
-  /** Local world coordinates: +X East, +Y Zenith, +Z South (-Z True North). */
   readonly sunDirection: Vec3;
   readonly moonDirection: Vec3;
-  /** Unit vector from Moon toward Sun in local world coordinates (for terminator). */
   readonly illuminationDirection: Vec3;
 }
 
@@ -49,10 +35,6 @@ export interface CelestialFrame {
   readonly sun: SolarPosition;
   readonly moon: LunarPosition;
   readonly localSiderealRad: number;
-  /**
-   * Rows for transforming local (+X East, +Y Up, +Z South) rays into
-   * shader equatorial frame: X = RA 0h, Y = North Celestial Pole, Z = RA 6h.
-   */
   readonly eqRowX: Vec3;
   readonly eqRowY: Vec3;
   readonly eqRowZ: Vec3;
@@ -84,7 +66,6 @@ function smoothFade(edge0: number, edge1: number, value: number): number {
   return t * t * (3 - 2 * t);
 }
 
-// Column-major 3x3 matrix helpers: [c0x,c0y,c0z, c1x,c1y,c1z, c2x,c2y,c2z]
 type Mat3 = readonly [
   number,
   number,
@@ -248,7 +229,6 @@ function calculateSolarPosition(
   };
 }
 
-// Leap-second table (TAI - UTC through 2017+) + NASA delta-T polynomial for TT - UTC
 const LEAP_EPOCHS: readonly (readonly [number, number])[] = [
   [1483228800, 37],
   [1435708800, 36],
@@ -289,7 +269,6 @@ function terrestrialTimeOffsetSec(unixSec: number): number {
   return 45.45 + 1.067 * x - (x * x) / 260 - (x * x * x) / 718;
 }
 
-// Meeus Table 47.A: [D, M, M', F, sigmaL (1e-6 deg), sigmaR (1e-3 km)]
 const LUNAR_LON_DIST_TERMS: readonly (readonly [
   number,
   number,
@@ -360,7 +339,6 @@ const LUNAR_LON_DIST_TERMS: readonly (readonly [
   [2, 0, -1, -2, 0, 8752],
 ];
 
-// Meeus Table 47.B: [D, M, M', F, sigmaB (1e-6 deg)]
 const LUNAR_LAT_TERMS: readonly (readonly [
   number,
   number,
@@ -526,7 +504,6 @@ export function calculateCelestialFrame(
   const lunarLat = (latSum / 1e6) * DEG_TO_RAD;
   const lunarDistKm = 385000.56 + distSum / 1000;
 
-  // Nutation and true obliquity
   const solarMeanLon =
     (280.46646 + 36000.76983 * t + 0.0003032 * t2) * DEG_TO_RAD;
   const node =
@@ -564,7 +541,6 @@ export function calculateCelestialFrame(
     lunarUnit[2] * lunarDistKm,
   ];
 
-  // Solar equatorial 3D position in km
   const solarCenter =
     ((1.914602 - 0.004817 * t - 0.000014 * t2) * Math.sin(sunAnom) +
       (0.019993 - 0.000101 * t) * Math.sin(2 * sunAnom) +
@@ -584,7 +560,6 @@ export function calculateCelestialFrame(
     solarUnit[2] * solarDistKm,
   ];
 
-  // Local Apparent Sidereal Time & local horizon basis (+X East, +Y Up, +Z South)
   const tu = (jdUTC - 2451545) / 36525;
   const gmst =
     (280.46061837 +
@@ -601,7 +576,6 @@ export function calculateCelestialFrame(
   const sinLst = Math.sin(lst);
   const cosLst = Math.cos(lst);
 
-  // Columns: east, up, south
   const localToOfDate: Mat3 = [
     -sinLst,
     cosLst,
@@ -615,7 +589,6 @@ export function calculateCelestialFrame(
   ];
   const dateToLocal = transposeMat3(localToOfDate);
 
-  // WGS84 sea-level observer for topocentric lunar parallax
   const flat = 1 / 298.257223563;
   const e2 = flat * (2 - flat);
   const primeVert = 6378.137 / Math.sqrt(1 - e2 * sinPhi * sinPhi);
@@ -678,7 +651,6 @@ export function calculateCelestialFrame(
     illuminationDirection,
   };
 
-  // J2000 precession + nutation so fixed NASA SVS Deep Star Maps stay aligned
   const zeta =
     ((2306.2181 * t + 0.30188 * t2 + 0.017998 * t3) / 3600) * DEG_TO_RAD;
   const zPre =
@@ -695,12 +667,10 @@ export function calculateCelestialFrame(
     localToOfDate,
   );
 
-  // Map rows to shader equatorial frame: X = RA0 (row 0), Y = NCP (row 2), Z = RA6h (row 1)
   const eqRowX: Vec3 = [localToJ2000[0], localToJ2000[3], localToJ2000[6]];
   const eqRowY: Vec3 = [localToJ2000[2], localToJ2000[5], localToJ2000[8]];
   const eqRowZ: Vec3 = [localToJ2000[1], localToJ2000[4], localToJ2000[7]];
 
-  // Human eye adaptation and star/earthshine scaling (matching CelestialUniforms)
   const starVisibility = smoothFade(-5, -18, sun.elevationDeg);
   const nightAdaptation = smoothFade(-2, -14, sun.elevationDeg);
   const moonAboveHorizon = smoothFade(-0.3, 8, moon.elevationDeg);
@@ -712,7 +682,6 @@ export function calculateCelestialFrame(
   const earthshineScale = (0.0002 * previousExposure) / adaptedExposure;
 
   const isNight = sun.elevationDeg < -0.833;
-  // Face the Moon at night when it is above the horizon, else face South/Galactic sky
   const defaultHeadingDeg = isNight
     ? moon.elevationDeg > 1
       ? moon.azimuthDeg
@@ -741,17 +710,11 @@ export function calculateCelestialFrame(
   };
 }
 
-/**
- * Finds a realistic cloudless astronomical night timestamp near `referenceDate`
- * for `location`, preferring an instant where the Sun is deep below the horizon
- * (`< -16°`) and the Moon is well-framed above the horizon (`10°–42°`).
- */
 export function findBestNightDate(
   referenceDate: Date,
   location: GeoLocation,
 ): Date {
   const baseMs = referenceDate.getTime();
-  // Search +/- 36 hours in 20-minute steps to find a dark night with a visible Moon
   let bestMs = baseMs;
   let bestScore = -Infinity;
 
@@ -772,7 +735,6 @@ export function findBestNightDate(
             ? 0.2
             : 0.0;
     const moonPhaseScore = 0.25 + 0.75 * frame.moon.illuminatedFraction;
-    // Slight preference for staying close to today
     const recencyPenalty = Math.abs(step) * 0.002;
     const score =
       sunDarkness * 2.0 + moonFraming * moonPhaseScore * 3.0 - recencyPenalty;
@@ -786,10 +748,6 @@ export function findBestNightDate(
   return new Date(bestMs);
 }
 
-/**
- * Finds a golden-hour sunset instant near `referenceDate` for `location`
- * where the Sun sits right above the horizon (`~0.8°–2.5°` elevation, descending).
- */
 export function findSunsetDate(
   referenceDate: Date,
   location: GeoLocation,

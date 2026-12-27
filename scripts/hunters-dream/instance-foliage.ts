@@ -1,12 +1,3 @@
-/**
- * Extract authentic 3D foliage clump prefabs and per-clump instance data from
- * the original Blender-exported foliage.glb (via git HEAD or --source <path>).
- *
- * The 5 dense foliage materials (Bushes, Plant1, Tree Leaves,
- * Tombstone Leaves (Field), Tombstone Plants/Sticks) become GPU-instanced
- * 3D prefabs at full original density; the 4 tiny materials (Plant2, Plant3,
- * Tombstone Leaves_N, mat_66.002) remain verbatim meshes inside foliage.glb.
- */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -23,10 +14,6 @@ import sharp from "sharp";
 
 const PREFABS_PER_MAT = 2;
 
-// Freeform ground clumps (Bushes, Plant1) and field leaf sprigs
-// (Tombstone Leaves (Field)) are GPU-instanced. Tree Leaves and climbing
-// tombstone ivy (Tombstone Plants/Sticks) stay in their exact sculpted
-// branch/cross positions so canopies never detach from twigs.
 const INSTANCED_CONFIG: Record<
   string,
   { cell: number; minTris: number; maxTris: number; maxCopies: number }
@@ -343,7 +330,6 @@ async function main() {
   const instancedNames = Object.keys(INSTANCED_CONFIG);
   const instancedSet = new Set(instancedNames);
 
-  // Extract cells & prefabs BEFORE removing original dense nodes from doc.
   type InstRecord = {
     x: number;
     y: number;
@@ -421,8 +407,6 @@ async function main() {
     );
   }
 
-  // Remove the original dense nodes for the 3 instanced materials, and gently
-  // island-thin sculpted tombstone ivy so crosses retain their exact silhouette.
   const matByName = new Map(
     doc
       .getRoot()
@@ -515,7 +499,6 @@ async function main() {
     }
   }
 
-  // Add the 20 compact real prefabs into the scene with exact original materials.
   const scene = doc.getRoot().listScenes()[0];
   const buf = doc.getRoot().listBuffers()[0] ?? doc.createBuffer();
   for (const spec of prefabSpecs) {
@@ -564,7 +547,6 @@ async function main() {
     scene.addChild(node);
   }
 
-  // Recompress embedded foliage WebP previews cleanly.
   for (const tex of doc.getRoot().listTextures()) {
     const img = tex.getImage();
     if (!img) continue;
@@ -591,7 +573,6 @@ async function main() {
   const glbPath = join(outDir, "foliage.glb");
   await io.write(glbPath, doc);
 
-  // Same compact FLW1 24-byte instance record format (with slopeX = slopeZ = 0).
   const recordBytes = 24;
   const bin = Buffer.alloc(8 + allInstances.length * recordBytes);
   bin.write("FLW1", 0, "ascii");

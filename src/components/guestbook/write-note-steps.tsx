@@ -1,10 +1,22 @@
 "use client";
 
 import type { RefObject } from "react";
+import { useForm } from "@tanstack/react-form-nextjs";
 import Signature, { type SignatureRef } from "@uiw/react-signature";
 import { useTranslations } from "next-intl";
 import { Field, FieldContent, FieldError, FieldLabel } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
+
+export function useGuestbookForm() {
+  return useForm({
+    defaultValues: {
+      name: "",
+      message: "",
+    },
+  });
+}
+
+type GuestbookForm = ReturnType<typeof useGuestbookForm>;
 
 export type ServerValidationErrors = {
   name?: string;
@@ -22,8 +34,7 @@ function getFieldError(formError: unknown, serverError?: string) {
 }
 
 type GuestbookFormStepProps = {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  form: any;
+  form: GuestbookForm;
   serverValidationErrors: ServerValidationErrors;
   validateName: (value: string) => string | undefined;
   validateMessage: (value: string) => string | undefined;
@@ -44,17 +55,14 @@ export function GuestbookFormStep({
   return (
     <>
       <form.Subscribe
-        selector={(state: {
-          fieldMeta: {
-            name?: { errors?: unknown[] };
-            message?: { errors?: unknown[] };
-          };
-        }) => [
-          state.fieldMeta.name?.errors?.[0],
-          state.fieldMeta.message?.errors?.[0],
-        ]}
+        selector={(state) =>
+          [
+            state.fieldMeta.name?.errors?.[0],
+            state.fieldMeta.message?.errors?.[0],
+          ] as const
+        }
       >
-        {([nameError, messageError]: [unknown, unknown]) => (
+        {([nameError, messageError]) => (
           <p className="text-muted-foreground mb-3 text-sm">
             {(typeof nameError === "string" ? nameError : serverValidationErrors.name) ??
               (typeof messageError === "string"
@@ -71,11 +79,7 @@ export function GuestbookFormStep({
             onSubmit: () => validateName(form.state.values.name) ?? serverValidationErrors.name,
           }}
         >
-          {(field: {
-            state: { value: string; meta: { errors: unknown[] } };
-            handleBlur: () => void;
-            handleChange: (value: string) => void;
-          }) => {
+          {(field) => {
             const nameError = getFieldError(field.state.meta.errors[0], serverValidationErrors.name);
             return (
               <Field data-invalid={!!nameError}>
@@ -108,11 +112,7 @@ export function GuestbookFormStep({
             onSubmit: () => validateMessage(form.state.values.message) ?? serverValidationErrors.message,
           }}
         >
-          {(field: {
-            state: { value: string; meta: { errors: unknown[] } };
-            handleBlur: () => void;
-            handleChange: (value: string) => void;
-          }) => {
+          {(field) => {
             const messageError = getFieldError(field.state.meta.errors[0], serverValidationErrors.message);
             return (
               <Field data-invalid={!!messageError}>

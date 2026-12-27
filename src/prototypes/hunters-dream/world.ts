@@ -258,7 +258,6 @@ export function makeWorld(
     gateProgress = 0;
     for (const h of hinges) h.rotation.y = 0;
     tour = new Tour();
-    // Discard an error from a previous setting before measuring this one.
     if (!probe) gl.getError();
     last = 0;
     metricsAt = 0;
@@ -402,7 +401,6 @@ export function makeWorld(
     }
     camera.aspect = w / h;
     const lens = views[active]?.lens ?? 20;
-    // Blender uses a 36 mm sensor. Widen the vertical framing on portrait screens.
     camera.fov = flying
       ? T.MathUtils.radToDeg(
           2 * Math.atan(18 / lens / Math.max(0.62, camera.aspect)),
@@ -483,8 +481,6 @@ export function makeWorld(
     Number(keys.has(plus)) - Number(keys.has(minus));
   function draw(now: number) {
     frame = 0;
-    // Let the next draw account for the entire interval, including missed
-    // refreshes, both during a benchmark and while exploring normally.
     if (!probe && queue.full()) {
       request();
       return;
@@ -583,8 +579,6 @@ export function makeWorld(
           sound.settle();
       }
     }
-    // Start early enough to clear the path at running speed, from either side.
-    // Once opened, the gate stays in the pose baked into the walking grid.
     if (
       gateProgress < 1 &&
       (gateProgress > 0 || camera.position.distanceTo(gateCenter) < 7)
@@ -763,8 +757,6 @@ export function makeWorld(
     previous = performance.now();
     request();
   }
-  // A phone user can start walking on the stick without touching the canvas.
-  // Some mobile browsers first grant audio playback on touch release.
   const stageElement = canvas.parentElement ?? canvas;
   function interact() {
     if (
@@ -873,7 +865,6 @@ export function makeWorld(
       try {
         await canvas.requestPointerLock();
       } catch {
-        // Some embedded browsers and an immediate re-lock after Escape allow drag only.
       }
     },
     { signal },
@@ -1065,9 +1056,6 @@ export function makeWorld(
     return interiorPromise;
   }
   async function load() {
-    // Track core asset downloads (0 -> 3.0), parse/attach (3.0 -> 5.4), and
-    // shader compilation (5.4 -> 6.0) on a single monotonic 0..6 scale so the
-    // entry bar progresses smoothly all the way to 100% before revealing YES/NO.
     const coreBytes: Record<string, number> = {
       "ground.bin": 938_554,
       "radiance.bin": 3_195_344,
@@ -1136,8 +1124,6 @@ export function makeWorld(
       return out.buffer;
     }
 
-    // Overlap critical binary lookups with the three core GLBs so the browser
-    // fills the HTTP/2 pipe immediately instead of waiting on a serial waterfall.
     const binsPromise = Promise.all(
       ["ground.bin", "radiance.bin", "grain.bin"].map((name) =>
         unpack(name, signal).then((buf) => {
@@ -1147,8 +1133,8 @@ export function makeWorld(
         }),
       ),
     );
-    const coreParts = parts.slice(0, 3); // horizon, workshop, garden
-    const lateParts = parts.slice(3); // foliage, flowers
+    const coreParts = parts.slice(0, 3);
+    const lateParts = parts.slice(3);
 
     async function fetchPart(part: string) {
       const instFile =
@@ -1169,8 +1155,6 @@ export function makeWorld(
       return { part, buffer, instData };
     }
 
-    // The viewer can close before this stage is reached. Handle rejection
-    // immediately, then surface any failure when a live scene needs the part.
     const prefetchPart = (part: string) =>
       fetchPart(part).catch((error: unknown) => ({ error }));
     const coreFetches = coreParts.map(prefetchPart);
@@ -1179,7 +1163,6 @@ export function makeWorld(
     if (signal.aborted) return;
     ground.heights = new Uint16Array(floor);
     fx.setGroundMist(buildGroundMistMap(ground.heights));
-    // Leave room for two bodies even when walking directly into the Doll.
     ground.block(dollPosition, 0.68);
     const textures = loadRadiance(field, tile);
     light.radiance.value = textures.radiance;
@@ -1187,9 +1170,7 @@ export function makeWorld(
     parseScore += 0.3;
     emitProgress(true);
 
-    // Limit simultaneous image decoding and mesh decompression to 2 workers on smaller GPUs.
     let loaded = 0;
-    // Queue each part as it arrives so shader compilation overlaps GLB decoding.
     const compiling: Promise<unknown>[] = [];
     async function attachPart(fetched: ReturnType<typeof prefetchPart>) {
       const result = await fetched;
@@ -1224,7 +1205,6 @@ export function makeWorld(
         ready = true;
         loadMs = performance.now() - started;
         progress(6);
-        // Defer non-blocking walking metadata & outfit mesh until after entry unlocks.
         void unpack("surface.bin", signal)
           .then((data) => {
             if (!signal.aborted && data.byteLength === ground.heights.length)
@@ -1239,10 +1219,8 @@ export function makeWorld(
       request();
     }
 
-    // Parse core GLBs up to 2 concurrently while all 3 download in parallel.
     await Promise.all([attachPart(coreFetches[0]), attachPart(coreFetches[1])]);
     if (signal.aborted) return;
-    // Start downloading late foliage/flowers and detail metadata while garden attaches.
     const lateFetches = lateParts.map(prefetchPart);
     const preparePromise = detail.prepare();
     await attachPart(coreFetches[2]);
@@ -1361,7 +1339,6 @@ export function makeWorld(
           const pending = canvas.requestPointerLock() as unknown;
           if (pending instanceof Promise) pending.catch(() => {});
         } catch {
-          // Embedded browsers or denied gestures fall back to drag-to-look.
         }
       }
       request();

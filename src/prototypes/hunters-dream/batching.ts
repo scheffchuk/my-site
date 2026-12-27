@@ -1,7 +1,5 @@
 import * as T from "three";
 
-// Shadow maps include off-camera casters. The Z prepass must only see solids
-// that will actually render with the identical transform in the colour pass.
 export const shadowLayer = 3;
 export const cameraDepthLayer = 4;
 
@@ -59,8 +57,6 @@ function attributeSignature(geometry: T.BufferGeometry) {
     .join("|");
 }
 
-// Compact a sector's reduced index buffer against its slice of the batched vertex
-// attributes so low-detail LODs store only referenced vertices.
 function compactGeometry(
   source: T.BufferGeometry,
   vertexStart: number,
@@ -130,8 +126,6 @@ export function batchSectors(root: T.Group, candidates: SectorInput[]) {
     list.push(item);
   }
 
-  // Split large material buckets into <= 60k-vertex chunks so every BatchedMesh
-  // stays safely inside Uint16 index space across all WebGL2/ANGLE drivers.
   const chunks: SectorInput[][] = [];
   for (const items of buckets.values()) {
     let cur: SectorInput[] = [];
@@ -254,8 +248,6 @@ export function attachBatchLods(
       sector.lowGeoId = group.batch.addGeometry(geometry);
       geometry.dispose();
     }
-    // Force BatchedMesh to recompute byte offsets in _multiDrawStarts if
-    // setGeometrySize upgraded the index buffer from Uint16 to Uint32.
     if (group.sectors.length) {
       const id = group.sectors[0].instanceId;
       const prev = group.batch.getVisibleAt(id);

@@ -22,7 +22,7 @@ export function outfitMaterial(
       finish: { value: boot?.roughnessMap },
       kick: { value: 0 },
     },
-    vertexShader: /* glsl */ `
+    vertexShader:  `
       #include <common>
       uniform float kick;
       varying vec2 coord;
@@ -41,7 +41,7 @@ export function outfitMaterial(
         gl_Position=projectionMatrix*viewMatrix*p;
       }
     `,
-    fragmentShader: /* glsl */ `
+    fragmentShader:  `
       ${fieldShader}
       varying vec2 coord;
       varying vec3 world,surface;

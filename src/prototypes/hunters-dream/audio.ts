@@ -9,7 +9,6 @@ export type StepEvent = {
   side: number;
 };
 
-// Slots in the lossless Footsteps v2 bank, in seconds. See scripts/hunters-dream/footsteps.py.
 type Clips = { start: number; count: number; slot: number };
 const stone = { start: 0, count: 8, slot: 0.5 };
 const path = { start: 4, count: 6, slot: 0.5 };
@@ -27,8 +26,6 @@ type SurfaceProfile = {
   lowpass?: number;
 };
 
-// Same surface bytes as nav.py. Stairs share the paving boots. Rugs damp the
-// same timber contact that plays on the floorboards underneath.
 const profiles: Record<number, SurfaceProfile> = {
   1: { name: "stone", clips: stone, gain: 0.62 },
   2: { name: "earth", clips: path, gain: 0.42, lowpass: 3600 },
@@ -43,8 +40,6 @@ export function footstepProfile(surface: number): SurfaceProfile {
   return profiles[surface] ?? profiles[1];
 }
 
-// Recreate the preview's early reflections once per space. A short, diffuse
-// stereo tail keeps individual heel strikes distinct, even on the stairs.
 function reflections(
   ctx: AudioContext,
   master: GainNode,
@@ -122,7 +117,6 @@ export function createDreamAudio(
   let lastSide = 1;
   const voices = new Map<AudioBufferSourceNode, GainNode>();
 
-  // Preload the small movement bank alongside the scene.
   function preload() {
     return (pending ??= loadFootsteps().catch(() => null));
   }
@@ -133,8 +127,6 @@ export function createDreamAudio(
       if (disposed || !bytes) return;
       const buffer = await audio.decodeAudioData(bytes);
       if (disposed || buffer.duration < 26 - 0.001) return;
-      // Measure the first 40 ms once at the device rate. Knowing each peak
-      // ahead of time avoids adding compressor latency to the foot plant.
       const samples = buffer.getChannelData(0);
       for (const { start, count, slot } of [stone, path, timber, flowers]) {
         for (let i = 0; i < count; i++) {
@@ -148,7 +140,6 @@ export function createDreamAudio(
       }
       bank = buffer;
     } catch {
-      // An unavailable optional recording must not interrupt navigation or ambience.
     } finally {
       pending = null;
     }
@@ -179,7 +170,6 @@ export function createDreamAudio(
       return;
     ambienceRequested = true;
     await ambience.connect(ctx, { master, garden, workshop });
-    // With reduced motion the camera can go idle before decoding finishes.
     if (active && enabled && pose) ambience.update(indoors, pose);
   }
 
@@ -203,7 +193,6 @@ export function createDreamAudio(
       master.connect(ctx.destination);
       syncVolume();
 
-      // Noise is only used to calculate the room impulses.
       const data = new Float32Array(ctx.sampleRate * 2);
       let seed = 0x5f3759df;
       for (let i = 0; i < data.length; i++) {
@@ -270,7 +259,6 @@ export function createDreamAudio(
     const when = ctx.currentTime + (options.delay ?? 0);
     const gain = ctx.createGain();
     const peak = heelPeaks.get(offset);
-    // Scale the heel ceiling with the rest of the take to preserve the attack.
     const full = level * 7.5 * movementVolume;
     const ceiling = 1.4 * movementVolume;
     if (peak && peak * full > ceiling) {
@@ -296,7 +284,6 @@ export function createDreamAudio(
     }
     voices.set(source, gain);
     source.onended = () => voices.delete(source);
-    // The recordings have a short lead-in. Skip its first 8 ms at contact.
     const trim = clips.slot === 0.5 ? 0.008 : 0;
     source.start(when, offset + trim, clips.slot - trim);
   }
@@ -313,8 +300,6 @@ export function createDreamAudio(
       lowpass: profile.lowpass,
     });
 
-    // The coat swings forward during one stride and returns more quietly.
-    // Let one brush span several steps through the flower field.
     const swish = side < 0 ? 0.056 : 0.016;
     play(coat, index, swish * weight, side * 0.14, rate + 0.19 * run, {
       delay: 0.12 - 0.07 * run,
@@ -333,7 +318,6 @@ export function createDreamAudio(
     lastStep = -Infinity;
   }
 
-  // Flight, teleports, muting and paused controls must not trigger a stop scuff.
   function resetMovement() {
     nextBrush = 0;
     lastStep = -Infinity;

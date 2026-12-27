@@ -262,7 +262,6 @@ export function renderSwitchWellCanvas(
   return canvas;
 }
 
-/** Albedo texture for the molded ABS rear casing & separate 3D battery cover door. */
 export function renderBackplateCanvas(
   target?: HTMLCanvasElement,
   fontFamily?: string,
@@ -288,7 +287,6 @@ export function renderBackplateCanvas(
 
   const { spec, vent, battery, screws } = BACK_LAYOUT;
 
-  // Soft molded contact AO rings around the recessed spec plate, louver bay, and battery bay
   ctx.save();
   ctx.lineWidth = 6;
   ctx.strokeStyle = palette.lipShadow;
@@ -317,7 +315,6 @@ export function renderBackplateCanvas(
     18,
   );
 
-  // Countersink screw boss shadow rings behind the 4 metallic 3D screw domes
   for (const [bx, by] of screws) {
     const sx = bx * 2;
     const sy = by * 2;
@@ -331,11 +328,9 @@ export function renderBackplateCanvas(
     ctx.fill();
   }
 
-  // Molded battery cover markings ("OPEN" triangle + "2X AA 1.5V" debossed text)
   const batCx = battery.x0 + battery.x1;
   ctx.fillStyle = palette.inkHex;
   ctx.globalAlpha = 0.56;
-  // Small downward slide-open indicator below the 4 physical 3D thumb grip ribs
   const triY = (battery.y0 + 74) * 2;
   ctx.beginPath();
   ctx.moveTo(batCx - 12, triY);
@@ -356,7 +351,6 @@ export function renderBackplateCanvas(
   return canvas;
 }
 
-/** Tangent-space height/bump map for the molded rear ABS casing & debossed battery cover markings. */
 export function renderBackplateBumpCanvas(
   target?: HTMLCanvasElement,
   fontFamily?: string,
@@ -369,11 +363,9 @@ export function renderBackplateBumpCanvas(
 
   const font = resolveMichromaFamily(fontFamily);
 
-  // Neutral mid-height
   ctx.fillStyle = "#808080";
   ctx.fillRect(0, 0, FACE_W, FACE_H);
 
-  // Recessed countersink rings around corner screws
   const { battery, screws } = BACK_LAYOUT;
   for (const [bx, by] of screws) {
     const sx = bx * 2;
@@ -388,7 +380,6 @@ export function renderBackplateBumpCanvas(
     ctx.fill();
   }
 
-  // Debossed slide-open arrow and "2X AA 1.5V" engraved into the battery cover mold
   const batCx = battery.x0 + battery.x1;
   ctx.save();
   ctx.fillStyle = "#484848";
@@ -410,7 +401,6 @@ export function renderBackplateBumpCanvas(
   return canvas;
 }
 
-/** Albedo texture for the recessed satin-anodized aluminum technical specification plate. */
 export function renderBackSpecPlateCanvas(
   target?: HTMLCanvasElement,
   fontFamily?: string,
@@ -423,7 +413,6 @@ export function renderBackSpecPlateCanvas(
 
   const font = resolveMichromaFamily(fontFamily);
 
-  // Brushed dark anodized aluminum base
   const grad = ctx.createLinearGradient(0, 0, SPEC_W, SPEC_H);
   grad.addColorStop(0, "#1c1d20");
   grad.addColorStop(0.45, "#151619");
@@ -431,7 +420,6 @@ export function renderBackSpecPlateCanvas(
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, SPEC_W, SPEC_H);
 
-  // Fine horizontal brushed aluminum streaks
   let s = 1337;
   for (let y = 0; y < SPEC_H; y += 2) {
     s = (s * 1664525 + 1013904223) >>> 0;
@@ -443,12 +431,10 @@ export function renderBackSpecPlateCanvas(
     ctx.fillRect(0, y, SPEC_W, 2);
   }
 
-  // Crisp inner anodized hairline frame
   ctx.strokeStyle = "rgba(233, 230, 218, 0.16)";
   ctx.lineWidth = 2;
   strokeRoundedRect(ctx, 14, 14, SPEC_W - 28, SPEC_H - 28, 10);
 
-  // Subtle machined rim shadow around the true 3D keyhole cutout (geometry itself forms the hole)
   const kx = SPEC_W / 2;
   ctx.save();
   ctx.strokeStyle = "rgba(0, 0, 0, 0.45)";
@@ -458,7 +444,6 @@ export function renderBackSpecPlateCanvas(
   ctx.stroke();
   ctx.restore();
 
-  // Laser-etched industrial plate typography
   ctx.save();
   ctx.textBaseline = "top";
   ctx.fillStyle = "#ece9de";
@@ -470,14 +455,12 @@ export function renderBackSpecPlateCanvas(
   drawSpacedText(ctx, "OUTDOOR THERMISTOR  -40..120 F", 42, 212, 2.2, "left");
   drawSpacedText(ctx, "ALARM THRESHOLD  34.0 F  DC 3V", 42, 246, 2.2, "left");
 
-  // Subtle right-aligned serial & ingress rating
   ctx.fillStyle = "rgba(233, 230, 218, 0.48)";
   ctx.font = `400 13px ${font}`;
   drawSpacedText(ctx, "IP54", SPEC_W - 96, 36, 2.2, "left");
   drawSpacedText(ctx, "S/N 26-0481", SPEC_W - 188, 250, 1.8, "left");
   ctx.restore();
 
-  // Subtle ambient shadow along top edge of recessed plate
   const topAo = ctx.createLinearGradient(0, 0, 0, 22);
   topAo.addColorStop(0, "rgba(0, 0, 0, 0.55)");
   topAo.addColorStop(1, "rgba(0, 0, 0, 0)");
@@ -487,7 +470,6 @@ export function renderBackSpecPlateCanvas(
   return canvas;
 }
 
-/** Bump/height map for the anodized aluminum spec plate (brushed metal + keyhole bevel + etched text). */
 export function renderBackSpecBumpCanvas(
   target?: HTMLCanvasElement,
 ): HTMLCanvasElement {
@@ -500,7 +482,6 @@ export function renderBackSpecBumpCanvas(
   ctx.fillStyle = "#808080";
   ctx.fillRect(0, 0, SPEC_W, SPEC_H);
 
-  // Horizontal brushed aluminum grain
   let s = 4242;
   for (let y = 0; y < SPEC_H; y += 2) {
     s = (s * 1664525 + 1013904223) >>> 0;
@@ -512,7 +493,6 @@ export function renderBackSpecBumpCanvas(
   return canvas;
 }
 
-/** Top half: dark perforated thermistor mesh; bottom half: pitch-black matte cavity interior (keyhole + seams). */
 export function renderVentMeshCanvas(
   target?: HTMLCanvasElement,
 ): HTMLCanvasElement {
@@ -525,7 +505,6 @@ export function renderVentMeshCanvas(
   ctx.fillStyle = "#08090a";
   ctx.fillRect(0, 0, 256, 128);
 
-  // Fine perforated thermistor dust mesh (top half)
   ctx.fillStyle = "#16181a";
   for (let y = 4; y < 124; y += 8) {
     for (let x = 4; x < 256; x += 8) {
@@ -533,13 +512,11 @@ export function renderVentMeshCanvas(
     }
   }
 
-  // Deep matte-black interior cavity wall (bottom half: keyhole recess & battery seam)
   ctx.fillStyle = "#030304";
   ctx.fillRect(0, 128, 256, 128);
   return canvas;
 }
 
-/** Machined metallic Phillips screw head albedo + bump maps. */
 export function renderScrewHeadCanvases(): {
   albedo: HTMLCanvasElement;
   bump: HTMLCanvasElement;
@@ -564,7 +541,6 @@ export function renderScrewHeadCanvases(): {
     actx.fillStyle = grad;
     actx.fillRect(0, 0, size, size);
 
-    // Dark recessed Phillips cross drive
     actx.fillStyle = "#0b0c0d";
     actx.fillRect(56, 26, 16, 76);
     actx.fillRect(26, 56, 76, 16);

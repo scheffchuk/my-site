@@ -1,8 +1,5 @@
 import type { Report } from "./benchmark";
 
-// Limit the queue of unfinished frames. On a busy GPU the browser can otherwise
-// submit many stale camera poses, then block the main thread for a whole batch.
-// Poll only on animation frames, never wait synchronously for the driver.
 export function frameQueue(gl: WebGL2RenderingContext) {
   const pending: WebGLSync[] = [];
   function full() {
@@ -24,7 +21,6 @@ export function frameQueue(gl: WebGL2RenderingContext) {
   return { full, submit, dispose };
 }
 
-// Read asynchronously. A disjoint counter invalidates all in-flight samples.
 export function gpuTimer(gl: WebGL2RenderingContext) {
   const ext = gl.getExtension("EXT_disjoint_timer_query_webgl2");
   const pending: { query: WebGLQuery; section: string }[] = [];

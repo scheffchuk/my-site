@@ -30,7 +30,6 @@ export function cycleAccent() {
   try {
     localStorage.setItem(ACCENT_STORAGE_KEY, next);
   } catch {
-    // ignore storage errors
   }
 }
 

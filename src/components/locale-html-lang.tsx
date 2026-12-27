@@ -1,11 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
+import { useDocumentLang } from "@/hooks/useDocumentLang";
 
 export function LocaleHtmlLang({ lang }: { lang: string }) {
-  useEffect(() => {
-    document.documentElement.lang = lang;
-  }, [lang]);
-
+  useDocumentLang(lang);
   return null;
 }

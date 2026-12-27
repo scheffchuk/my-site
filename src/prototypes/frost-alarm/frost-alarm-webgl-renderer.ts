@@ -521,7 +521,6 @@ export function mountFrostAlarmWebGL({
     try {
       canvas.setPointerCapture(e.pointerId);
     } catch {
-      // Ignore
     }
     renderNow();
   };
@@ -571,7 +570,6 @@ export function mountFrostAlarmWebGL({
         canvas.releasePointerCapture(e.pointerId);
       }
     } catch {
-      // Ignore
     }
     if (dragged) {
       onDraggingChange?.(false);

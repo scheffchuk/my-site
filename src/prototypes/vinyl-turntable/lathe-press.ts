@@ -40,7 +40,6 @@ export interface LatheOptions {
   maxExtra?: number;
 }
 
-// Look-ahead high-frequency (>3 kHz) acceleration limiter for realistic cutter-head slew
 function limitHighFreqAcceleration(
   signal: Float32Array,
   fs: number,
@@ -93,7 +92,6 @@ function limitHighFreqAcceleration(
   return -20 * Math.log10(minGain);
 }
 
-// Apply RIAA pre-emphasis and integrate wall velocity into normal displacement (metres)
 function riaaEmphasizeAndIntegrate(
   signal: Float32Array,
   fs: number,
@@ -134,7 +132,6 @@ function riaaEmphasizeAndIntegrate(
   }
 }
 
-// Look-ahead depth control to keep vertical excursions safely seated in the lacquer
 function applyDepthControl(
   wallIn: Float32Array,
   wallOut: Float32Array,
@@ -210,7 +207,6 @@ export function cutGrooves(
   const gap = Math.round(2 * spr);
   const tail = Math.round(1 * spr);
 
-  // Theoretical max revolutions that can ever fit between outer and inner program radii
   const maxPhysicalRevs = Math.ceil(
     (PROGRAM_OUTER_RADIUS - PROGRAM_INNER_RADIUS) /
       (2 * GROOVE_HALF_WIDTH + MIN_LAND_WIDTH),
@@ -266,7 +262,6 @@ export function cutGrooves(
   const xa = innerBuf.subarray(0, progSamples);
   const xb = outerBuf.subarray(0, progSamples);
 
-  // Subsonic high-pass (7 Hz) + elliptical bass mono filter (150 Hz)
   const kSub = onePoleAlpha(7, fs);
   const kEllip = onePoleAlpha(options.ellipticalHz ?? 150, fs);
   let lpA = 0;
@@ -298,7 +293,6 @@ export function cutGrooves(
   }
   applyDepthControl(xa, xb, fs, options.zMax ?? 9e-6);
 
-  // Variable-pitch spiral packing
   const revsProg = Math.ceil(progSamples / spr);
   const excIn = new Float64Array(revsProg + 2);
   const excOut = new Float64Array(revsProg + 2);
@@ -457,7 +451,6 @@ export function pressRecord(
   const metersPerSample = (i: number) =>
     (TAU * sampleGrooveRadius(rTab, (i * TAU) / spr)) / spr;
 
-  // 1. Groove pre/post-echo from neighbouring groove wall deformation
   const echoGain = ECHO_COEFF * merged.echo;
   if (echoGain > 0) {
     const kEcho = onePoleAlpha(2500, rec.fs);
@@ -472,7 +465,6 @@ export function pressRecord(
     }
   }
 
-  // 2. Independent microscopic vinyl grain (white) + pressing waviness (red)
   if (merged.noise > 0) {
     let s = Math.imul(seed, 2654435761) >>> 0 || 1;
     const normTri = Math.sqrt(6) / 65536;
@@ -503,7 +495,6 @@ export function pressRecord(
     }
   }
 
-  // 3. Dust particles sitting on one or both walls
   const addDustBump = (
     arr: Float32Array,
     center: number,
@@ -533,7 +524,6 @@ export function pressRecord(
     }
   }
 
-  // 4. Radial scratches gouging across groove turns with raised lips
   const scratchCount = Math.round(merged.scratches * 12);
   const scratches: ScratchSegment[] = [];
   for (let sIdx = 0; sIdx < scratchCount; sIdx++) {
@@ -578,7 +568,6 @@ export function pressRecord(
     }
   }
 
-  // 5. Spindle hole eccentricity + 3-harmonic rim warp
   const eccMag = merged.offCenter * 1e-3;
   const eccAngle = rand() * TAU;
   rec.ecc = [eccMag * Math.cos(eccAngle), eccMag * Math.sin(eccAngle)];
@@ -597,7 +586,6 @@ export function pressRecord(
   return rec;
 }
 
-// Per-revolution x angle RMS lateral slope map used by the WebGL2 groove shader
 export function buildModulationMap(rec: CutRecord, cols = 512): ModulationMap {
   const { wallIn, wallOut, n, spr, rTab, thetaEnd } = rec;
   const rows = Math.ceil(thetaEnd / TAU) + 1;
@@ -628,7 +616,6 @@ export function buildModulationMap(rec: CutRecord, cols = 512): ModulationMap {
   return { data, cols, rows };
 }
 
-// Fast visual preview record for frame-0 rendering while the full 48 kHz cut completes
 export function buildInitialDiscPreview(
   titles: readonly string[],
   cond: PressingCondition = DEFAULT_PRESSING_CONDITION,

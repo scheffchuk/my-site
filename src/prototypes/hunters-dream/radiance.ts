@@ -1,8 +1,6 @@
 import * as T from "three";
 
-// The dimensions and encoding match scripts/hunters-dream/radiance.py.
-// Cell centres lie half a voxel inside the bounds, as in normalized texture UVs.
-export const fieldShader = /* glsl */ `
+export const fieldShader =  `
  uniform highp sampler3D radiance;
  vec4 lightAt(vec3 p) {
    vec3 uvw=(p-vec3(-32.,26.,-40.))/vec3(96.,32.,80.);
@@ -13,12 +11,7 @@ export const fieldShader = /* glsl */ `
  }
 `;
 
-// Analytical projection through the Workshop's six actual clerestory and
-// fanlight windows (single back arched window above the statue, two right-wall
-// and two left-wall clerestory windows, and the front entrance fanlight transom),
-// casting arched floor/wall moonlight pools with mullion shadows and slanting
-// volumetric moonbeams matching the real window openings.
-export const workshopMoonShader = /* glsl */ `
+export const workshopMoonShader =  `
  const vec3 roomMin=vec3(-3.5,43.,-29.3);
  const vec3 roomMax=vec3(5.7,50.5,-8.8);
  float workshopArch(vec2 q, float hw, float hh, float softness) {
@@ -122,11 +115,6 @@ export function loadRadiance(field: ArrayBuffer, grain: ArrayBuffer) {
   return { radiance, relief };
 }
 
-// Downsample the 1024x1024 ground.bin heightfield into a 256x256 RGBA8 lookup
-// texture for reduced-resolution volumetric ground mist:
-//   R = normalized terrain elevation in [24m, 52m]
-//   G = island coverage mask (1 over the Dream, 0 in outer abyss)
-//   B = local hollowness (peaks in sunken garden beds, Messenger Bath, stair bases)
 export function buildGroundMistMap(heights: Uint16Array) {
   const N = 256;
   const h = new Float32Array(N * N);
@@ -152,7 +140,6 @@ export function buildGroundMistMap(heights: Uint16Array) {
     }
   }
 
-  // Fill small obstacle footprints (gravestones, curbs, boulders) from adjacent terrain.
   const tmpH = new Float32Array(N * N);
   const tmpM = new Float32Array(N * N);
   for (let pass = 0; pass < 3; pass++) {
@@ -183,7 +170,6 @@ export function buildGroundMistMap(heights: Uint16Array) {
     mask.set(tmpM);
   }
 
-  // Smooth mask gently at island perimeter for a soft transition into the void sea.
   const smoothMask = new Float32Array(N * N);
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
@@ -203,7 +189,6 @@ export function buildGroundMistMap(heights: Uint16Array) {
     }
   }
 
-  // Separable wide blur (~4.4 m radius) to detect terrain hollows where mist pools.
   const wideX = new Float32Array(N * N);
   const wideY = new Float32Array(N * N);
   const R = 11;
@@ -303,8 +288,6 @@ function configureFinishTexture(
   return map;
 }
 
-// Several materials share the same source, so allocate one texture per plane.
-// Supports both raw uncompressed v1 buffers (sync) and WebP-packed v2 buffers (async).
 export function bindFinishes(
   buffer: ArrayBuffer,
   materials: Iterable<T.ShaderMaterial>,

@@ -95,7 +95,6 @@ export function TurntableStage({
     let cancelled = false;
     let controller: TurntableStageController | null = null;
 
-    // Yield one animation frame so the route shell and controls paint before WebGL init
     const rafId = window.requestAnimationFrame(() => {
       if (cancelled) return;
       controller = new TurntableStageController(

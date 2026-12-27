@@ -190,8 +190,6 @@ export function createGamepadTracker() {
     const dpadRight = rising(15);
     void dpadDown;
 
-    // Bloodborne-style hold Circle/B (or L3) to sprint; tapping Circle/B while
-    // stationary (or on a dialog) triggers cancel.
     const circleHeld = prevButtons[1];
     const sprint = (circleHeld || l3Held) && left.magnitude > 0.1;
     const cancel = cancelEdge && !sprint;

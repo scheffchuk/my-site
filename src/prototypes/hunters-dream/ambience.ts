@@ -14,7 +14,6 @@ type Position = readonly [number, number, number];
 type Mix = { master: GainNode; garden: GainNode; workshop: GainNode };
 type Clip = [start: number, end: number];
 
-// Each loop has half a second of circular padding at both ends. See ambience.py.
 const fire: Clip = [0.5, 23.5];
 const embers: Clip = [24.5, 43.5];
 const wind: Clip = [44.5, 81.5];
@@ -63,8 +62,6 @@ function spatial(
   if (!ctx.createPanner) return input;
   const panner = ctx.createPanner();
   panner.panningModel = "HRTF";
-  // Continuous sources have their own falloff and wall occlusion. The gate
-  // follows the listener during its swing using native distance attenuation.
   if (refDistance) panner.refDistance = refDistance;
   else panner.rolloffFactor = 0;
   if (panner.positionX) {
@@ -126,8 +123,6 @@ function environment(ctx: AudioContext, mix: Mix, bank: AudioBuffer) {
     return { filter, update };
   }
 
-  // Two independent recordings share the same firebox and early reflections.
-  // At 23 and 19 seconds the layers line up again only after 7 min 17 s.
   const fireplace = emitter(hearth, 0.103, 2, 18, 9600, mix.workshop);
   loop(fire, fireplace.filter);
   const sparks = ctx.createGain();
@@ -170,8 +165,6 @@ function environment(ctx: AudioContext, mix: Mix, bank: AudioBuffer) {
       return;
     previous = p;
     wasInside = inside;
-    // Spill through the workshop entrance, with the stone walls screening
-    // the fire elsewhere. The rest of the garden recedes behind the door.
     const opening = fade(distance(p, doorPosition), 1, 5);
     fireplace.update(p, inside ? 1 : 0.05 + 0.61 * opening);
     const outside = inside ? 0.11 + 0.34 * opening : 1;
@@ -230,7 +223,6 @@ export function createAmbience(load: () => Promise<ArrayBuffer>) {
       if (disposed || bank.duration < gateStart + 1.9) return;
       scene = environment(ctx, mix, bank);
     } catch {
-      // Music and foot contacts remain independent. Re-enabling sound retries.
     } finally {
       pending = false;
     }

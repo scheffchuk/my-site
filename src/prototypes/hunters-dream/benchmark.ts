@@ -55,7 +55,6 @@ export class Tour {
   get section() {
     return route[this.index] ?? "";
   }
-  // A time-based route keeps the same physical speed regardless of frame rate.
   update(
     now: number,
     camera: T.PerspectiveCamera,

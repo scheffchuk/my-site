@@ -10,7 +10,6 @@ const TWO_PI = Math.PI * 2;
 const N = OCEAN_GRID_SIZE;
 const CELLS = N * N;
 
-// Precomputed 8-bit bit-reversal table and positive-angle IFFT twiddles
 const BIT_REV = new Uint16Array(N);
 const TWIDDLE_COS = new Float32Array(N);
 const TWIDDLE_SIN = new Float32Array(N);
@@ -448,7 +447,6 @@ export class OceanCpuSimulation {
     this.globalMaxH = c0Max + c1Max;
     this.globalMinH = c0Min + c1Min;
 
-    // 3x3 periodic dilation of Cascade 0 tile bounds + Cascade 1 envelope
     for (let bz = 0; bz < 32; bz++) {
       for (let bx = 0; bx < 32; bx++) {
         let mx = -80;

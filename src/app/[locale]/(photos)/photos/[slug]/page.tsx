@@ -29,8 +29,6 @@ export async function generateMetadata({
   const title = tMeta("photoTitle", { title: tPhotos(photo.slug) });
   return {
     title,
-    // Photo pages have no description of their own; the layout's
-    // homeDescription is inherited for <meta name="description"> and Open Graph.
     ...pageSeoMetadata({ locale, path: `/photos/${photo.slug}`, title }),
   };
 }

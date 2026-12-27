@@ -1,6 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
+import {
+  type BookCanvasMountCallbacks,
+  useSkillHunterBookCanvas,
+} from "@/hooks/useSkillHunterBookCanvas";
 import {
   draw,
   frame,
@@ -62,7 +66,6 @@ function classifyFace(rotY: number): BookViewAngle {
   return "back";
 }
 
-/** Intrinsic YXZ Euler -> XYZW quaternion matching Three.js bookGroup.rotation.order = "YXZ". */
 function quatFromYXZ(
   rotY: number,
   rotX: number,
@@ -74,7 +77,6 @@ function quatFromYXZ(
   return [cy * sx, sy * cx, -sy * sx, cy * cx];
 }
 
-/** Uploads a 2D HTMLCanvasElement with a full mip chain for crisp trilinear + anisotropic sampling. */
 function uploadMipmappedTexture(
   gpu: Gpu,
   sourceCanvas: HTMLCanvasElement,
@@ -130,21 +132,11 @@ function mountVgpuBook(
   container: HTMLDivElement,
   canvas: HTMLCanvasElement,
   view: BookViewAngle,
-  callbacks: {
-    setGpuReady: (ready: boolean) => void;
-    setGpuFailed: (failed: boolean) => void;
-    setIsDragging: (dragging: boolean) => void;
-    onOpenRef: React.RefObject<(() => void) | undefined>;
-    onViewChangeRef: React.RefObject<((face: BookViewAngle) => void) | undefined>;
-    onUnavailableRef: React.RefObject<(() => void) | undefined>;
-    targetCommandRef: React.MutableRefObject<{
-      snapToView: (face: BookViewAngle) => void;
-    } | null>;
-  },
+  callbacks: BookCanvasMountCallbacks,
 ) {
   const {
-    setGpuReady,
-    setGpuFailed,
+    setReady: setGpuReady,
+    setFailed: setGpuFailed,
     setIsDragging,
     onOpenRef,
     onViewChangeRef,
@@ -400,9 +392,7 @@ function mountVgpuBook(
       sim.velX = 0;
       try {
         canvas.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore if unsupported
-      }
+      } catch {}
       kickLoop();
     };
 
@@ -453,9 +443,7 @@ function mountVgpuBook(
         if (canvas.hasPointerCapture(e.pointerId)) {
           canvas.releasePointerCapture(e.pointerId);
         }
-      } catch {
-        // Ignore
-      }
+      } catch {}
 
       if (movedBeyondClick) {
         setIsDragging(false);
@@ -529,7 +517,6 @@ function mountVgpuBook(
 
         const geos = createVgpuBookGeometries(gpu);
 
-        // Upload mipmapped PBR textures
         const frontAlbedo = uploadMipmappedTexture(
           gpu,
           bitmaps.front.albedo,
@@ -649,7 +636,6 @@ function mountVgpuBook(
           "flat-rough-cloth",
         );
 
-        // Matrices & shared uniforms
         const identity = new Float32Array([
           1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
         ]);
@@ -681,7 +667,6 @@ function mountVgpuBook(
           cameraPos: [0, 0.08, 5.2, 1],
         });
 
-        // Distinct object uniform blocks per material response + pivot group
         const frontOuterUniforms = uniforms(gpu, {
           model: identity,
           normalMat: identity,
@@ -719,7 +704,6 @@ function mountVgpuBook(
           params: [0.0, 0.15, 0.0, 0.25],
         });
 
-        // Draw units (sharing compiled PBR pipeline automatically via vgpu's render service cache)
         const makePbrDraw = (
           geo: ReturnType<typeof createVgpuBookGeometries>[keyof ReturnType<
             typeof createVgpuBookGeometries
@@ -889,10 +873,8 @@ function mountVgpuBook(
             },
             bodyModel,
           );
-          // Uniform scale -> rotation-only matrix is exact normal matrix
           composeMatrix({ quaternion: qBook }, bodyNormal);
 
-          // Articulated front cover pivot on right spine (+X)
           const qCover = quatFromYXZ(sim.coverOpen, 0);
           composeMatrix(
             {
@@ -978,45 +960,20 @@ export function SkillHunterBookVgpu({
   ariaLabel = "Skill Hunter 3D book",
   className = "",
 }: SkillHunterBookVgpuProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [gpuReady, setGpuReady] = useState(false);
-  const [gpuFailed, setGpuFailed] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
-
-  const onOpenRef = useRef(onOpen);
-  const onViewChangeRef = useRef(onViewChange);
-  const onUnavailableRef = useRef(onUnavailable);
-  const targetCommandRef = useRef<{
-    snapToView: (face: BookViewAngle) => void;
-  } | null>(null);
-
-  useEffect(() => {
-    onOpenRef.current = onOpen;
-    onViewChangeRef.current = onViewChange;
-    onUnavailableRef.current = onUnavailable;
-  }, [onOpen, onViewChange, onUnavailable]);
-
-  useEffect(() => {
-    targetCommandRef.current?.snapToView(view);
-  }, [view, viewNonce]);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    const canvas = canvasRef.current;
-    if (!container || !canvas) return;
-    return mountVgpuBook(container, canvas, view, {
-      setGpuReady,
-      setGpuFailed,
-      setIsDragging,
-      onOpenRef,
-      onViewChangeRef,
-      onUnavailableRef,
-      targetCommandRef,
-    });
-    // Initial view is read once on mount; subsequent view changes animate via targetCommandRef
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const {
+    containerRef,
+    canvasRef,
+    ready: gpuReady,
+    failed: gpuFailed,
+    isDragging,
+  } = useSkillHunterBookCanvas({
+    view,
+    viewNonce,
+    onOpen,
+    onViewChange,
+    onUnavailable,
+    mount: mountVgpuBook,
+  });
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Enter" || e.key === " ") {
@@ -1045,10 +1002,12 @@ export function SkillHunterBookVgpu({
           gpuReady && !gpuFailed ? "opacity-0" : "opacity-100"
         }`}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <Image
           src={FRONT_SVG_DATA_URI}
           alt=""
+          width={620}
+          height={1000}
+          unoptimized
           className="h-[82%] w-auto rounded-[2px]"
           draggable={false}
         />

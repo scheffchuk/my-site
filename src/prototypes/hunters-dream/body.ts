@@ -30,7 +30,6 @@ export function walkingBody(
     new T.Mesh(pattern.buckles, outfitMaterial(light, "BUCKLES")),
   );
   const shoe = boot.geometry;
-  // Fit the source mesh around the ankle with its toe toward local -Z.
   shoe.translate(0, 0.9, 0.46);
   shoe.scale(0.128, 0.133, 0.158);
   shoe.rotateY(Math.PI);
@@ -52,8 +51,6 @@ export function walkingBody(
     return { foot, shin, thigh, coat, arm, cuff };
   }
   const legs = [makeLeg(-1), makeLeg(1)];
-  // Layer 2 only renders through the walking camera, never into a shadow
-  // map, reflection probe or the separate benchmark camera path.
   root.traverse((node) => node.layers.set(2));
   const hip = new T.Vector3(),
     ankle = new T.Vector3(),
@@ -90,8 +87,6 @@ export function walkingBody(
       const { foot, shin, thigh, coat, arm, cuff } = legs[i];
       const sole = walker.soles[i];
       const side = sole.side;
-      // A forward boot carries the opposite shoulder forward. Bending more
-      // at the elbow shortens the lever arm during a run.
       const phase = -side * swing;
       arm.rotation.set(
         -0.029 + phase * (0.328 + 0.094 * running),
@@ -116,8 +111,6 @@ export function walkingBody(
         walker.feet.z + 0.263 * cos - 0.097 * side * sin,
       );
 
-      // Solve the knee on the intersection of two 46 cm spheres. Project the
-      // bend direction onto the plane normal to the hip-to-ankle line.
       const reach = axis.subVectors(ankle, hip).length();
       axis.normalize();
       pole.set(-sin + 0.19 * side * cos, 0, -cos - 0.19 * side * sin);

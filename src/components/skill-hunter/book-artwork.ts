@@ -1,12 +1,3 @@
-/**
- * Authentic vector artwork for Chrollo Lucilfer's Skill Hunter (盗賊の極意) book.
- *
- * Proportions match the physical book:
- * - Front / Back cover: 620 × 1000
- * - Spine: 124 × 1000 (right-to-left Japanese binding: spine sits on the right
- *   edge of the front cover and the left edge of the back cover)
- */
-
 export const BOOK_COLORS = {
   clothCrimson: "#872031",
   clothCrimsonDeep: "#6e1726",
@@ -18,10 +9,6 @@ export const BOOK_COLORS = {
   crossHairline: "#4a1721",
 } as const;
 
-/**
- * Hunter x Hunter script reading 「とうぞくのごくい」 (盗賊の極意 / Bandit's Secret).
- * Drawn in the 620 × 1000 front-cover coordinate space.
- */
 const HXH_SCRIPT_SVG = `
   <g fill="${BOOK_COLORS.bindingInk}" stroke="${BOOK_COLORS.bindingInk}" stroke-linecap="butt" stroke-linejoin="round">
     <!-- と (Φ): circle with vertical bar extending slightly past top and bottom -->
@@ -58,10 +45,6 @@ const HXH_SCRIPT_SVG = `
   </g>
 `;
 
-/**
- * Shared calligraphic 「極」 paths in a local 520 × 260 coordinate system
- * so both the front cover and the unobstructed spine emblem use identical brushwork.
- */
 const GOKU_CALLIGRAPHY_PATHS = `
   <!-- Left radical 木: horizontal bar with upward flare -->
   <path d="M 8 44 C 42 58 104 62 156 46 C 168 42 174 28 176 20 C 186 28 200 40 204 48 C 184 54 162 60 136 68 C 92 78 40 76 20 62 C 12 56 7 50 8 44 Z" />
@@ -104,11 +87,6 @@ const GOKU_CALLIGRAPHY_PATHS = `
   <path d="M 152 234 C 202 198 278 178 358 178 C 418 178 478 194 522 220 C 512 230 500 234 488 228 C 440 206 388 192 334 192 C 272 192 212 212 164 242 C 157 244 151 239 152 234 Z" />
 `;
 
-/**
- * Iconic white segmented handprint overlapping the lower half of the front cover
- * and reaching up across the black 「極」 box.
- * Drawn in the 620 × 1000 front-cover coordinate space.
- */
 const HANDPRINT_SVG = `
   <g fill="${BOOK_COLORS.printWhite}" stroke="${BOOK_COLORS.outlineDark}" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round">
     <!-- THUMB (far left) -->
@@ -169,10 +147,6 @@ const HANDPRINT_SVG = `
   </g>
 `;
 
-/**
- * Ornate inverted cross (Chrollo's cross) and top 4-pointed diamond star emblem
- * for the back cover. Drawn in the 620 × 1000 back-cover coordinate space.
- */
 const BACK_CROSS_SVG = `
   <g transform="translate(306, -18)">
     <!-- Top 4-pointed ornate fleur/diamond star (cy = 342) -->

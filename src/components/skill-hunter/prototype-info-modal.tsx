@@ -15,12 +15,14 @@ import {
   type ReactNode,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { useStopKeyPropagation } from "@/hooks/useStopKeyPropagation";
 import type { PrototypeCredit } from "@/lib/prototypes";
+
+const DIALOG_PASSTHROUGH_KEYS = ["Escape", "Tab"] as const;
 
 interface PrototypeInfoModalLabels {
   trigger: string;
@@ -108,23 +110,7 @@ export function PrototypeInfoProvider({
   const hasHowItWorks = howItWorks !== null && howItWorks !== undefined;
   const creditItems = credits ?? [];
 
-  // Keep non-dialog shortcuts inside the modal from triggering prototype window listeners.
-  useEffect(() => {
-    if (!open) return;
-    const node = contentRef.current;
-    if (!node) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" && event.key !== "Tab") {
-        event.stopPropagation();
-      }
-    };
-
-    node.addEventListener("keydown", handleKeyDown);
-    return () => {
-      node.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [open]);
+  useStopKeyPropagation(contentRef, open, DIALOG_PASSTHROUGH_KEYS);
 
   return (
     <PrototypeInfoContext.Provider value={contextValue}>

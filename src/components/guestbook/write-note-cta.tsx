@@ -1,10 +1,11 @@
 "use client";
 
-import { type FormEvent, useEffect, useRef, useState } from "react";
-import { useForm } from "@tanstack/react-form-nextjs";
+import { type FormEvent, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { api } from "../../../convex/_generated/api";
 import useClickOutside from "@/hooks/useClickOutside";
+import { useEscapeKey } from "@/hooks/useEscapeKey";
+import { useTimeout } from "@/hooks/useTimeout";
 import { AnimatePresence, m, MotionConfig } from "motion/react";
 import type { SignatureRef } from "@uiw/react-signature";
 import { cn } from "@/lib/utils";
@@ -15,6 +16,7 @@ import {
   GuestbookFormStep,
   GuestbookSignatureStep,
   type ServerValidationErrors,
+  useGuestbookForm,
 } from "./write-note-steps";
 
 const transition = {
@@ -58,12 +60,7 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
   const signatureRef = useRef<SignatureRef>(null);
 
   const moderateAndCreate = useAction(api.guestbookActions.moderateAndCreate);
-  const form = useForm({
-    defaultValues: {
-      name: "",
-      message: "",
-    },
-  });
+  const form = useGuestbookForm();
 
   const buttonText =
     step === "form"
@@ -102,22 +99,8 @@ export function WriteNoteCTA({ onEntryCreated }: WriteNoteCTAProps) {
     return undefined;
   };
 
-  useEffect(() => {
-    if (step !== "success") return;
-    const timer = setTimeout(() => setStep("idle"), 2000);
-    return () => clearTimeout(timer);
-  }, [step]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setIsOpen(false);
-      }
-    };
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [isOpen]);
+  useTimeout(step === "success", 2000, () => setStep("idle"));
+  useEscapeKey(isOpen, () => setIsOpen(false));
 
   const clearServerErrors = () => setServerValidationErrors({});
   const setServerErrors = (errors?: Record<string, string[]>) => {

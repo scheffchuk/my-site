@@ -5,8 +5,6 @@ const ROOT_DEADZONE = 0.25;
 function bendWeight(t: number, heightScale: number) {
   const clamped = Math.max(0, Math.min(1, t));
   const u = Math.max(0, (clamped - ROOT_DEADZONE) / (1 - ROOT_DEADZONE));
-  // Cubic cantilever curve keeps the base and lower third visibly rooted while
-  // letting only the upper stems, petals, and frond tips flex in the breeze.
   return u * u * u * heightScale;
 }
 
@@ -34,14 +32,6 @@ function buildComponents(count: number, index: T.BufferAttribute) {
   return find;
 }
 
-// Compute root-anchored cantilever sway weights for a single-plant prefab
-// (flowers, bushes, ferns).
-// - Flowers: vertical cantilever anchored across the full bottom quarter so
-//   every stalk base stays locked while multi-part petals remain welded to tops.
-// - Bushes: per-leaf-card radial anchoring so woody interior/branch joints stay
-//   still and only outer leaf tips flutter.
-// - Ferns (Plant1): anchored at both ground base and center crown so only
-//   outer arching frond tips sway.
 export function attachPrefabSwayWeights(
   geometry: T.BufferGeometry,
   materialName = "",
@@ -67,8 +57,6 @@ export function attachPrefabSwayWeights(
   const index = geometry.getIndex();
 
   if (materialName === "Bushes" && index) {
-    // Anchor each leaf card at its branch-side vertex (closest to bush core)
-    // and let only the free outer tip flutter softly.
     const find = buildComponents(count, index);
     const minD = new Float32Array(count).fill(Infinity);
     const maxD = new Float32Array(count).fill(-Infinity);
@@ -95,8 +83,6 @@ export function attachPrefabSwayWeights(
       weights[i] = bendWeight(cardT, 0.36 * heightBias);
     }
   } else if (materialName === "Plant1") {
-    // Ferns arch outward from a central ground crown: lock both the root height
-    // and the inner crown, flexing only the outer tips of each frond.
     let maxR = 0;
     for (let i = 0; i < count; i++) {
       const r = Math.hypot(pos.getX(i) - cx, pos.getZ(i) - cz);
@@ -109,7 +95,6 @@ export function attachPrefabSwayWeights(
         maxR > 1e-3
           ? Math.hypot(pos.getX(i) - cx, pos.getZ(i) - cz) / maxR
           : ty;
-      // Must be both clear of the soil base and out along the frond tip.
       const t = Math.min(1, ty * 0.65 + tr * 0.55) * Math.min(1, ty * 2.4);
       weights[i] = bendWeight(t, heightScale);
     }
@@ -125,8 +110,6 @@ export function attachPrefabSwayWeights(
   geometry.setAttribute("swayWeight", new T.BufferAttribute(weights, 1));
 }
 
-// Compute per-component root-anchored sway weights for batched or standalone
-// foliage sectors (ground ferns, vines, tombstone ivy, tree leaf clusters).
 export function attachMeshSwayWeights(
   geometry: T.BufferGeometry,
   scaleY = 1,
@@ -160,7 +143,6 @@ export function attachMeshSwayWeights(
     if (y > maxY[r]) maxY[r] = y;
   }
 
-  // Detect hanging wall vines (anchored at the top where AO is darker against stone).
   const lowAo = color ? new Float32Array(count) : null;
   const lowCnt = color ? new Uint32Array(count) : null;
   const highAo = color ? new Float32Array(count) : null;
@@ -265,13 +247,10 @@ function makeInstancedMaterial(base: T.ShaderMaterial) {
   const mat = base.clone();
   mat.name = base.name;
   mat.defines = { ...base.defines, FLOWER_INSTANCED: 1 };
-  // Share uniform objects so texture upgrades & lighting updates apply automatically.
   mat.uniforms = base.uniforms;
   return mat;
 }
 
-// Expand flower_prefab_* meshes inside a loaded flowers.glb scene into spatially
-// chunked InstancedMeshes with per-instance baked lighting and ground slope.
 export function expandFlowerInstances(
   root: T.Group,
   buffer: ArrayBuffer,
@@ -305,8 +284,6 @@ export function expandFlowerInstances(
     return pair;
   }
 
-  // Group instances into spatial chunks × prefab so frustum culling and distance
-  // LOD (via mesh.count) stay tight with only a few dozen draw calls.
   const chunkSize = prefabs.length > 4 ? 26 : CHUNK_SIZE;
   const buckets = new Map<string, { prefab: number; items: RawInstance[] }>();
   for (const inst of instances) {
@@ -337,8 +314,6 @@ export function expandFlowerInstances(
       src.material as T.ShaderMaterial,
     );
 
-    // Deterministic stride-shuffle so reducing mesh.count for distance LOD thins
-    // flowers uniformly across the chunk instead of clipping one edge.
     const n = items.length;
     for (let i = n - 1; i > 0; i--) {
       const j = ((i * 2654435761) >>> 0) % (i + 1);

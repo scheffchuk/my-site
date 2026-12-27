@@ -8,7 +8,6 @@ import {
   TONEARM_LENGTH,
 } from "./data";
 
-// RIAA equalization time constants (seconds)
 export const RIAA_T1 = 3180e-6;
 export const RIAA_T2 = 318e-6;
 export const RIAA_T3 = 75e-6;
@@ -50,7 +49,6 @@ export function createSeededRng(seed: number): SeededRng {
   return uniform;
 }
 
-// Tonearm swing angle (radians, world frame) placing stylus at spindle radius r
 export function armAngleForRadius(radiusM: number): number {
   const cosAngle =
     (PIVOT_TO_SPINDLE * PIVOT_TO_SPINDLE +
@@ -71,7 +69,6 @@ export function stylusWorldXY(armAngle: number): [number, number] {
 
 export const ARM_REST_ANGLE = armAngleForRadius(0.172);
 
-// Catmull-Rom interpolation on the monotonic spiral radius table
 export function sampleGrooveRadius(rTab: Float64Array, theta: number): number {
   const idxFloat = theta * (KNOTS_PER_REV / TAU);
   const len = rTab.length;
@@ -93,7 +90,6 @@ export function sampleGrooveRadius(rTab: Float64Array, theta: number): number {
   );
 }
 
-// Inverse lookup: unwrapped groove angle for a given radius
 export function grooveAngleForRadius(
   rTab: Float64Array,
   radiusM: number,

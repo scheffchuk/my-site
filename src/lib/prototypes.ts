@@ -1,3 +1,4 @@
+import { isDevelopment } from "@/env.client";
 import { metadata as archiveFolderMetadata } from "@/prototypes/archive-folder/metadata";
 import { metadata as frostAlarmMetadata } from "@/prototypes/frost-alarm/metadata";
 import { metadata as dreamMetadata } from "@/prototypes/hunters-dream/metadata";
@@ -77,5 +78,5 @@ export function getPrototypeBySlug(slug: string) {
 }
 
 export function isPrototypeVisible(prototype: (typeof prototypes)[number]) {
-  return !prototype.metadata.private || process.env.NODE_ENV === "development";
+  return !prototype.metadata.private || isDevelopment;
 }

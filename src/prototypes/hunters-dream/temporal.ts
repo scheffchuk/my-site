@@ -1,8 +1,5 @@
 import * as T from "three";
 
-// Centred Halton(2, 3) sub-pixel offsets in internal render-pixel units.
-// Native 1:1 TAA cycles the first 8 entries; TAAU cycles all 16 so sub-pixel
-// samples evenly populate the full-resolution output grid.
 const jitter = [
   [0, -1 / 6],
   [-1 / 4, 1 / 6],
@@ -37,8 +34,6 @@ export function temporalResolve(source: T.WebGLRenderTarget) {
   const saved = new T.Matrix4();
   const inverse = new T.Matrix4();
   const projection = new T.Matrix4();
-  // GTAO resolves after scene colour. Reuse the same unjittered transform and
-  // history validity so the two histories agree on camera cuts and resizes.
   const reprojection = {
     toPrevious: { value: new T.Matrix4() },
     blend: { value: 0 },
@@ -192,18 +187,13 @@ export function temporalResolve(source: T.WebGLRenderTarget) {
     const offset = jitter[frame % period];
     camera.projectionMatrix.elements[8] += (2 * offset[0]) / source.width;
     camera.projectionMatrix.elements[9] += (2 * offset[1]) / source.height;
-    // Adding +2*offset/size to P[8,9] shifts projected NDC by -2*offset/size
-    // (because w = -z), so unjittered world points land at coord - offset/size.
     jitterUv.value.set(-offset[0] / source.width, -offset[1] / source.height);
-    // Visit all eight angular strata without rotating by just one stratum per frame.
     return ((frame * 5) % 8) / 8;
   }
   function finish(
     camera: T.PerspectiveCamera,
     pass: (material: T.ShaderMaterial, target: T.WebGLRenderTarget) => void,
   ) {
-    // The accumulated image lives at pixel centres. Reproject between the
-    // two unjittered grids to avoid blurring a stationary view every frame.
     camera.projectionMatrix.copy(projection);
     viewProjection.multiplyMatrices(projection, camera.matrixWorldInverse);
     inverse.copy(viewProjection).invert();

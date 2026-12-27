@@ -4,8 +4,6 @@ import type { StepEvent } from "./audio";
 const { clamp, damp, smoothstep } = T.MathUtils;
 const eyeHeight = 1.86;
 const maxStep = 0.42;
-// Surface order matches the mesh labels in scripts/hunters-dream/nav.py.
-// A boot on soft soil or a carpet takes some of the force out of each step.
 const firmness = [1, 1, 0.65, 0.52, 0.86, 0.48, 1, 0.78];
 const stairs = 6;
 const strideVariation = [1, 0.977, 1.021, 1.008, 0.985, 1.015, 0.991];
@@ -17,7 +15,6 @@ function cell(x: number, z: number) {
 }
 
 export function walkingFov(aspect: number) {
-  // Keep the long side wide on a phone, without stretching the floor on ultrawides.
   return T.MathUtils.radToDeg(
     2 *
       Math.atan(
@@ -48,8 +45,6 @@ export class Ground {
     }
   }
 
-  // Average only the support under the soles. Keep the full-resolution grid
-  // for collision so neither a blocked cell nor a ledge becomes a ramp.
   support(x: number, z: number, center: number) {
     let total = 0,
       count = 0;
@@ -66,16 +61,12 @@ export class Ground {
   }
 }
 
-// Walking starts on open ground, independent of the four authored shots used
-// for the benchmark. The first two of those shots sit behind furniture or a curb.
 export const trailheads = [
   { x: -0.3, z: -14.6, yaw: -0.49, pitch: -0.06 },
   { x: -15.5, z: 4.2, yaw: -0.635, pitch: 0.16 },
   { x: 48.8, z: 15.7, yaw: 0.56, pitch: 0.115 },
 ];
 
-// The contact lasts one walking step. A runner spends less of each cycle
-// in contact and passes through a brief interval with both soles airborne.
 class Foot {
   readonly position = new T.Vector3();
   yaw = 0;
@@ -109,8 +100,6 @@ class Foot {
     const arc = Math.sin(swing * Math.PI) * drive;
     const travel = stride * (stance / 2 - t + 2 * smoothstep(swing, 0, 1));
     const step = (drive * clamp(travel, -0.43, 0.43)) / speed;
-    // On a sidestep the leading foot opens the stance and the trailing
-    // foot closes it. Leave room for both boots at the transfer of weight.
     const width =
       0.122 - 0.033 * drive + drive * Math.abs(across) * stride * stance * 0.5;
     const back = 0.155 + this.side * 0.03 * (1 - drive);
@@ -131,14 +120,11 @@ class Foot {
       foot.z += (z - foot.z) * reach;
       this.yaw = yaw - this.side * (0.14 - drive * 0.07);
     }
-    // Pivot the feet when the player changes heading mid-step.
     const room = this.side * ((foot.x - p.x) * cos - (foot.z - p.z) * sin);
     if (room < 0.074) {
       foot.x += this.side * (0.074 - room) * cos;
       foot.z -= this.side * (0.074 - room) * sin;
     }
-    // Look ahead to the next tread while the foot is in the air. A riser
-    // crossed by the swinging foot must not be treated as a new landing.
     const predict =
       swing > 0
         ? (Math.max(0, stride * (stance * 0.5 + 2 - t) - travel) * drive) /
@@ -262,8 +248,6 @@ export class Walker {
       .clampLength(0, dt * (move.lengthSq() ? 10 : 14));
     v.add(this.target);
 
-    // Resolve axes separately so the body slides along walls. The camera's
-    // lateral motion never feeds back into positioning or distance travelled.
     for (const axis of ["x", "z"] as const) {
       const a = axis === "x" ? "x" : "y";
       const before = p[axis];
@@ -284,8 +268,6 @@ export class Walker {
     );
     this.run = damp(this.run, rush, 8, dt);
     this.drive = damp(this.drive, smoothstep(this.speed, 0.035, 1.25), 14, dt);
-    // An impulse filtered by a short critically damped spring. Peak travel
-    // occurs 33 ms after contact. Landing never teleports the camera.
     const release = Math.exp(-dt * 30);
     this.impact = (this.impact + this.compression * dt) * release;
     this.compression *= release;
@@ -330,8 +312,6 @@ export class Walker {
       p.z + v.y * 0.07,
       p.y,
     );
-    // Critically damped suspension follows the slope without copying every
-    // 10 cm cell boundary into the image.
     const k = 17;
     const delta = this.floor - desired;
     const change = (this.floorVelocity + k * delta) * dt;
@@ -371,8 +351,6 @@ export class Walker {
     this.turn = damp(this.turn, turn, 10, dt);
     if (!motion) this.yaw = yaw;
     for (let i = 0; i < steps && substep > 0; i++) {
-      // A fast mouse flick pivots both legs with the mount. Bound the
-      // turn rate during a large reversal so the rear boot can swing clear.
       this.yaw += clamp((yaw - this.yaw) * follow, -14 * substep, 14 * substep);
       this.advance(substep, move, yaw, sprint);
     }
@@ -384,8 +362,6 @@ export class Walker {
     const drive = this.drive,
       run = this.run;
     const idle = breathe ? (1 - drive) * Math.sin(this.clock * 1.44) : 0;
-    // A heel strike compresses the mount briefly. Transfer weight onto that
-    // foot over the next half step, with quieter movement across the shoulders.
     const lateral = drive * (0.036 - run * 0.011) * sway + this.lean * -0.85;
     const vertical =
       drive * (0.024 + run * 0.023) * lift - 0.012 * this.impact + idle * 0.003;

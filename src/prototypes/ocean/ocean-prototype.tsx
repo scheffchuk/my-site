@@ -135,8 +135,11 @@ export default function OceanPrototype() {
     },
   );
 
-  // Initialize location from saved GPS or IANA timezone approximation on mount
+  const initializedLocationRef = useRef(false);
+
   useEffect(() => {
+    if (initializedLocationRef.current) return;
+    initializedLocationRef.current = true;
     const resolved = loadSavedLocation() ?? inferTimezoneLocation();
     controller.setValues({
       celestial: {
@@ -144,9 +147,7 @@ export default function OceanPrototype() {
         longitude: Math.round(resolved.longitude * 10) / 10,
       },
     });
-    // Only run once on mount to seed initial approximate/saved coordinates
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [controller]);
 
   const handleLocate = useCallback(() => {
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) {

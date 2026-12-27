@@ -1,11 +1,3 @@
-/**
- * Extract authentic flower clump prefabs and per-clump instance data from the
- * original Blender-exported flowers.glb (via git HEAD or --source <path>).
- *
- * Outputs:
- *   - <out>/flowers.glb            (8 real flower clump prefabs + Flowers material/WebP + mat_7)
- *   - <out>/flowers-instances.bin  (gzipped compact instance table with position, slope, yaw, scale, baked light)
- */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -97,7 +89,6 @@ function extractCells(doc: Document) {
       const uvNorm = uvAttr.getNormalized();
       const vCount = posAttr.getCount();
 
-      // Union-Find connected UV/mesh islands.
       const parent = new Int32Array(vCount);
       for (let i = 0; i < vCount; i++) parent[i] = i;
       const find = (x: number) => {
@@ -226,7 +217,6 @@ function extractCells(doc: Document) {
     const cz = sumZ / vTotal;
     const baseY = ys[Math.min(ys.length - 1, Math.floor(ys.length * 0.12))];
 
-    // Fit local ground slope across island bases so instanced clumps conform to hills.
     let sxx = 0,
       szz = 0,
       sxy = 0,
@@ -262,9 +252,6 @@ function extractCells(doc: Document) {
 }
 
 function selectPrefabs(cells: CellData[]) {
-  // Pick 4 airy, representative flower sprays (real vertical stems + delicate
-  // individual star-like blossoms, flat base) matching Bloodborne's sparser
-  // Hunter's Dream garden beds instead of dense solid-white clumps.
   const candidates = cells
     .filter((c) => {
       const hasStems = c.islands.some((i) => i.span >= 0.14);
@@ -313,7 +300,6 @@ function buildPrefabBuffers(cell: CellData) {
     for (const v of isl.verts) {
       const lx = v.x - cell.cx;
       const lz = v.z - cell.cz;
-      // Remove the source cell's tilt so runtime per-instance slope applies cleanly.
       const ly = v.y - cell.baseY - (cell.slopeX * lx + cell.slopeZ * lz);
       pos.push(lx, ly, lz);
       nrm.push(v.nx, v.ny, v.nz);
@@ -374,11 +360,6 @@ async function main() {
     `Extracted ${cells.length} occupied ${CELL_SIZE}m flower cells; ${prefabs.length} prefabs (avg ${Math.round(avgPrefabTris)} tris each).`,
   );
 
-  // Build compact flowers.glb containing:
-  //   - exact Flowers material + recompressed WebP texture
-  //   - 8 authentic prefab meshes named flower_prefab_0 .. flower_prefab_7
-  //   - original scene.extras (views, lights)
-  //   - tiny 2-triangle mat_7 mesh preserved verbatim
   const outDoc = new Document();
   outDoc.setLogger(new Logger(Logger.Verbosity.ERROR));
   const buf = outDoc.createBuffer();
@@ -484,11 +465,6 @@ async function main() {
   const glbPath = join(outDir, "flowers.glb");
   await io.write(glbPath, outDoc);
 
-  // Build compact instance records (24 bytes each before gzip):
-  //   f32 x, f32 y, f32 z,
-  //   u8 prefab, u8 yaw (0..255 -> 0..2pi), u8 scale (0..255 -> 0.4..1.5), u8 flags,
-  //   i8 slopeX (-127..127 -> -1..1), i8 slopeZ (-127..127 -> -1..1), u8 pad, u8 pad,
-  //   u8 bakeR, u8 bakeG, u8 bakeB, u8 bakeA
   type Inst = {
     x: number;
     y: number;
@@ -507,9 +483,6 @@ async function main() {
   for (let i = 0; i < cells.length; i++) {
     const c = cells[i];
     const seed = i * 31 + 17;
-    // Density-aware deterministic thinning to match the original Bloodborne
-    // Hunter's Dream flower distribution: airy starry sprays with dark grass,
-    // ferns, and wet stone clearly visible between blossoms.
     const density = Math.min(1.2, c.tris / 140);
     const keepProb = clamp(0.24 + 0.34 * density, 0.24, 0.58);
     if (hash(seed) > keepProb) continue;
@@ -539,7 +512,6 @@ async function main() {
     });
   }
 
-  // Binary format: [4-byte magic "FLW1"][u32 count][count * 24-byte records]
   const recordBytes = 24;
   const bin = Buffer.alloc(8 + instances.length * recordBytes);
   bin.write("FLW1", 0, "ascii");

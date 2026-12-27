@@ -271,9 +271,6 @@ function RailCrest({ metalGrad }: { metalGrad: string }) {
   );
 }
 
-/**
- * Full-width Bloodborne wrought-iron rail (top; vertically mirrored for bottom).
- */
 export function OrnateRail({
   position,
   idPrefix,
@@ -377,9 +374,6 @@ export function OrnateRail({
   );
 }
 
-/**
- * Bloodborne option underline bar with pierced-bracket corner scrolls.
- */
 export function OptionFiligree({ className }: { className?: string }) {
   return (
     <svg

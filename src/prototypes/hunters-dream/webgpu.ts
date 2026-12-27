@@ -1,5 +1,3 @@
-// A separate, on-demand TSL pass for the fixed tour. It deliberately measures
-// baked lighting and WebP previews without running the GL post-processing chain.
 import {
   WebGPURenderer,
   MeshBasicNodeMaterial,

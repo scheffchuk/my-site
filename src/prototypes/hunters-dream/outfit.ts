@@ -4,8 +4,6 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 const { sin, cos, PI, abs } = Math;
 const { smoothstep } = T.MathUtils;
 
-// Cut a panel on a 2D pattern, then drape it in local space. UVs are in metres
-// so the size of a stitch or a leather pore is independent of the mesh density.
 function cut(
   cols: number,
   rows: number,
@@ -28,8 +26,6 @@ function join(pieces: T.BufferGeometry[]) {
   return geometry;
 }
 
-// The inner layer narrows at the waist, with a leather front and a folded
-// trouser rise below the belt. The long coat hangs open over both sides.
 function vest() {
   return cut(100, 88, (u, v) => {
     const a = (u - 0.5) * PI * 2;
@@ -86,8 +82,6 @@ function coatPanel() {
   });
 }
 
-// Raised belts follow the curvature of the waistcoat. Each buckle is an actual
-// bevelled frame, pin and pair of rivets that pick up the nearest light.
 function fastening(d: number, width: number, tilt: number, offset: number) {
   const belt = cut(74, 12, (u, v) => {
     const a = (u - 0.5) * PI * 1.45;
@@ -158,7 +152,6 @@ function fastening(d: number, width: number, tilt: number, offset: number) {
   return { belt, hardware };
 }
 
-// A bias-cut strap crosses the upper chest and turns under the arm.
 function shoulderStrap() {
   return cut(14, 54, (u, v) => {
     const a = -0.398 + v * 2.35 + (u - 0.5) * 0.16;
@@ -221,9 +214,6 @@ export function leg(thigh: boolean) {
   });
 }
 
-// Right sleeve and glove. The other side mirrors the cut. A relaxed hand has
-// a longer middle finger, progressively more curl toward the little finger
-// and an opposed thumb. Each digit follows its own tapered arc.
 export function sleeve() {
   return cut(32, 32, (u, v) => {
     const a = PI * 2 * u;

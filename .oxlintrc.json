@@ -9,14 +9,134 @@
     "unicorn",
     "oxc"
   ],
+  "jsPlugins": [
+    "./tools/oxlint/guardrails.mjs"
+  ],
   "categories": {
     "correctness": "error"
   },
   "rules": {
+    "jsx-a11y/no-autofocus": "off",
     "jsx-a11y/prefer-tag-over-role": "off",
-    "nextjs/no-img-element": "warn",
-    "typescript/no-explicit-any": "warn"
+    "nextjs/no-img-element": "error",
+    "oxc/no-accumulating-spread": "error",
+    "typescript/ban-ts-comment": [
+      "error",
+      {
+        "ts-expect-error": true,
+        "ts-ignore": true,
+        "ts-nocheck": true
+      }
+    ],
+    "typescript/no-explicit-any": "error",
+    "guardrails/no-prose-comments": "error",
+    "guardrails/no-direct-process-env": "error"
   },
+  "overrides": [
+    {
+      "files": [
+        "**/*.client.{ts,tsx}",
+        "src/components/**/*.{ts,tsx}",
+        "components/**/*.{ts,tsx}",
+        "src/hooks/**/*.{ts,tsx}",
+        "hooks/**/*.{ts,tsx}",
+        "src/prototypes/**/*.{ts,tsx}"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "fs", "message": "Client code must not import Node built-ins." },
+              { "name": "path", "message": "Client code must not import Node built-ins." },
+              { "name": "crypto", "message": "Client code must not import Node built-ins." },
+              { "name": "child_process", "message": "Client code must not import Node built-ins." },
+              { "name": "os", "message": "Client code must not import Node built-ins." },
+              { "name": "net", "message": "Client code must not import Node built-ins." },
+              { "name": "tls", "message": "Client code must not import Node built-ins." },
+              { "name": "http", "message": "Client code must not import Node built-ins." },
+              { "name": "https", "message": "Client code must not import Node built-ins." },
+              { "name": "dns", "message": "Client code must not import Node built-ins." },
+              { "name": "stream", "message": "Client code must not import Node built-ins." },
+              { "name": "worker_threads", "message": "Client code must not import Node built-ins." },
+              { "name": "vm", "message": "Client code must not import Node built-ins." },
+              { "name": "zlib", "message": "Client code must not import Node built-ins." },
+              { "name": "process", "message": "Client code must not import Node built-ins." }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "**/*.server",
+                  "**/*.server.*",
+                  "**/server",
+                  "**/server/**",
+                  "node:*",
+                  "fs/*",
+                  "path/*",
+                  "crypto/*",
+                  "stream/*"
+                ],
+                "message": "Client code must not import server-only modules or Node built-ins."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "**/*.server.{ts,tsx}"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": "off"
+      }
+    },
+    {
+      "files": [
+        "src/app/**/*.{ts,tsx}",
+        "app/**/*.{ts,tsx}",
+        "src/components/**/*.{ts,tsx}",
+        "components/**/*.{ts,tsx}"
+      ],
+      "rules": {
+        "guardrails/no-raw-use-effect": "error"
+      }
+    },
+    {
+      "files": [
+        "**/*.hot.{ts,tsx,js,mjs}"
+      ],
+      "rules": {
+        "guardrails/no-hot-path-allocations": "error"
+      }
+    },
+    {
+      "files": [
+        "**/env.ts",
+        "**/env.mjs",
+        "**/env.server.ts",
+        "**/env.client.ts",
+        "**/*.config.{ts,js,mjs,cjs}",
+        "scripts/**",
+        "convex/**"
+      ],
+      "rules": {
+        "guardrails/no-direct-process-env": "off"
+      }
+    },
+    {
+      "files": [
+        "tests/**",
+        "**/*.test.{ts,tsx}",
+        "**/*.spec.{ts,tsx}"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": "off",
+        "guardrails/no-direct-process-env": "off",
+        "guardrails/no-raw-use-effect": "off"
+      }
+    }
+  ],
   "env": {
     "builtin": true,
     "browser": true,
@@ -25,6 +145,15 @@
   "ignorePatterns": [
     "convex/_generated/**",
     "public/prototypes/hunters-dream/basis/**",
-    "next-env.d.ts"
+    "src/components/ui/**",
+    "components/ui/**",
+    "tools/oxlint/**",
+    "next-env.d.ts",
+    ".next/**",
+    ".agents/**",
+    ".claude/**",
+    ".codex/**",
+    ".cursor/**",
+    ".gemini/**"
   ]
 }
