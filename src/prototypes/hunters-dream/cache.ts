@@ -27,9 +27,6 @@ export function versionedUrl(url: string) {
   return `${url}${sep}v=${ASSET_VERSION}`;
 }
 
-// Fetch static Hunter's Dream assets through a versioned Cache API store so
-// repeat visits skip network transfer, while version bumps also bust browser
-// HTTP disk caches. Falls back silently to plain fetch in sandboxed contexts.
 export async function cachedFetch(
   url: string,
   signal?: AbortSignal,
@@ -40,7 +37,6 @@ export async function cachedFetch(
       const hit = await cache.match(url);
       if (hit && hit.ok) return hit;
     } catch {
-      // Fall through to network fetch.
     }
   }
   const response = await fetch(versionedUrl(url), { signal });

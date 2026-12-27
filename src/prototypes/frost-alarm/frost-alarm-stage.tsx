@@ -129,7 +129,6 @@ export function FrostAlarmStage({
     [onViewChange],
   );
 
-  // Sync camera preset changes initiated from DialKit
   const prevViewRef = useRef(knobs.view);
   useEffect(() => {
     if (prevViewRef.current !== knobs.view) {
@@ -138,7 +137,6 @@ export function FrostAlarmStage({
     }
   }, [knobs.view]);
 
-  // 13-frame LCD arming sweep (configurable ms per step)
   useEffect(() => {
     if (frame >= LAST_FRAME) return;
     const id = window.setTimeout(
@@ -148,14 +146,12 @@ export function FrostAlarmStage({
     return () => window.clearTimeout(id);
   }, [frame, knobs.sweepSpeedMs]);
 
-  // 500ms NOW-column LCD heartbeat pulse (steady when reduced motion is preferred)
   useEffect(() => {
     if (prefersReducedMotion) return;
     const id = window.setInterval(() => setBeat((b) => !b), BEAT_INTERVAL_MS);
     return () => window.clearInterval(id);
   }, [prefersReducedMotion]);
 
-  // Mount WebGPU (vgpu) renderer
   useEffect(() => {
     if (backend !== "webgpu") return;
     const container = containerRef.current;
@@ -194,7 +190,6 @@ export function FrostAlarmStage({
     };
   }, [backend]);
 
-  // Push LCD state updates to active vgpu renderer
   const effectiveBeat = prefersReducedMotion ? true : beat;
   useEffect(() => {
     rendererRef.current?.setDisplayState({
@@ -216,17 +211,14 @@ export function FrostAlarmStage({
     knobs.unit,
   ]);
 
-  // Push material, finish, and motion knobs to active vgpu renderer
   useEffect(() => {
     rendererRef.current?.setKnobs(knobs);
   }, [knobs]);
 
-  // Sync site Appearance (light/dark) into vgpu studio lighting
   useEffect(() => {
     rendererRef.current?.setAppearance(isDark);
   }, [isDark]);
 
-  // Keyboard shortcuts (Space toggles alarm, 1/2/3 switch views, R resets)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -278,7 +270,6 @@ export function FrostAlarmStage({
       ref={containerRef}
       className="bg-background relative flex w-full flex-1 items-center justify-center overflow-hidden select-none"
     >
-      {/* Hidden font preloader ensures Michroma woff2 downloads for 2D canvas textures */}
       <span
         aria-hidden="true"
         className={`pointer-events-none absolute opacity-0 ${michroma.className}`}
@@ -286,7 +277,6 @@ export function FrostAlarmStage({
         OUTDOOR FROST ALARM 6PM
       </span>
 
-      {/* Subtle studio backdrop vignette adapting to light/dark site tokens */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(62%_58%_at_50%_46%,hsl(var(--muted)/0.65)_0%,transparent_75%)]"

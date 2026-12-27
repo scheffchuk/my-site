@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { Toggle } from "@ui-sdk/react/toggle";
 import {
   m,
@@ -163,8 +164,14 @@ function FolioStamp({
         className={styles.stampFrame}
         style={{ backgroundColor: stamp.backdropColor }}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={stamp.src} alt={stamp.alt} className={styles.stampImage} />
+        <Image
+          src={stamp.src}
+          alt={stamp.alt}
+          width={660}
+          height={880}
+          sizes="260px"
+          className={styles.stampImage}
+        />
       </div>
     </m.div>
   );
@@ -312,7 +319,6 @@ export function ArchiveFolderStage({
             onClose={() => handlePressedChange(false)}
           />
 
-          {/* Separate rotating 3D plane from backdrop-filter surface for WebKit. */}
           <m.div
             className={styles.folderFront}
             initial={false}

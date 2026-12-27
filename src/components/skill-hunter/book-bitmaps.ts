@@ -26,7 +26,6 @@ export interface BookBitmapBundle {
   flatRoughCloth: HTMLCanvasElement;
 }
 
-/** Deterministic PRNG so procedural linen weave & page grain never flicker across renders. */
 function mulberry32(seed: number) {
   let a = seed >>> 0;
   return () => {
@@ -62,11 +61,6 @@ function createSolidCanvas(color: string, size = 16): HTMLCanvasElement {
   return canvas;
 }
 
-/**
- * Generates paired albedo + bookcloth bump + ink-aware roughness canvases from an SVG cover.
- * Printed white/yellow ink regions get subtle raised relief and slightly lower roughness
- * so light glides realistically across matte woven cloth vs satin screen-printed ink.
- */
 function buildCoverBitmaps(
   img: HTMLImageElement,
   width: number,
@@ -342,10 +336,6 @@ function buildHeadbandCanvas(): HTMLCanvasElement {
   return canvas;
 }
 
-/**
- * Memoized bitmap generation so switching between Three.js and vgpu renderers
- * reuses the high-DPI rasterized cover artwork instantly.
- */
 let cachedBitmapsPromise: Promise<BookBitmapBundle> | null = null;
 
 export function getSkillHunterBitmaps(): Promise<BookBitmapBundle> {

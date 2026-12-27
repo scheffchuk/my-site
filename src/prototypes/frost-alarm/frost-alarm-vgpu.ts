@@ -323,7 +323,6 @@ export function mountFrostAlarmVgpu({
       active = true;
     }
 
-    // Subtle interactive pointer tilt when hovering
     const desiredHoverY =
       allowHover && sim.hovering && sim.mode !== "drag"
         ? sim.hoverNx * 0.065
@@ -345,7 +344,6 @@ export function mountFrostAlarmVgpu({
       sim.hoverTiltX = desiredHoverX;
     }
 
-    // Tactile substepped spring slide for the 3D ribbed switch thumb (unconditionally stable at any frame dt)
     const targetSlide = displayState.armed ? 1 : 0;
     if (reducedMotion) {
       sim.thumbSlide = targetSlide;
@@ -375,7 +373,6 @@ export function mountFrostAlarmVgpu({
       }
     }
 
-    // Physical depression into switch well while pointer holds the thumb
     const targetPress = sim.pressingSwitch && !reducedMotion ? 1 : 0;
     {
       let rem = dt;
@@ -400,7 +397,6 @@ export function mountFrostAlarmVgpu({
       sim.thumbPressVel = 0;
     }
 
-    // Hover highlight boost on switch thumb
     const targetBoost = sim.hoverSwitch || sim.pressingSwitch ? 1 : 0;
     sim.hoverBoost += (targetBoost - sim.hoverBoost) * (1 - Math.exp(-16 * dt));
     if (Math.abs(targetBoost - sim.hoverBoost) > 0.003) {
@@ -445,7 +441,6 @@ export function mountFrostAlarmVgpu({
   );
   intersectionObserver.observe(container);
 
-  // Pointer interaction: click 3D switch to toggle, drag anywhere to orbit
   let activePointerId: number | null = null;
   let startX = 0;
   let startY = 0;
@@ -479,7 +474,6 @@ export function mountFrostAlarmVgpu({
     try {
       canvas.setPointerCapture(e.pointerId);
     } catch {
-      // Ignore if capture unsupported
     }
     kickLoop();
   };
@@ -535,7 +529,6 @@ export function mountFrostAlarmVgpu({
         canvas.releasePointerCapture(e.pointerId);
       }
     } catch {
-      // Ignore
     }
 
     if (movedBeyondClick) {
@@ -656,7 +649,6 @@ export function mountFrostAlarmVgpu({
           shadowPlane: toVgpuGeometry(gpu, raw.shadowPlane, "fa-shadow"),
         };
 
-        // Procedural 2D canvases (albedo + tangent-space bump maps)
         const initPalette = FINISH_PALETTES[knobs.finish];
         const faceplateCanvas = renderFaceplateCanvas(
           undefined,
@@ -855,9 +847,6 @@ export function mountFrostAlarmVgpu({
           env: [isDark ? 1 : 0, knobs.exposure, knobs.glassGlint, 0],
         });
 
-        // Material uniform blocks:
-        // material: [roughness, metallic, grainStrength, clearcoat]
-        // extra:    [envIntensity, hoverLift, isLcd, bumpScale]
         const faceplateUniforms = uniforms(gpu, {
           model: identity,
           normalMat: identity,
@@ -1075,7 +1064,6 @@ export function mountFrostAlarmVgpu({
           cssWidth = Math.max(1, w);
           cssHeight = Math.max(1, h);
           const aspect = cssWidth / cssHeight;
-          // Frame the square hardware generously on both desktop (16:10) and mobile (375px portrait)
           const fitDist = aspect < 0.9 ? 5.95 / aspect : 5.45;
           camRig.distance = Math.max(5.1, Math.min(12.8, fitDist));
           rigPose(camRig, camPose);
@@ -1106,7 +1094,6 @@ export function mountFrostAlarmVgpu({
           const aspect = rect.width / rect.height;
           const tanHalf = Math.tan((CAMERA_FOV_DEG * Math.PI) / 360);
 
-          // Camera-space ray direction
           const cx = ndcX * tanHalf * aspect;
           const cy = ndcY * tanHalf;
           const cz = -1;
@@ -1115,7 +1102,6 @@ export function mountFrostAlarmVgpu({
           const rcy = cy / cLen;
           const rcz = cz / cLen;
 
-          // Transform ray direction to world space via upper 3x3 of column-major invViewMat
           const rwx =
             invViewMat[0]! * rcx + invViewMat[4]! * rcy + invViewMat[8]! * rcz;
           const rwy =
@@ -1127,7 +1113,6 @@ export function mountFrostAlarmVgpu({
           const owy = camPose.position[1]!;
           const owz = camPose.position[2]!;
 
-          // Transform world ray into device-local space
           const olx =
             invDeviceModel[0]! * owx +
             invDeviceModel[4]! * owy +
@@ -1157,7 +1142,6 @@ export function mountFrostAlarmVgpu({
             invDeviceModel[6]! * rwy +
             invDeviceModel[10]! * rwz;
 
-          // Only accept clicks when facing the front side of the switch
           if (dlz >= -0.02) return false;
           return rayIntersectsAabb(
             olx,
@@ -1188,7 +1172,6 @@ export function mountFrostAlarmVgpu({
           composeMatrix({ quaternion: qDevice }, deviceNormal);
           invertAffine(deviceModel, invDeviceModel);
 
-          // Articulated 3D switch thumb translation (slides +X, depresses -Z on press)
           composeMatrix(
             {
               position: [

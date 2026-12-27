@@ -17,11 +17,6 @@ export interface SkillHunterBookRig {
   dispose: () => void;
 }
 
-/**
- * Builds a smooth half-elliptical curved spine strip on the +X side of the book
- * (authentic Japanese right-to-left binding), with upright non-mirrored UVs
- * (u=0 at front cover +Z, u=1 at back cover -Z) and closed top/bottom caps.
- */
 function createCurvedSpineGeometries(
   width: number,
   height: number,
@@ -47,19 +42,16 @@ function createCurvedSpineGeometries(
     const x = halfW + bulge * Math.sin(phi);
     const z = halfT * Math.cos(phi);
 
-    // Analytic outward normal of ellipse (x = bulge * sin(phi), z = halfT * cos(phi))
     const nxRaw = halfT * Math.sin(phi);
     const nzRaw = bulge * Math.cos(phi);
     const len = Math.hypot(nxRaw, nzRaw) || 1;
     const nx = nxRaw / len;
     const nz = nzRaw / len;
 
-    // Bottom vertex (v = 0)
     positions.push(x, -halfH, z);
     normals.push(nx, 0, nz);
     uvs.push(s, 0);
 
-    // Top vertex (v = 1)
     positions.push(x, halfH, z);
     normals.push(nx, 0, nz);
     uvs.push(s, 1);
@@ -70,7 +62,6 @@ function createCurvedSpineGeometries(
     const c = a + 1;
     const b = a + 2;
     const d = a + 3;
-    // CCW when viewed from +X (a=bottom-left, b=bottom-right, c=top-left, d=top-right)
     indices.push(a, b, d, a, d, c);
   }
 
@@ -86,12 +77,10 @@ function createCurvedSpineGeometries(
   outerGeometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   outerGeometry.setIndex(indices);
 
-  // Top & bottom closed caps of the curved spine
   const capPositions: number[] = [];
   const capNormals: number[] = [];
   const capIndices: number[] = [];
 
-  // Top cap (+Y normal)
   const topCenterIdx = 0;
   capPositions.push(halfW - 0.015, halfH, 0);
   capNormals.push(0, 1, 0);
@@ -108,7 +97,6 @@ function createCurvedSpineGeometries(
     capIndices.push(topCenterIdx, topCenterIdx + 1 + i, topCenterIdx + 2 + i);
   }
 
-  // Bottom cap (-Y normal)
   const botCenterIdx = capPositions.length / 3;
   capPositions.push(halfW - 0.015, -halfH, 0);
   capNormals.push(0, -1, 0);
@@ -139,10 +127,6 @@ function createCurvedSpineGeometries(
   return { outerGeometry, capsGeometry };
 }
 
-/**
- * Procedural softbox studio environment so the matte cloth, satin printed ink,
- * and curved black spine pick up natural physical reflections with zero network requests.
- */
 export function createStudioEnvironment(
   renderer: THREE.WebGLRenderer,
 ): THREE.Texture {
@@ -170,28 +154,24 @@ export function createStudioEnvironment(
     side: THREE.DoubleSide,
   });
 
-  // Main upper-left warm softbox
   const keyPanel = new THREE.Mesh(panelGeo, keyMat);
   keyPanel.position.set(-5.5, 5.2, 5.5);
   keyPanel.scale.set(6.5, 5.0, 1);
   keyPanel.lookAt(0, 0, 0);
   envScene.add(keyPanel);
 
-  // Cool right fill panel (highlights the curved spine)
   const fillPanel = new THREE.Mesh(panelGeo, fillMat);
   fillPanel.position.set(6.5, 1.8, 3.8);
   fillPanel.scale.set(4.5, 6.0, 1);
   fillPanel.lookAt(0, 0, 0);
   envScene.add(fillPanel);
 
-  // Back rim softbox (highlights back cross & spine bevel)
   const rimPanel = new THREE.Mesh(panelGeo, rimMat);
   rimPanel.position.set(2.5, 4.2, -6.5);
   rimPanel.scale.set(6.0, 4.5, 1);
   rimPanel.lookAt(0, 0, 0);
   envScene.add(rimPanel);
 
-  // Gentle floor bounce so lower cover and bottom edges never crush to pure black
   const bouncePanel = new THREE.Mesh(panelGeo, bounceMat);
   bouncePanel.position.set(0, -6, 1.5);
   bouncePanel.scale.set(10, 10, 1);
@@ -232,7 +212,6 @@ export function createSkillHunterBookRig(
   const bookGroup = new THREE.Group();
   root.add(bookGroup);
 
-  // Shared black cloth edge material
   const blackClothMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: BOOK_COLORS.bindingBlack,
@@ -241,7 +220,6 @@ export function createSkillHunterBookRig(
     }),
   );
 
-  // Inner endpaper material
   const endpaperMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: textures.endpaperMap,
@@ -250,7 +228,6 @@ export function createSkillHunterBookRig(
     }),
   );
 
-  // Front cover outer PBR material
   const frontOuterMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: textures.frontMap,
@@ -262,7 +239,6 @@ export function createSkillHunterBookRig(
     }),
   );
 
-  // Back cover outer PBR material
   const backOuterMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: textures.backMap,
@@ -274,7 +250,6 @@ export function createSkillHunterBookRig(
     }),
   );
 
-  // Spine outer PBR material
   const spineOuterMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: textures.spineMap,
@@ -286,7 +261,6 @@ export function createSkillHunterBookRig(
     }),
   );
 
-  // 1. Articulated Front Cover Board (hinged on the right +X spine)
   const frontCoverPivot = new THREE.Group();
   frontCoverPivot.position.set(
     width / 2,
@@ -299,29 +273,27 @@ export function createSkillHunterBookRig(
     new THREE.BoxGeometry(width, height, boardThickness),
   );
   const frontBoardMesh = new THREE.Mesh(boardGeo, [
-    blackClothMat, // +X
-    blackClothMat, // -X
-    blackClothMat, // +Y
-    blackClothMat, // -Y
-    frontOuterMat, // +Z (front cover artwork)
-    endpaperMat, // -Z (inside front cover)
+    blackClothMat,
+    blackClothMat,
+    blackClothMat,
+    blackClothMat,
+    frontOuterMat,
+    endpaperMat,
   ]);
   frontBoardMesh.position.set(-width / 2, 0, 0);
   frontCoverPivot.add(frontBoardMesh);
 
-  // 2. Fixed Back Cover Board
   const backBoardMesh = new THREE.Mesh(boardGeo, [
-    blackClothMat, // +X
-    blackClothMat, // -X
-    blackClothMat, // +Y
-    blackClothMat, // -Y
-    endpaperMat, // +Z (inside back cover)
-    backOuterMat, // -Z (back cover artwork)
+    blackClothMat,
+    blackClothMat,
+    blackClothMat,
+    blackClothMat,
+    endpaperMat,
+    backOuterMat,
   ]);
   backBoardMesh.position.set(0, 0, -thickness / 2 + boardThickness / 2);
   bookGroup.add(backBoardMesh);
 
-  // 3. Curved Hardcover Spine (+X)
   const { outerGeometry: spineGeo, capsGeometry: spineCapsGeo } =
     createCurvedSpineGeometries(width, height, thickness, spineBulge, 24);
   trackGeo(spineGeo);
@@ -333,7 +305,6 @@ export function createSkillHunterBookRig(
   const spineCapsMesh = new THREE.Mesh(spineCapsGeo, blackClothMat);
   bookGroup.add(spineCapsMesh);
 
-  // 4. Recessed Cream Paper Page Block
   const pageW = width - 0.072;
   const pageH = height - 0.092;
   const pageT = thickness - boardThickness * 2 + 0.008;
@@ -369,18 +340,16 @@ export function createSkillHunterBookRig(
 
   const pageBlockGeo = trackGeo(new THREE.BoxGeometry(pageW, pageH, pageT));
   const pageBlockMesh = new THREE.Mesh(pageBlockGeo, [
-    plainPaperMat, // +X (hidden inside spine)
-    pageForeMat, // -X (left fore-edge)
-    pageTopMat, // +Y (top head edge)
-    pageTopMat, // -Y (bottom tail edge)
-    firstPageMat, // +Z (first flyleaf visible when cover cracks open)
-    plainPaperMat, // -Z (last page)
+    plainPaperMat,
+    pageForeMat,
+    pageTopMat,
+    pageTopMat,
+    firstPageMat,
+    plainPaperMat,
   ]);
-  // Tucked slightly toward +X spine so overhanging cover lip shows on fore-edge, head, and tail
   pageBlockMesh.position.set(0.026, 0, 0);
   bookGroup.add(pageBlockMesh);
 
-  // 5. Woven Burgundy & Black Headband / Tailband at spine top & bottom
   const headbandGeo = trackGeo(
     new THREE.CylinderGeometry(
       0.022,
@@ -393,7 +362,6 @@ export function createSkillHunterBookRig(
       Math.PI,
     ),
   );
-  // Orient cylinder along Z axis (thickness) with curved arch facing +X
   headbandGeo.rotateX(Math.PI / 2);
 
   const headbandMat = trackMat(

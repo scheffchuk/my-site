@@ -29,12 +29,10 @@ const only = flag("only", "");
 const session = `hd-qa-${Date.now().toString(36)}`;
 
 const SHOTS = [
-  // 4 Wide Angles
   { id: "01-wide-doll", label: "01 Wide · The Doll & Moon", view: 1 },
   { id: "02-wide-workshop", label: "02 Wide · Workshop Interior", view: 0 },
   { id: "03-wide-field", label: "03 Wide · Flower Field", view: 2 },
   { id: "04-wide-overlook", label: "04 Wide · Graveyard Overlook", view: 3 },
-  // 6 Close-Up QA Angles
   {
     id: "05-closeup-workshop-facade",
     label: "05 Close-Up · Workshop Facade & Windows",
@@ -92,7 +90,6 @@ function resolveAgentBrowser() {
       ).trim();
       if (bin) return { cmd: bin, prefix: [] };
     } catch {
-      // fall through
     }
     return {
       cmd: "mise",
@@ -122,7 +119,6 @@ try {
   const qaUrl = baseUrl.includes("?") ? `${baseUrl}&qa=1` : `${baseUrl}?qa=1`;
   runAb(["open", qaUrl]);
 
-  // Wait for world ready and core GLBs loaded.
   const start = Date.now();
   while (Date.now() - start < 45000) {
     const st = evalJson("window.__dreamQA?.status() ?? null");
@@ -130,7 +126,6 @@ try {
     runAb(["wait", "600"]);
   }
 
-  // Lock adaptive quality off so software WebGL renders full visual fidelity.
   runAb([
     "eval",
     `window.__dreamQA?.configure({ adaptive: false, preset: ${JSON.stringify(preset)} })`,
@@ -158,7 +153,6 @@ try {
         `window.__dreamQA?.setPose(${JSON.stringify(shot.pos)}, ${JSON.stringify(shot.target)}, ${shot.fov})`,
       ]);
     }
-    // Let HD textures stream and temporal history settle.
     runAb(["wait", "1400"]);
     const filePath = path.join(outDir, `${shot.id}.png`);
     runAb(["screenshot", filePath]);
@@ -174,7 +168,6 @@ try {
     console.error("Browser errors:\n", errors);
   }
 
-  // Stitch a 2-column x 5-row labeled contact sheet at 640x360 per tile.
   const tileW = 640;
   const tileH = 360;
   const cols = 2;
@@ -222,6 +215,5 @@ try {
   try {
     runAb(["close"]);
   } catch {
-    // ignore close error
   }
 }

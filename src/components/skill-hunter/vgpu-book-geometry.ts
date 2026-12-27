@@ -13,10 +13,6 @@ interface RawMeshData {
   indices: Uint16Array<ArrayBuffer>;
 }
 
-/**
- * Helper to accumulate interleaved vertices:
- * position (3f) | normal (3f) | uv (2f) | tangent (4f) = 12 floats per vertex.
- */
 class MeshBuilder {
   private verts: number[] = [];
   private idxs: number[] = [];
@@ -48,7 +44,6 @@ class MeshBuilder {
     n: readonly [number, number, number],
     t: readonly [number, number, number, number],
   ) {
-    // WebGPU flipY=false: v=0 is top edge (tl, tr), v=1 is bottom edge (bl, br)
     const i0 = this.addVertex(
       bl[0],
       bl[1],
@@ -172,7 +167,6 @@ function buildBoxEdges(
     );
   }
   if (!skipFaces["-z"]) {
-    // Looking at -Z from -Z toward +Z: left is +X (spine), right is -X (fore-edge)
     b.addQuad(
       [x1, y0, z0],
       [x0, y0, z0],
@@ -193,7 +187,6 @@ function buildBoxEdges(
     );
   }
   if (!skipFaces["-x"]) {
-    // Looking at -X fore-edge from -X toward +X: left is -Z (back), right is +Z (front)
     b.addQuad(
       [x0, y0, z0],
       [x0, y0, z1],
@@ -204,7 +197,6 @@ function buildBoxEdges(
     );
   }
   if (!skipFaces["+y"]) {
-    // Top face (+Y): u along +X, v along +Z (back to front)
     b.addQuad(
       [x0, y1, z1],
       [x1, y1, z1],
@@ -245,21 +237,18 @@ function buildCurvedSpineRaw(
     const x = halfW + bulge * Math.sin(phi);
     const z = halfT * Math.cos(phi);
 
-    // Outward normal
     const nxRaw = halfT * Math.sin(phi);
     const nzRaw = bulge * Math.cos(phi);
     const nLen = Math.hypot(nxRaw, nzRaw) || 1;
     const nx = nxRaw / nLen;
     const nz = nzRaw / nLen;
 
-    // Tangent along +u (from front +Z toward back -Z)
     const txRaw = bulge * Math.cos(phi);
     const tzRaw = -halfT * Math.sin(phi);
     const tLen = Math.hypot(txRaw, tzRaw) || 1;
     const tx = txRaw / tLen;
     const tz = tzRaw / tLen;
 
-    // Bottom (v=1) and Top (v=0) for flipY=false upright text
     outer.addVertex(x, -halfH, z, nx, 0, nz, s, 1, tx, 0, tz, -1);
     outer.addVertex(x, halfH, z, nx, 0, nz, s, 0, tx, 0, tz, -1);
   }
@@ -272,7 +261,6 @@ function buildCurvedSpineRaw(
     outer.addTriangle(a, d, c);
   }
 
-  // Closed top & bottom spine caps
   const caps = new MeshBuilder();
   const topCenter = caps.addVertex(
     halfW - 0.015,
@@ -376,7 +364,6 @@ function buildHeadbandsRaw(
       const p1 = p0 + 1;
       const p2 = p0 + 2;
       const p3 = p0 + 3;
-      // CCW viewed from +X
       b.addTriangle(p1, p0, p2);
       b.addTriangle(p1, p2, p3);
     }
@@ -406,7 +393,6 @@ export function createVgpuBookGeometries(gpu: Gpu): VgpuBookGeometries {
   const { width, height, thickness, boardThickness, spineBulge } =
     VGPU_BOOK_DIMENSIONS;
 
-  // Front cover meshes are built in frontCoverPivot local space (hinge at x=0, cover extends to x=-width)
   const frontOuter = toVgpuGeometry(
     gpu,
     buildBoxEdges(-width / 2, 0, 0, width, height, boardThickness, {
@@ -438,7 +424,6 @@ export function createVgpuBookGeometries(gpu: Gpu): VgpuBookGeometries {
     "front-edges",
   );
 
-  // Back cover meshes live in bookGroup local space at z = -thickness/2 + boardThickness/2
   const backZ = -thickness / 2 + boardThickness / 2;
   const backOuter = toVgpuGeometry(
     gpu,
@@ -471,7 +456,6 @@ export function createVgpuBookGeometries(gpu: Gpu): VgpuBookGeometries {
     "back-edges",
   );
 
-  // Curved spine (+X)
   const spineRaw = buildCurvedSpineRaw(
     width,
     height,
@@ -482,7 +466,6 @@ export function createVgpuBookGeometries(gpu: Gpu): VgpuBookGeometries {
   const spineOuter = toVgpuGeometry(gpu, spineRaw.outer, "spine-outer");
   const spineCaps = toVgpuGeometry(gpu, spineRaw.caps, "spine-caps");
 
-  // Recessed cream page block
   const pageW = width - 0.072;
   const pageH = height - 0.092;
   const pageT = thickness - boardThickness * 2 + 0.008;
@@ -531,7 +514,6 @@ export function createVgpuBookGeometries(gpu: Gpu): VgpuBookGeometries {
     "page-rest",
   );
 
-  // Woven headband & tailband
   const headbands = toVgpuGeometry(
     gpu,
     buildHeadbandsRaw(width, pageH, pageT),

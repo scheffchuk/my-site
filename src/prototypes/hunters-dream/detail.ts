@@ -231,8 +231,6 @@ export function detailManager(
     const candidates: SectorInput[] = [];
     const newSectorNames: string[] = [];
     const registerUnbatched = (item: SectorInput, fixed: boolean) => {
-      // Prepare the enhanced shader even for surfaces outside the first view.
-      // update() selects Original when requested before any actual draws.
       item.mesh.material = item.next;
       const shadowCaster = isShadowCaster(item.old);
       if (shadowCaster) item.mesh.layers.enable(shadowLayer);
@@ -431,10 +429,7 @@ export function detailManager(
       });
     return job.pending;
   }
-  // A benchmark must see the same textures regardless of previous exploration.
   async function warmup(cancelled: () => boolean) {
-    // A stream may already be pending when the benchmark button is pressed.
-    // Await its existing promise as part of the same warmup.
     const queue = [...upgrades].filter(([, j]) => !j.texture && !j.failed);
     async function worker() {
       while (queue.length && !disposed && !cancelled()) {
@@ -458,9 +453,6 @@ export function detailManager(
     const tick = now - last > 400;
     if (tick) for (const job of upgrades.values()) job.distance = Infinity;
     const inner = room.distanceToPoint(camera.position);
-    // When safely inside the opaque Workshop walls, cull lower/side exterior
-    // sectors and flower chunks occluded by the hillside & masonry while keeping
-    // the sky, Moon, doorway steps, and tall canopies visible through openings.
     const deepInside =
       Math.abs(camera.position.x - 1.3) < 4.1 &&
       camera.position.z < -10.5 &&
@@ -476,8 +468,6 @@ export function detailManager(
       const dist = bounds.distanceToPoint(camera.position);
       const isSky =
         next.uniforms.kind.value > 0 && next.uniforms.kind.value <= 5;
-      // A bounding sphere covers a lot of empty space around long walls.
-      // Leave moving gates and offscreen shadow/probe casters to Three.js.
       const inView = !entry.fixed || frustum.intersectsBox(bounds);
       const visible =
         s.original ||
@@ -486,15 +476,12 @@ export function detailManager(
           !(!inside && !isSky && occludedFromRoom(bounds, dist)) &&
           (!plants || dist < s.foliage * 3.1 + 18));
       mesh.visible = visible;
-      // Layer 1 still contributes to reflections, but never to camera depth.
       mesh.layers.set(inView || s.original ? 0 : 1);
       if (entry.shadowCaster) {
         mesh.layers.enable(shadowLayer);
         if (inView && !plants) mesh.layers.enable(cameraDepthLayer);
       }
       mesh.material = s.original ? old : next;
-      // Draw nearby solid surfaces before distant alpha-tested vegetation.
-      // Transparent sky layers have their own ordering.
       if (!old.transparent)
         mesh.renderOrder = s.original
           ? 0

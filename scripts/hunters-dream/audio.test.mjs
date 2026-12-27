@@ -57,8 +57,6 @@ test("Footsteps v2 contains 38 distinct, padded 48 kHz mono takes", () => {
   assert.equal(offset, bank.length);
 });
 
-// Approximate a 44.1 kHz device so offsets and heel peaks cannot depend on
-// the original 48 kHz frame indices.
 const sampleRate = 44100;
 const samples = new Float32Array(26 * sampleRate);
 for (let i = 0; i < samples.length; i++) {
@@ -249,7 +247,6 @@ test("the Doll speaks greeting then church monologue, lowers just the score and 
   t.mock.timers.tick(2200);
   assert.equal(music.target, 1);
   assert.deepEqual(states, ["talk", "welcome", "desire", "talk"]);
-  // Second conversation plays the 8-line church/love monologue from one shared MP3.
   doll.interact();
   await setImmediate();
   assert.equal(fetchClip.mock.callCount(), 3);
@@ -272,7 +269,6 @@ test("the Doll speaks greeting then church monologue, lowers just the score and 
   t.mock.timers.tick(2050);
   assert.equal(music.target, 1);
   assert.equal(states.at(-1), "talk");
-  // Third conversation cycles back to the greeting without refetching any clip.
   doll.interact();
   await setImmediate();
   assert.equal(fetchClip.mock.callCount(), 3);
@@ -303,7 +299,6 @@ test("muting keeps subtitles, and a failed decode never blocks replay", async (t
     throw new Error("Unsupported audio");
   };
   audio.setEnabled(true);
-  // Second conversation (church monologue) fails decode once; subtitles still advance.
   doll.interact();
   await setImmediate();
   for (const ms of [2900, 2750, 3900, 3300, 2550, 1450, 1550, 2050]) {
@@ -322,7 +317,6 @@ test("muting keeps subtitles, and a failed decode never blocks replay", async (t
     "talk",
   ]);
   assert.equal(events.length, 0);
-  // Restoring decode lets the next conversation play audio normally.
   context.decodeAudioData = decode;
   doll.interact();
   await setImmediate();
@@ -569,9 +563,9 @@ test("crossing the gate in either direction leaves one second without music and 
   const walk = (x, z) => audio.update(false, true, pose(x, 35, z));
   audio.update(false, true, garden);
   audio.update(true, true, byFire);
-  walk(38, -28); // Upper path around the back of the field.
-  walk(13, 12); // Garden path on the near side of the wall.
-  walk(-3, 27.1); // The gate has started opening.
+  walk(38, -28);
+  walk(13, 12);
+  walk(-3, 27.1);
   walk(2.9, 27.1);
   assert.equal(hunter.src, undefined);
   assert.equal(dream.play.mock.callCount(), 1);
@@ -595,7 +589,7 @@ test("crossing the gate in either direction leaves one second without music and 
     t.mock.timers.tick(1000);
     assert.equal(from.paused, true);
     assert.equal(to.paused, true);
-    audio.unlock(); // Another step or key press must not shorten the gap.
+    audio.unlock();
     t.mock.timers.tick(999);
     assert.equal(to.paused, true);
     context.currentTime = start + 2;

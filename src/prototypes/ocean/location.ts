@@ -178,6 +178,5 @@ export function saveLocation(location: GeoLocation): void {
   try {
     localStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify(location));
   } catch {
-    // Ignore storage quota or private browsing errors
   }
 }

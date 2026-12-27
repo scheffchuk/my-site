@@ -1,7 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import * as THREE from "three";
+import {
+  type BookCanvasMountCallbacks,
+  useSkillHunterBookCanvas,
+} from "@/hooks/useSkillHunterBookCanvas";
 import { buildFrontCoverSvg } from "./book-artwork";
 import { createSkillHunterTextures } from "./book-textures";
 import {
@@ -13,11 +17,8 @@ import {
 export type BookViewAngle = "front" | "spine" | "back";
 
 const VIEW_TARGETS: Record<BookViewAngle, { rotY: number; rotX: number }> = {
-  // Iconic 3/4 view showing front cover + right-side black spine with 極
   front: { rotY: -0.34, rotX: 0.08 },
-  // Straight-on view of the spine
   spine: { rotY: -Math.PI / 2, rotX: 0.03 },
-  // Poised 3/4 view of the back cover showing Chrollo's inverted cross + spine on left
   back: { rotY: -Math.PI + 0.3, rotX: 0.06 },
 };
 
@@ -25,15 +26,10 @@ const DRAG_CLICK_THRESHOLD_PX = 6;
 const FRONT_SVG_DATA_URI = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(buildFrontCoverSvg())}`;
 
 interface SkillHunterBookProps {
-  /** Controlled target face angle ("front" | "spine" | "back"). */
   view?: BookViewAngle;
-  /** Incrementing token to force re-animating to the current view after a manual drag. */
   viewNonce?: number;
-  /** Called when the user clicks (not drags) the 3D book. */
   onOpen?: () => void;
-  /** Called when the user finishes a manual drag, reporting the nearest face. */
   onViewChange?: (face: BookViewAngle) => void;
-  /** Accessible label for the interactive 3D canvas button. */
   ariaLabel?: string;
   className?: string;
 }
@@ -45,10 +41,8 @@ function shortestAngleDelta(from: number, to: number): number {
 }
 
 function classifyFace(rotY: number): BookViewAngle {
-  // Normalize angle to (-PI, PI]
   let a = ((rotY + Math.PI) % (Math.PI * 2)) - Math.PI;
   if (a < -Math.PI) a += Math.PI * 2;
-  // Front faces viewer around 0, spine (+X) faces viewer around -PI/2, back faces viewer around ±PI
   if (Math.abs(a) < 0.95) return "front";
   if (a < -0.95 && a > -2.18) return "spine";
   return "back";
@@ -58,20 +52,11 @@ function mountWebGLBook(
   container: HTMLDivElement,
   canvas: HTMLCanvasElement,
   view: BookViewAngle,
-  callbacks: {
-    setWebglReady: (ready: boolean) => void;
-    setWebglFailed: (failed: boolean) => void;
-    setIsDragging: (dragging: boolean) => void;
-    onOpenRef: React.RefObject<(() => void) | undefined>;
-    onViewChangeRef: React.RefObject<((face: BookViewAngle) => void) | undefined>;
-    targetCommandRef: React.MutableRefObject<{
-      snapToView: (face: BookViewAngle) => void;
-    } | null>;
-  },
+  callbacks: BookCanvasMountCallbacks,
 ) {
   const {
-    setWebglReady,
-    setWebglFailed,
+    setReady: setWebglReady,
+    setFailed: setWebglFailed,
     setIsDragging,
     onOpenRef,
     onViewChangeRef,
@@ -128,7 +113,6 @@ function mountWebGLBook(
     camera.position.set(0, 0.08, 6.25);
     camera.lookAt(0, -0.02, 0);
 
-    // Subtle balanced studio lights complementing the PMREM softbox IBL
     const ambientLight = new THREE.AmbientLight("#f5ecec", 0.58);
     scene.add(ambientLight);
 
@@ -140,7 +124,6 @@ function mountWebGLBook(
     fillLight.position.set(4.2, 1.6, 3.0);
     scene.add(fillLight);
 
-    // Gallery rim lights so the matte black binding edges separate cleanly on dark backgrounds
     const rimLight = new THREE.DirectionalLight("#f7ece8", 1.35);
     rimLight.position.set(2.4, 3.2, -4.2);
     scene.add(rimLight);
@@ -149,7 +132,6 @@ function mountWebGLBook(
     leftRimLight.position.set(-3.6, 1.4, -3.2);
     scene.add(leftRimLight);
 
-    // Simulation state (mutated outside React for 60/120fps zero-re-render performance)
     const initial = VIEW_TARGETS[view];
     const sim = {
       rotY: initial.rotY,
@@ -202,7 +184,6 @@ function mountWebGLBook(
       let active = false;
 
       if (sim.mode === "spring") {
-        // Spring-damped orientation toward target angle
         const k = reducedMotion ? 260 : 140;
         const c = reducedMotion ? 32 : 20;
         const dy = sim.targetRotY - sim.rotY;
@@ -226,7 +207,6 @@ function mountWebGLBook(
           sim.velX = 0;
         }
       } else if (sim.mode === "coast") {
-        // Free angular momentum coasting after pointer release
         const damping = Math.exp(-5.8 * dt);
         sim.rotY += sim.velY * dt;
         sim.rotX = Math.max(-0.55, Math.min(0.55, sim.rotX + sim.velX * dt));
@@ -242,11 +222,9 @@ function mountWebGLBook(
           onViewChangeRef.current?.(classifyFace(sim.rotY));
         }
       } else {
-        // Active dragging keeps loop running smoothly
         active = true;
       }
 
-      // Hover cursor-tracking tilt (fine pointers only, disabled under reduced-motion)
       const desiredHoverY =
         allowHover && sim.hovering && sim.mode !== "drag"
           ? sim.hoverNx * 0.11
@@ -268,7 +246,6 @@ function mountWebGLBook(
         sim.hoverTiltX = desiredHoverX;
       }
 
-      // Gentle hover lift
       const desiredLift =
         allowHover && sim.hovering && sim.mode !== "drag" ? 0.065 : 0;
       sim.liftVel += ((desiredLift - sim.lift) * 165 - sim.liftVel * 22) * dt;
@@ -283,7 +260,6 @@ function mountWebGLBook(
         sim.liftVel = 0;
       }
 
-      // Subtle cover crack-open peek on hover when viewing the front cover
       const facingFront = Math.cos(sim.rotY) > 0.55;
       const desiredCover =
         allowHover && sim.hovering && sim.mode !== "drag" && facingFront
@@ -302,7 +278,6 @@ function mountWebGLBook(
         sim.coverVel = 0;
       }
 
-      // Tactile press scale feedback
       const desiredScale = sim.pressed && !reducedMotion ? 0.98 : 1;
       sim.pressVel +=
         ((desiredScale - sim.pressScale) * 280 - sim.pressVel * 28) * dt;
@@ -351,7 +326,6 @@ function mountWebGLBook(
       renderer.setPixelRatio(dpr);
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      // Fit the 2.5u tall book with crisp framing regardless of narrow vs wide aspect
       const fitDist = w / h < 0.82 ? 4.35 / (w / h) : 5.05;
       camera.position.z = Math.max(4.85, Math.min(6.1, fitDist));
       camera.updateProjectionMatrix();
@@ -377,7 +351,6 @@ function mountWebGLBook(
     );
     intersectionObserver.observe(container);
 
-    // Pointer drag & click interaction
     let activePointerId: number | null = null;
     let startX = 0;
     let startY = 0;
@@ -400,9 +373,7 @@ function mountWebGLBook(
       sim.velX = 0;
       try {
         canvas.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore if capture is unsupported
-      }
+      } catch {}
       kickLoop();
     };
 
@@ -432,7 +403,6 @@ function mountWebGLBook(
 
           sim.rotY += dRotY;
           sim.rotX = Math.max(-0.55, Math.min(0.55, sim.rotX + dRotX));
-          // Low-pass filtered angular velocity for smooth momentum coasting
           sim.velY = sim.velY * 0.35 + (dRotY / dt) * 0.65;
           sim.velX = sim.velX * 0.35 + (dRotX / dt) * 0.65;
           lastMoveTime = now;
@@ -454,14 +424,11 @@ function mountWebGLBook(
         if (canvas.hasPointerCapture(e.pointerId)) {
           canvas.releasePointerCapture(e.pointerId);
         }
-      } catch {
-        // Ignore
-      }
+      } catch {}
 
       if (movedBeyondClick) {
         setIsDragging(false);
         sim.mode = "coast";
-        // Clamp runaway flick velocity
         sim.velY = Math.max(-10, Math.min(10, sim.velY));
         sim.velX = Math.max(-4, Math.min(4, sim.velX));
         kickLoop();
@@ -551,42 +518,19 @@ export function SkillHunterBook({
   ariaLabel = "Skill Hunter 3D book",
   className = "",
 }: SkillHunterBookProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [webglReady, setWebglReady] = useState(false);
-  const [webglFailed, setWebglFailed] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
-
-  const onOpenRef = useRef(onOpen);
-  const onViewChangeRef = useRef(onViewChange);
-  const targetCommandRef = useRef<{
-    snapToView: (face: BookViewAngle) => void;
-  } | null>(null);
-
-  useEffect(() => {
-    onOpenRef.current = onOpen;
-    onViewChangeRef.current = onViewChange;
-  }, [onOpen, onViewChange]);
-
-  useEffect(() => {
-    targetCommandRef.current?.snapToView(view);
-  }, [view, viewNonce]);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    const canvas = canvasRef.current;
-    if (!container || !canvas) return;
-    return mountWebGLBook(container, canvas, view, {
-      setWebglReady,
-      setWebglFailed,
-      setIsDragging,
-      onOpenRef,
-      onViewChangeRef,
-      targetCommandRef,
-    });
-    // Initial view is read once on mount; subsequent view changes animate via targetCommandRef
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const {
+    containerRef,
+    canvasRef,
+    ready: webglReady,
+    failed: webglFailed,
+    isDragging,
+  } = useSkillHunterBookCanvas({
+    view,
+    viewNonce,
+    onOpen,
+    onViewChange,
+    mount: mountWebGLBook,
+  });
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Enter" || e.key === " ") {
@@ -609,17 +553,18 @@ export function SkillHunterBook({
         isDragging ? "cursor-grabbing" : "cursor-pointer"
       } ${className}`}
     >
-      {/* Crisp vector cover fallback shown during hydration or if WebGL is unavailable */}
       <div
         aria-hidden={webglReady && !webglFailed}
         className={`pointer-events-none absolute inset-0 flex items-center justify-center transition-opacity duration-200 ease-out ${
           webglReady && !webglFailed ? "opacity-0" : "opacity-100"
         }`}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <Image
           src={FRONT_SVG_DATA_URI}
           alt=""
+          width={620}
+          height={1000}
+          unoptimized
           className="h-[82%] w-auto rounded-[2px]"
           draggable={false}
         />

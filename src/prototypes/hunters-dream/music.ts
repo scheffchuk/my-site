@@ -10,18 +10,13 @@ type Player = {
   release?: () => void;
 };
 
-// The gate swings open seven metres before the crossing. Use the closed
-// hinges' line at the entrance and follow the curving stone wall uphill.
 function fieldDepth(x: number, z: number, gateX: number, gateZ: number) {
-  // Unit normal to the hinges at (3.31, 25.97) and (1.765, 29.11).
   const gate = (x - gateX) * 0.897 + (z - gateZ) * 0.441;
   const wallX =
     z > 23 ? 3.8 + (25 - z) * 2.8 : Math.min(20, 9.4 + (23 - z) * 0.7);
-  // The upper garden wraps around the field's far edge at z = -26.3.
   return Math.min(z >= 25 ? gate : x - wallX, z + 26.3, 42 - z, 66 - x);
 }
 
-// Reverse from the live level when the listener turns back mid-fade.
 function fade(gain: AudioParam, target: number, now: number) {
   const value = gain.value;
   gain.cancelScheduledValues(now);
@@ -42,7 +37,6 @@ export function createScore(
 
   function locate(x: number, z: number) {
     const depth = fieldDepth(x, z, gateX, gateZ);
-    // Leave a half-step of clearance on each side for the walking camera.
     const inside = depth > (graveyard ? -0.45 : 0.45);
     if (inside === graveyard) return false;
     graveyard = inside;
@@ -64,7 +58,6 @@ export function createScore(
       return;
     }
 
-    // Hold the incoming cue at its playhead through the fade and the gap.
     next.track.pause();
     fade(previous.gain, 0, ctx.currentTime);
     transitionTimer = setTimeout(() => {
@@ -94,12 +87,10 @@ export function createScore(
           gain: level.gain,
           release: streamMusic(track, resolveUrl(url)),
         };
-        // Wait for actual audio, including when a range fails over to native playback.
         track.onplaying = () => transition(voice, ctx);
         players.set(url, voice);
         player = voice;
       } catch {
-        // An unavailable media source must leave the rest of the mix usable.
         return;
       }
     }
@@ -114,7 +105,6 @@ export function createScore(
         transition(player, ctx);
       }
     }
-    // Gestures can retry blocked playback, but must never skip the gap.
     if (transitionTimer === undefined && player.track.paused)
       void player.track.play().catch(() => {});
   }
@@ -143,8 +133,6 @@ export function createScore(
   return { locate, play, pause, dispose };
 }
 
-// Native audio can buffer almost the entire track on entry. Feed the same
-// fragmented M4A to the browser a few seconds ahead of the listener instead.
 export function streamMusic(track: HTMLAudioElement, url: string) {
   if (!window.MediaSource?.isTypeSupported(codec)) {
     track.src = url;
@@ -152,7 +140,6 @@ export function streamMusic(track: HTMLAudioElement, url: string) {
   }
 
   const source = new window.MediaSource();
-  // react-doctor-disable-next-line react-doctor/no-create-object-url-without-revoke -- revoked asynchronously on MediaSource sourceopen and in release() on fallback/dispose
   const src = URL.createObjectURL(source);
   const controller = new AbortController();
   const { signal } = controller;
@@ -195,8 +182,6 @@ export function streamMusic(track: HTMLAudioElement, url: string) {
       if (track.paused || ahead > refillSeconds) return;
 
       loading = true;
-      // A 128 KiB range holds the opening six-second fragment. Use that
-      // shorter request whenever less than nine seconds remain in reserve.
       const length = ahead < 9 ? 128 * 1024 : 256 * 1024;
       const end = Math.min(size, offset + length) - 1;
       const response = await fetch(url, {

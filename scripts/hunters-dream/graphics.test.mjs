@@ -25,7 +25,6 @@ test("tier budgets allow native 4K, preserve scale and cap interactive Original"
   assert.equal(ratio(1920, 1080, 1), Math.sqrt(1_500_000 / (1920 * 1080)));
   settings.scale = 0.8;
   assert.equal(ratio(320, 640, 3), 1.6);
-  // With temporal upscaling active, output canvas stays full-res while scale applies to sceneRenderSize.
   assert.equal(drawingPixelRatio(settings, 320, 640, 3, false, true), 2);
   settings.original = true;
   assert.equal(
@@ -36,25 +35,20 @@ test("tier budgets allow native 4K, preserve scale and cap interactive Original"
 
 test("sceneRenderSize engages TAAU on High at 4K and respects scale while staying 1:1 below 1440p or without TAA", () => {
   const high = defaults("high");
-  // High at 1080p and 1440p stays 1:1 native
   assert.deepEqual(sceneRenderSize(1920, 1080, high, true), [1920, 1080]);
   assert.deepEqual(sceneRenderSize(2560, 1440, high, true), [2560, 1440]);
-  // High at 4K renders 3D internally around ~4.1 MP (~70% linear) for 4K TAAU output
   const [hw, hh] = sceneRenderSize(3840, 2160, high, true);
   assert.ok(hw < 3840 && hh < 2160);
   assert.ok(hw >= 2680 && hw <= 2720);
   assert.ok(hh >= 1508 && hh <= 1530);
   assert.ok(Math.abs(hw / hh - 16 / 9) < 0.01);
-  // Without TAA active, render size stays 1:1 with output
   assert.deepEqual(sceneRenderSize(3840, 2160, high, false), [3840, 2160]);
 
-  // Cinematic stays native 4K at scale = 1, and upscales cleanly when scale < 1
   const cine = defaults("cinematic");
   assert.deepEqual(sceneRenderSize(3840, 2160, cine, true), [3840, 2160]);
   cine.scale = 0.75;
   assert.deepEqual(sceneRenderSize(3840, 2160, cine, true), [2880, 1620]);
 
-  // Balanced at 1080p stays 1:1 at scale = 1, and upscales internally when scale < 1
   const bal = defaults("balanced");
   assert.deepEqual(sceneRenderSize(1920, 1080, bal, true), [1920, 1080]);
   bal.scale = 0.8;
@@ -181,7 +175,6 @@ test("detectDefaultPreset assigns Apple Silicon models and masked Safari Apple G
     ),
     "cinematic",
   );
-  // Safari masks renderer to "Apple GPU"
   assert.equal(
     desktop("Apple GPU", { hardwareConcurrency: 8, deviceMemory: undefined }),
     "balanced",
@@ -201,7 +194,6 @@ test("detectDefaultPreset assigns Apple Silicon models and masked Safari Apple G
 });
 
 test("detectDefaultPreset classifies NVIDIA, AMD, Intel and unknown desktop GPUs", () => {
-  // Flagship desktop GPUs -> cinematic
   for (const adapter of [
     "ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 (0x00002684) Direct3D11 vs_5_0 ps_5_0, D3D11)",
     "NVIDIA GeForce RTX 5080/PCIe/SSE2",
@@ -215,7 +207,6 @@ test("detectDefaultPreset classifies NVIDIA, AMD, Intel and unknown desktop GPUs
     assert.equal(desktop(adapter), "cinematic", adapter);
   }
 
-  // Mid/high discrete & laptop flagships -> high
   for (const adapter of [
     "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Laptop GPU Direct3D11)",
     "ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 Laptop GPU Direct3D11)",
@@ -234,7 +225,6 @@ test("detectDefaultPreset classifies NVIDIA, AMD, Intel and unknown desktop GPUs
     assert.equal(desktop(adapter), "high", adapter);
   }
 
-  // Standard / modern integrated / entry discrete / unknown -> balanced
   for (const adapter of [
     "ANGLE (NVIDIA, NVIDIA GeForce RTX 3050 Laptop GPU Direct3D11)",
     "ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU Direct3D11)",

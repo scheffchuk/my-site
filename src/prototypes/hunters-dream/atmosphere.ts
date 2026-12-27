@@ -5,8 +5,6 @@ import type { Settings } from "./graphics";
 export function atmosphere(scene: T.Scene, light: Lighting) {
   const group = new T.Group();
   const sheets: T.Mesh<T.InstancedBufferGeometry, T.ShaderMaterial>[] = [];
-  // Billboard instances share geometry for lantern glows/cores, drifting dust
-  // motes, and the Workshop fireplace hearth.
   function layer(type: number, points: number[][]) {
     const geo = new T.InstancedBufferGeometry();
     const plane = new T.PlaneGeometry(1, 1);
@@ -116,7 +114,6 @@ export function atmosphere(scene: T.Scene, light: Lighting) {
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const batch = (n: number, f: (i: number) => number[]) =>
     Array.from({ length: n }, (_, i) => f(i));
-  // Centres of the eight window cutouts in the Blender lamp meshes.
   const lamps = [
     [-17.378, 38.263, 8.906],
     [-9.972, 38.285, -11.082],
@@ -149,7 +146,6 @@ export function atmosphere(scene: T.Scene, light: Lighting) {
     5,
     lamps.map((p) => [...p, 0.135]),
   );
-  // Workshop fireplace hearth: warm glow halo, dancing brazier flames, and rising embers.
   layer(6, [
     [4.88, 44.08, -18.38, 0.85],
     [4.92, 44.04, -18.56, 0.62],

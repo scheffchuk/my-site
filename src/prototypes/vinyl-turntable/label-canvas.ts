@@ -97,7 +97,6 @@ function getDistressMask(): HTMLCanvasElement {
 
   const rand = createSeededRng(13);
 
-  // Uneven press density noise + pinholes baked into a single ImageData buffer
   const img = ctx.createImageData(LABEL_SIZE, LABEL_SIZE);
   const px = img.data;
   for (let i = 0; i < 4200; i++) {
@@ -147,7 +146,6 @@ function generatePaperStock(): HTMLCanvasElement {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
 
-  // Multi-scale mottled paper stock
   ctx.globalCompositeOperation = "overlay";
   for (const [size, alpha] of [
     [5, 0.34],
@@ -158,7 +156,6 @@ function generatePaperStock(): HTMLCanvasElement {
     drawBleedTexture(ctx, buildNoisePatch(size, rand, false));
   }
 
-  // Fine tactile paper grain tiled via overlay (avoids GPU->CPU getImageData readback)
   const grainPattern = ctx.createPattern(getGrainTile(rand), "repeat");
   if (grainPattern) {
     ctx.globalAlpha = 0.45;
@@ -166,7 +163,6 @@ function generatePaperStock(): HTMLCanvasElement {
     ctx.fillRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
   }
 
-  // Organic curved paper fibres
   ctx.globalCompositeOperation = "source-over";
   ctx.globalAlpha = 1;
   ctx.lineWidth = 1;
@@ -206,7 +202,6 @@ function generatePaperStock(): HTMLCanvasElement {
   }
   ctx.stroke();
 
-  // Rim darkening & spindle center scuffing
   let grad = ctx.createRadialGradient(
     CENTER,
     CENTER,
@@ -244,7 +239,6 @@ function generatePaperStock(): HTMLCanvasElement {
     ctx.stroke();
   }
 
-  // Sleeve ring wear
   for (let i = 0; i < 28; i++) {
     const a = rand() * TAU;
     const r = 175 + rand() * 325;
@@ -255,7 +249,6 @@ function generatePaperStock(): HTMLCanvasElement {
     ctx.stroke();
   }
 
-  // Subtle warm foxing specks
   for (let i = 0; i < 65; i++) {
     const px0 = rand() * LOGICAL_SIZE;
     const py0 = rand() * LOGICAL_SIZE;
@@ -267,7 +260,6 @@ function generatePaperStock(): HTMLCanvasElement {
     ctx.fillRect(px0 - rad, py0 - rad, rad * 2, rad * 2);
   }
 
-  // Compensate for bright studio key light and shader squaring
   ctx.globalCompositeOperation = "multiply";
   const mult = Math.round(PAPER_MULTIPLY * 255);
   ctx.fillStyle = `rgb(${mult},${mult},${mult})`;
@@ -301,12 +293,10 @@ function drawBottomArcText(
   });
 }
 
-// Original geometric vinyl-spindle / stylus emblem centered around the spindle
 function drawStudioCrest(ctx: CanvasRenderingContext2D): void {
   ctx.save();
   ctx.translate(CENTER, CENTER);
 
-  // Outer concentric precision arc pair
   ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.arc(0, 0, 128, -Math.PI * 0.88, -Math.PI * 0.12);
@@ -317,7 +307,6 @@ function drawStudioCrest(ctx: CanvasRenderingContext2D): void {
   ctx.arc(0, 0, 104, -Math.PI * 0.84, -Math.PI * 0.16);
   ctx.stroke();
 
-  // Stylus diamond beacon above spindle
   ctx.beginPath();
   ctx.moveTo(0, -158);
   ctx.lineTo(24, -124);
@@ -326,7 +315,6 @@ function drawStudioCrest(ctx: CanvasRenderingContext2D): void {
   ctx.closePath();
   ctx.fill();
 
-  // Horizontal balance ticks flanking spindle
   ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.moveTo(-170, 0);
@@ -351,7 +339,6 @@ export function renderLabelCanvas(
   if (!ctx) return canvas;
   ctx.drawImage(cachedPaperStock, 0, 0);
 
-  // Separate ink layer so paper wear can distress only the ink
   const inkLayer = createSquareCanvas();
   const ink = inkLayer.getContext("2d");
   if (!ink) return canvas;
@@ -363,7 +350,6 @@ export function renderLabelCanvas(
   ink.textAlign = "center";
   ink.textBaseline = "middle";
 
-  // Double perimeter hairline rules
   ink.lineWidth = 3;
   ink.beginPath();
   ink.arc(CENTER, CENTER, 489, 0, TAU);
@@ -408,14 +394,12 @@ export function renderLabelCanvas(
   );
   ink.restore();
 
-  // Distress ink in a single cached compositing pass
   ink.globalCompositeOperation = "destination-out";
   ink.drawImage(getDistressMask(), 0, 0);
 
   ctx.globalAlpha = 0.95;
   ctx.drawImage(inkLayer, 0, 0);
 
-  // Subtle embossed pressing ring around spindle
   ctx.save();
   ctx.scale(LABEL_SCALE, LABEL_SCALE);
   ctx.globalAlpha = 1;

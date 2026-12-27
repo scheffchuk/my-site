@@ -43,8 +43,6 @@ export function RecordShelfPopover({
 
   return (
     <div className={styles.topControls}>
-      {/* Kept outside PopoverContent so closing/blurring the popover while the OS
-          file dialog is open never unmounts the input before onChange fires. */}
       <input
         ref={fileInputRef}
         type="file"

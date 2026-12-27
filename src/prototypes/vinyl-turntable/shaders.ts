@@ -10,7 +10,7 @@ const STRIP_LIGHT_DIR = vecNormalize([-0.92, -0.1, 0.38]);
 const toGlslVec3 = (v: readonly [number, number, number]) =>
   `vec3(${v.map((c) => c.toFixed(5)).join(", ")})`;
 
-export const DISC_VERTEX_SHADER = /* glsl */ `
+export const DISC_VERTEX_SHADER =  `
 #include <common>
 #include <shadowmap_pars_vertex>
 
@@ -55,7 +55,7 @@ void main() {
 }
 `;
 
-export const DISC_FRAGMENT_SHADER = /* glsl */ `
+export const DISC_FRAGMENT_SHADER =  `
 #include <common>
 #include <packing>
 #include <lights_pars_begin>
@@ -355,7 +355,6 @@ void main() {
 }
 `;
 
-// Procedural studio softbox HDRI baked via PMREMGenerator directly in Z-up space
 export function buildStudioEnvironment(
   renderer: THREE.WebGLRenderer,
   isLight: boolean,
@@ -413,8 +412,6 @@ export function buildStudioEnvironment(
   return renderTarget.texture;
 }
 
-// 4-row Technics optical 60 Hz strobe-lock platter rim
-// Row 1 (0% nominal 33 1/3 RPM) has 216 dots -> exact 2 dots/frame at 60 Hz (optically freezes at 0% pitch)
 export function createStrobeRimTextures(maxAnisotropy: number): {
   map: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
@@ -445,12 +442,10 @@ export function createStrobeRimTextures(maxAnisotropy: number): {
   bCtx.fillStyle = "rgb(32, 32, 32)";
   bCtx.fillRect(0, 0, width, height);
 
-  // Calibrated for 60 Hz strobe lock: -3.3%, 0% (large), +3.3%, +6.0%
   const dotCounts = [223, 216, 209, 204] as const;
   const rowHeight = height / 4;
   const aspectCorrection = width / (Math.PI * 2 * 0.1645) / (height / 0.0125);
 
-  // Pre-render bump dot stamps once per size instead of 852 radial gradient allocations
   const makeBumpStamp = (radiusX: number, radiusY: number) => {
     const rx = radiusX * 1.12;
     const ry = radiusY * 1.12;
@@ -533,7 +528,6 @@ export function createStrobeRimTextures(maxAnisotropy: number): {
   };
 }
 
-// Top deck plate ambient occlusion (platter well + tonearm base) + fine micro-bead texture
 export function createDeckPlateTextures(maxAnisotropy: number): {
   aoMap: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
@@ -617,8 +611,6 @@ export function createDeckPlateTextures(maxAnisotropy: number): {
   return { aoMap, bumpMap };
 }
 
-// High-DPI white silkscreen decal texture mapped onto top plate [-0.183..0.268, -0.188..0.188]
-// Material color dynamically tints ink to titanium white on dark finishes or charcoal on light finishes
 export function createDeckSilkscreenTexture(
   maxAnisotropy: number,
 ): THREE.CanvasTexture {
@@ -646,17 +638,14 @@ export function createDeckSilkscreenTexture(
   const sans = '"Helvetica Neue", Helvetica, Arial, sans-serif';
   const mono = "ui-monospace, SFMono-Regular, Menlo, monospace";
 
-  // Start / Stop label above the start button (-0.139..-0.097, -0.184..-0.158)
   ctx.textAlign = "center";
   ctx.font = `600 22px ${sans}`;
   ctx.fillText("START · STOP", toX(-0.118), toY(-0.149));
 
-  // Speed selector legends above 33 & 45 buttons
   ctx.font = `700 21px ${mono}`;
   ctx.fillText("33", toX(-0.077), toY(-0.167));
   ctx.fillText("45", toX(-0.049), toY(-0.167));
 
-  // Strobe illuminator pitch reference legend (open left margin above strobe tower)
   ctx.textAlign = "left";
   ctx.font = `600 15px ${mono}`;
   ctx.fillText("STROBE", toX(-0.175), toY(-0.088));
@@ -676,7 +665,6 @@ export function createDeckSilkscreenTexture(
     ctx.fillText(label, lx + 14, ly);
   });
 
-  // Pitch fader track scale (slot x: 0.2385..0.2495, y: -0.17..-0.05, center y = -0.11)
   ctx.textAlign = "center";
   ctx.font = `600 18px ${sans}`;
   ctx.fillText("PITCH", toX(0.244), toY(-0.036));
@@ -685,19 +673,16 @@ export function createDeckSilkscreenTexture(
   ctx.fillText("+8%", toX(0.244), toY(-0.177));
 
   for (let i = -8; i <= 8; i++) {
-    // Top of slot (-0.06) = -8%, center (-0.11) = 0%, bottom (-0.16) = +8%
     const ty = toY(-0.11 - (i / 8) * 0.05);
     const isMajor = i % 4 === 0;
     const isZero = i === 0;
     const tickLen = isZero ? 0.0085 : isMajor ? 0.0065 : 0.0038;
 
     ctx.lineWidth = isZero ? 3.2 : isMajor ? 2.2 : 1.4;
-    // Left side ticks
     ctx.beginPath();
     ctx.moveTo(toX(0.2365), ty);
     ctx.lineTo(toX(0.2365 - tickLen), ty);
     ctx.stroke();
-    // Right side ticks
     ctx.beginPath();
     ctx.moveTo(toX(0.2515), ty);
     ctx.lineTo(toX(0.2515 + tickLen), ty);
@@ -711,12 +696,10 @@ export function createDeckSilkscreenTexture(
     }
   }
 
-  // Quartz lock legend beside the green center LED (x = 0.229, y = -0.11)
   ctx.textAlign = "right";
   ctx.font = `600 14px ${sans}`;
   ctx.fillText("QUARTZ", toX(0.223), toY(-0.098));
 
-  // Anti-skate scale ticks around anti-skate dial (PIVOT_X + 0.047, PIVOT_Y + 0.012)
   const asX = toX(PIVOT_X + 0.047);
   const asY = toY(PIVOT_Y + 0.012);
   const asR = 0.0135 * scale;
@@ -742,7 +725,6 @@ export function createDeckSilkscreenTexture(
   ctx.font = `600 12px ${sans}`;
   ctx.fillText("ANTI-SKATE", asX, asY + asR + 28);
 
-  // Subtle model badge in front-right clean zone
   ctx.textAlign = "right";
   ctx.font = `700 22px ${sans}`;
   ctx.fillText("SH-1200 MK2", toX(0.214), toY(-0.166));
@@ -756,7 +738,6 @@ export function createDeckSilkscreenTexture(
   return tex;
 }
 
-// Radial lathe-brushed aluminum texture for platter top & spindle
 export function createRadialBrushedTexture(
   maxAnisotropy: number,
 ): THREE.CanvasTexture {
@@ -791,7 +772,6 @@ export function createRadialBrushedTexture(
   return tex;
 }
 
-// Soft grounded contact shadow plane texture (1.0m × 1.0m centered on plinth at x=0.0425, y=0)
 export function createTableContactAoTexture(
   maxAnisotropy: number,
 ): THREE.CanvasTexture {
@@ -809,8 +789,6 @@ export function createTableContactAoTexture(
   const y0 = (size - h) / 2;
   const off = size * 2;
 
-  // Cast soft shadows via shadowBlur off-canvas (avoids slow CPU ctx.filter blur on Safari/WebKit).
-  // Canvas shadowBlur is ~2x Gaussian sigma, so 38/14 at 256px matches the prior blur(38px)/blur(14px) at 512px.
   ctx.save();
   ctx.fillStyle = "#000000";
   ctx.shadowColor = "rgba(0, 0, 0, 0.24)";

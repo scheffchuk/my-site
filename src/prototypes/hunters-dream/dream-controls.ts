@@ -36,8 +36,11 @@ export function createDreamKeyHandler(refs: DreamControlRefs) {
       refs.show((v) => !v);
       return;
     }
+    if (code === "Escape") {
+      refs.show(false);
+      return;
+    }
     if (e.target instanceof HTMLElement && e.target.closest("aside")) return;
-    if (code === "Escape") refs.show(false);
     if (code === "KeyH") refs.hide((on) => !on);
   };
 }

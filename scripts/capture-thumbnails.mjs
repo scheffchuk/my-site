@@ -153,7 +153,6 @@ async function main() {
     try {
       runAgentBrowser(bin, session, ["close"]);
     } catch {
-      // Session may already be closed if startup failed
     }
   }
 }

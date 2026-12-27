@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -50,29 +51,35 @@ export function GuestbookBoard() {
       <Polaroid src="/pepper.png" alt={t("alt.pepper")} />
 
       <Sticker initialX={110} initialY={300}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <Image
           src="/envelope.png"
           alt={t("alt.envelope")}
-          className="w-48 drop-shadow-md"
+          width={1920}
+          height={2520}
+          sizes="192px"
+          className="h-auto w-48 drop-shadow-md"
           draggable={false}
         />
       </Sticker>
       <Sticker initialX={100} initialY={310}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <Image
           src="/letter.png"
           alt={t("alt.letter")}
-          className="w-36 drop-shadow-md"
+          width={1465}
+          height={2308}
+          sizes="144px"
+          className="h-auto w-36 drop-shadow-md"
           draggable={false}
         />
       </Sticker>
       <Sticker initialX={420} initialY={380}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <Image
           src="/just-javascript-certificate.jpg"
           alt={t("alt.certificate")}
-          className="w-64 rounded-sm drop-shadow-md"
+          width={1156}
+          height={809}
+          sizes="256px"
+          className="h-auto w-64 rounded-sm drop-shadow-md"
           draggable={false}
         />
       </Sticker>

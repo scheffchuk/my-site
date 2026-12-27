@@ -43,7 +43,6 @@ export async function generateMetadata({
   const prototype = getPrototypeBySlug(slug);
 
   if (!prototype || prototype.metadata.private) {
-    // Not indexable: no canonical or alternates.
     return {
       title: prototype
         ? t("prototypeTitle", { title: prototype.metadata.title })

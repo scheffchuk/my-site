@@ -19,8 +19,6 @@ export const OCEAN_LOOP_SECONDS = 10.0;
 export const OCEAN_LOOP_MS = 10_000;
 export const OCEAN_GRAVITY = 9.81;
 
-// Three incommensurate band-limited FFT cascades for WebGPU (metres):
-// 1000 m swell (no horizon tiling), 120 m medium waves, 15 m short ripples.
 export const OCEAN_PATCH_SIZES: readonly [number, number, number] = [
   1000.0, 120.0, 15.0,
 ];
@@ -42,8 +40,6 @@ export const OCEAN_BAND_EDGES: readonly [number, number, number, number] = [
   Number.POSITIVE_INFINITY,
 ];
 
-// Analytical per-axis slope variance E[(dY/dx)^2 + (dY/dz)^2] / 2 for each cascade,
-// mirroring spectrum-init.wgsl so faded cascades fold cleanly into microfacet roughness.
 export function computeOceanSlopeVariance(
   windScale: number,
   heightScaleFactor: number,
@@ -111,7 +107,6 @@ export function computeOceanSlopeVariance(
   return out;
 }
 
-// Legacy 2-cascade specs retained for WebGL CPU fallback
 export const OCEAN_CASCADES: readonly [OceanCascadeSpec, OceanCascadeSpec] = [
   {
     domainLength: 180.0,
@@ -168,7 +163,6 @@ export const OCEAN_CAMERA_PRESETS: Record<
   },
 };
 
-// Default sun direction matches (0.24, 0.182, 0.9535) normalized
 const DEFAULT_SUN_ELEVATION_DEG = 10.5;
 const DEFAULT_SUN_AZIMUTH_DEG = 14.13;
 
@@ -239,7 +233,6 @@ function dateForLocalSolarHour(
   location: GeoLocation,
   localHour: number,
 ): Date {
-  // Compute UTC midnight for reference date, then apply approximate solar zone offset
   const baseUtc = Date.UTC(
     referenceDate.getUTCFullYear(),
     referenceDate.getUTCMonth(),
@@ -252,7 +245,6 @@ function dateForLocalSolarHour(
   return new Date(baseUtc + utcHours * 3600 * 1000);
 }
 
-// Memoize best-night / sunset search by rounded location & UTC day so per-frame resolve is O(1)
 let cachedSearchKey = "";
 let cachedNightDate = new Date();
 let cachedSunsetDate = new Date();
@@ -297,7 +289,6 @@ export function resolveOceanSky(
     (((celestial.defaultHeadingDeg + knobs.headingOffset) % 360) + 360) % 360;
   const headingRad = (headingDeg * Math.PI) / 180;
 
-  // Exposure: night/twilight uses dark-adapted AgX exposure; day adapts gently to sun elevation
   const exposureMultiplier = knobs.exposure / 1.1;
   const daySunSin = Math.max(
     0.02,
@@ -308,7 +299,6 @@ export function resolveOceanSky(
     ? celestial.adaptedExposure * exposureMultiplier
     : dayAdapted * exposureMultiplier;
 
-  // Cloudless Night preserves the clear starfield unless user explicitly boosts clouds above default
   const cloudCoverage =
     effectiveMode === "night"
       ? Math.max(0, (knobs.clouds - 0.42) * 1.4)

@@ -80,7 +80,6 @@ test("the baked masks match the browser texture formats and parallax inputs", ()
   const byName = new Map();
   for (const e of entries) {
     assert.equal(e.format, "webp");
-    // Verify RIFF....WEBP header on every packed mask frame.
     assert.equal(new TextDecoder().decode(e.bytes.subarray(0, 4)), "RIFF");
     assert.equal(new TextDecoder().decode(e.bytes.subarray(8, 12)), "WEBP");
     for (const name of e.names) byName.set(name, e);
@@ -92,7 +91,6 @@ test("the baked masks match the browser texture formats and parallax inputs", ()
   assert.equal(byName.get("Moon"), undefined);
   assert.throws(() => inspectFinishes(data.slice(0, -1)), /Malformed/);
 
-  // Legacy v1 raw buffers remain supported synchronously by bindFinishes.
   const header = new TextEncoder().encode(
     JSON.stringify([
       {
@@ -242,7 +240,6 @@ test("temporalResolve supports TAAU upscaling into a full-resolution 4K history 
   }
   assert.equal(jitters.size, 16);
 
-  // Changing internal render resolution resets history cleanly even at the same 4K output
   source.setSize(3840, 2160);
   resolve.begin(lens, 3840, 2160);
   resolve.finish(lens, (material, target) => {
@@ -517,7 +514,6 @@ test("cachedFetch stores responses in a versioned Cache API bucket and purges st
     );
     assert.equal(networkCalls, 1);
 
-    // Falls back gracefully when Cache API is unavailable.
     globalThis.caches = undefined;
     const r3 = await cachedFetch("/prototypes/hunters-dream/ground.bin");
     assert.equal(
@@ -578,16 +574,16 @@ test("plant sway weights anchor roots at zero and flex smoothly toward tips", ()
       new Float32Array([
         0,
         -0.1,
-        0, // root in soil
+        0,
         0,
         0.4,
-        0, // mid-stem
+        0,
         0,
         0.9,
-        0, // stem top
+        0,
         0,
         0.9,
-        0, // coincident petal base
+        0,
       ]),
       3,
     ),
@@ -599,7 +595,6 @@ test("plant sway weights anchor roots at zero and flex smoothly toward tips", ()
   assert.equal(fw.getX(2), fw.getX(3));
   assert.ok(fw.getX(2) > 0.95);
 
-  // Two components: one upright weed and one hanging vine (darker AO at top).
   const foliage = new T.BufferGeometry();
   foliage.setAttribute(
     "position",
@@ -613,7 +608,7 @@ test("plant sway weights anchor roots at zero and flex smoothly toward tips", ()
         0,
         0,
         0.8,
-        0, // upright plant
+        0,
         2,
         0,
         0,
@@ -622,7 +617,7 @@ test("plant sway weights anchor roots at zero and flex smoothly toward tips", ()
         0,
         2,
         1.0,
-        0, // hanging vine
+        0,
       ]),
       3,
     ),
@@ -642,7 +637,7 @@ test("plant sway weights anchor roots at zero and flex smoothly toward tips", ()
         0.95,
         1,
         0,
-        1, // upright: dark base, bright top
+        1,
         0.95,
         1,
         0,
@@ -654,7 +649,7 @@ test("plant sway weights anchor roots at zero and flex smoothly toward tips", ()
         0.35,
         1,
         0,
-        1, // hanging: bright tip, dark top anchor
+        1,
       ]),
       4,
     ),
@@ -669,7 +664,6 @@ test("plant sway weights anchor roots at zero and flex smoothly toward tips", ()
   assert.equal(mw.getX(5), 0);
   assert.ok(mw.getX(3) > 0.4 && mw.getX(3) <= 0.551);
 
-  // Bushes anchor each leaf card at its branch-side vertex near the core.
   const bush = new T.BufferGeometry();
   bush.setAttribute(
     "position",
@@ -688,7 +682,6 @@ test("plant sway weights anchor roots at zero and flex smoothly toward tips", ()
   assert.equal(bw.getX(3), 0);
   assert.ok(bw.getX(2) > 0 && bw.getX(2) <= 0.361);
 
-  // Tree Leaves stay subtle so leaf clusters never drift off twigs.
   const leaves = new T.BufferGeometry();
   leaves.setAttribute(
     "position",

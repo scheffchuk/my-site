@@ -12,12 +12,10 @@ import type {
 
 export const TAU = Math.PI * 2;
 
-// Nominal 33 1/3 RPM cutting rate
 const RPM_33 = 100 / 3;
 export const OMEGA_33 = (TAU * RPM_33) / 60;
 export const REV_DURATION_S = 60 / RPM_33;
 
-// Standard 12-inch LP radii (metres)
 export const DISC_RADIUS = 0.1508;
 export const LEADIN_RADIUS = 0.149;
 export const PROGRAM_OUTER_RADIUS = 0.1463;
@@ -25,12 +23,10 @@ export const PROGRAM_INNER_RADIUS = 0.0603;
 export const LOCK_GROOVE_RADIUS = 0.0532;
 export const LABEL_RADIUS = 0.05;
 
-// 90-degree stereo V-groove geometry
 export const GROOVE_HALF_WIDTH = 30e-6;
 export const MIN_LAND_WIDTH = 15e-6;
 export const KNOTS_PER_REV = 64;
 
-// 9-inch tonearm (Baerwald alignment: 66.0 mm / 120.9 mm null radii)
 export const TONEARM_LENGTH = 0.2286;
 export const PIVOT_TO_SPINDLE = Math.sqrt(
   TONEARM_LENGTH * TONEARM_LENGTH - 0.066 * 0.1209,
@@ -42,7 +38,6 @@ export const PIVOT_AZIMUTH = (27 * Math.PI) / 180;
 export const PIVOT_X = PIVOT_TO_SPINDLE * Math.cos(PIVOT_AZIMUTH);
 export const PIVOT_Y = PIVOT_TO_SPINDLE * Math.sin(PIVOT_AZIMUTH);
 
-// Camera defaults
 export const DEFAULT_CAMERA_AZ = -0.5;
 export const DEFAULT_CAMERA_EL = 0.6;
 
@@ -83,7 +78,6 @@ export const DEFAULT_VINYL_KNOBS: VinylDialKnobs = {
   },
 };
 
-// Swappable records (bundled audio cut + synthesized EPs cut on-device by the lathe)
 export const RECORD_PRESETS: readonly RecordPreset[] = [
   {
     id: "everything-in-its-right-place",
@@ -115,15 +109,14 @@ export const RECORD_PRESETS: readonly RecordPreset[] = [
 export const DEFAULT_RECORD_ID: RecordPresetId =
   "everything-in-its-right-place";
 
-// Curated translucent/colored vinyl pressings used by DialKit Randomize
 const COLORED_VINYL_SWATCHES = [
-  "#b91c1c", // Ruby Red
-  "#1d4ed8", // Cobalt Blue
-  "#0f766e", // Seafoam Teal
-  "#d97706", // Amber Honey
-  "#6d28d9", // Smoked Violet
-  "#e7e0d2", // Bone Cream
-  "#be185d", // Magenta Wax
+  "#b91c1c",
+  "#1d4ed8",
+  "#0f766e",
+  "#d97706",
+  "#6d28d9",
+  "#e7e0d2",
+  "#be185d",
 ] as const;
 
 export const DECK_FINISH_PALETTES: Record<DeckFinishId, DeckFinishPalette> = {
@@ -293,7 +286,6 @@ export function parseVinylColor(input: string): ParsedVinylColor {
     return { rgb: [0, 0, 0], alpha: 0 };
   }
 
-  // #rgb, #rgba, #rrggbb, #rrggbbaa
   if (/^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/.test(text)) {
     let hex = text.slice(1);
     if (hex.length <= 4) {

@@ -1,6 +1,3 @@
-// Generates a self-contained ES module Blob URL for the AudioWorkletProcessor so
-// Next.js Turbopack dev/prod builds never stumble on cross-module audioWorklet paths.
-
 const WORKLET_PROCESSOR_SOURCE = `
 const TAU = Math.PI * 2;
 const GRAVITY = 9.80665;

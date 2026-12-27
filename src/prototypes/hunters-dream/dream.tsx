@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "next-intl";
 import { makeWorld } from "./world";
 import type { GamepadFamily } from "./gamepad";
@@ -25,17 +25,34 @@ function readPreference(key: string) {
   }
 }
 
+const subscribeNoop = () => () => {};
+
+function getQaAutoEntry() {
+  const params = new URLSearchParams(window.location.search);
+  return params.has("qa") && !params.has("entry");
+}
+
+function getServerQaAutoEntry() {
+  return false;
+}
+
 export default function Dream() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const game = useRef<ReturnType<typeof makeWorld> | null>(null);
   const exitTimer = useRef<number | null>(null);
-  const enteredRef = useRef(false);
+  const qaAutoEntry = useSyncExternalStore(
+    subscribeNoop,
+    getQaAutoEntry,
+    getServerQaAutoEntry,
+  );
+  const [step, progress] = useState(0);
+  const [enteredManually, setEntered] = useState(false);
+  const entered = enteredManually || qaAutoEntry;
+  const enteredRef = useRef(entered);
   const panelRef = useRef(false);
   const runningRef = useRef(false);
   const entryController = useRef<EntryDialogHandle | null>(null);
-  const [step, progress] = useState(0);
-  const [entered, setEntered] = useState(false);
   const [exiting, setExiting] = useState(false);
   const [flying, mode] = useState(false);
   const [hidden, hide] = useState(false);
@@ -103,11 +120,8 @@ export default function Dream() {
     );
     game.current = world;
 
-    const params = new URLSearchParams(window.location.search);
-    if (params.has("qa") && !params.has("entry")) {
+    if (getQaAutoEntry()) {
       enteredRef.current = true;
-      // oxlint-disable-next-line react/set-state-in-effect -- QA mode bypasses the entry dialog on mount
-      setEntered(true);
       world.enter();
     }
 

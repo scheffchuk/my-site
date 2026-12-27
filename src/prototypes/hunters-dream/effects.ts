@@ -16,8 +16,6 @@ function inWorkshop(p: T.Vector3) {
   );
 }
 
-// Cache directional depth on a local and island-wide grid. Refresh near depth
-// only after a camera move, or when the gate reaches its open pose.
 export function effects(
   renderer: T.WebGLRenderer,
   scene: T.Scene,
@@ -27,15 +25,12 @@ export function effects(
   const depth = new T.MeshDepthMaterial({ side: T.DoubleSide });
   depth.colorWrite = false;
   const sun = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 220);
-  // Layer 3 holds only opaque, non-cutout, non-sky shadow casters so cascades
-  // render directly without per-refresh scene traversals or visibility flips.
   sun.layers.set(shadowLayer);
   const sunOffset = new T.Vector3(-10, 52, -100);
   const farCenter = new T.Vector3(12, 36, -4);
   const snappedCenter = new T.Vector3();
   const sunRight = new T.Vector3();
   const sunUp = new T.Vector3();
-  // Precompute the light's orthonormal right/up basis for shadow-texel snapping.
   sun.position.copy(sunOffset);
   sun.lookAt(0, 0, 0);
   sun.updateMatrixWorld();
@@ -43,8 +38,6 @@ export function effects(
   sunUp.setFromMatrixColumn(sun.matrixWorld, 1).normalize();
   const anchor = new T.Vector3(Infinity, 0, 0);
   const grids: T.WebGLRenderTarget[] = [];
-  // WebGL validates shadow samplers even on the baked-only branch. They
-  // always need a depth texture with comparison mode enabled.
   const emptyDepth = new T.DepthTexture(1, 1);
   emptyDepth.compareFunction = T.LessEqualCompare;
   emptyDepth.needsUpdate = true;
@@ -55,8 +48,6 @@ export function effects(
     const grid = grids[i];
     sun.left = sun.bottom = -radius;
     sun.right = sun.top = radius;
-    // Snap the shadow frustum center to exact light-space texel increments so
-    // directional shadows never shimmer or crawl as the camera walks.
     const texel = (2 * radius) / Math.max(1, size);
     const px = center.dot(sunRight);
     const py = center.dot(sunUp);
@@ -83,8 +74,6 @@ export function effects(
     setOffscreenCasters?.(false, true);
     renderer.setRenderTarget(null);
   }
-  // Preserve bright emissive values through the blur and reflection probe.
-  // Fall back to sRGB8 on devices without renderable floating-point buffers.
   const hdr = renderer.extensions.has("EXT_color_buffer_float");
   const probeTarget = new T.WebGLCubeRenderTarget(128, {
     type: hdr ? T.HalfFloatType : T.UnsignedByteType,
@@ -95,8 +84,6 @@ export function effects(
   probe.layers.enable(1);
   let captured = "";
   const target = new T.WebGLRenderTarget(1, 1, {
-    // Alpha is only needed in the temporal history. Pack the scene into
-    // four bytes per pixel to keep the full-size passes within bandwidth.
     format: hdr ? T.RGBFormat : T.RGBAFormat,
     internalFormat: hdr ? "R11F_G11F_B10F" : null,
     type: hdr ? T.HalfFloatType : T.UnsignedByteType,
@@ -110,8 +97,6 @@ export function effects(
     const override = scene.overrideMaterial;
     const clearColor = renderer.autoClearColor;
     const clearDepth = renderer.autoClearDepth;
-    // A solid scene background forces a clear even with autoClear disabled.
-    // Clear each attachment once and keep the same jittered camera and LODs.
     try {
       camera.layers.set(cameraDepthLayer);
       scene.overrideMaterial = cameraDepth;
@@ -144,8 +129,6 @@ export function effects(
       ray=rays*vec3(position.xy,-1.);
       gl_Position=vec4(position.xy,0.,1.);
     }`;
-  // Two RG8 targets cost as much as one RGBA8 target. Store occlusion and
-  // normalized depth for both history rejection and bilateral upsampling.
   let aoTarget = new T.WebGLRenderTarget(1, 1, {
     depthBuffer: false,
     format: T.RGFormat,
@@ -380,9 +363,6 @@ export function effects(
       }
     `,
   });
-  // Extract thresholded highlights + volumetric moon shafts at 1/4 res, then
-  // run a 5-pass Dual Kawase bloom pyramid (3 downsamples + 2 upsamples) for
-  // wide, photographic halos around the Moon, lanterns, hearth, and windows.
   const bloomTargetOpts: T.RenderTargetOptions = {
     depthBuffer: false,
     minFilter: T.LinearFilter,
@@ -805,7 +785,6 @@ export function effects(
     }
     shutter.set(0, 0);
     if (walking && motion && tracking) {
-      // Short exposure on quick pans only. Keep the centre sharp on each step.
       const rate = 1 / dt;
       const dx = Math.sin(yaw - lastYaw) * Math.cos(pitch) * rate;
       const dy = (lastPitch - pitch) * rate;
@@ -819,8 +798,6 @@ export function effects(
     lastPitch = pitch;
     lastYaw = yaw;
     u.aoStrength.value = s.ao;
-    // Skip outdoor ground-mist raymarching when deep inside the Workshop
-    // looking away from both open doorways (+Z front, -Z rear).
     const fwdZ = -camera.matrixWorld.elements[10];
     const mistOccluded =
       inside &&
@@ -845,7 +822,6 @@ export function effects(
       light.hasProbe.value = 1;
     } else light.hasProbe.value = 0;
     const exposure = inside ? 1.47 : 1;
-    // A still image may only draw once after switching rooms.
     u.exposure.value = light.wind.value
       ? T.MathUtils.damp(u.exposure.value, exposure, 1.75, dt)
       : exposure;
@@ -924,7 +900,6 @@ export function effects(
     drawScene(camera);
     const frame = accumulate ? temporal.finish(camera, pass) : target.texture;
     highlights.uniforms.frame.value = u.frame.value = frame;
-    // Unproject the screen corners to world-space rays of unit view depth.
     const projection = camera.projectionMatrixInverse.elements;
     const basis = rays.value.setFromMatrix4(camera.matrixWorld).elements;
     for (let i = 0; i < 3; i++) {
@@ -954,8 +929,6 @@ export function effects(
       const { width: gW, height: gH } = glow;
       pass(highlights, glow);
       if (s.bloom > 0) {
-        // Dual Kawase bloom pyramid: 5 passes (to 1/32 res) on High/Cinematic/Custom,
-        // 3 passes (to 1/16 res) on Balanced for faster integrated-GPU frame times.
         const w1 = Math.max(1, Math.ceil(gW / 2));
         const h1 = Math.max(1, Math.ceil(gH / 2));
         const w2 = Math.max(1, Math.ceil(w1 / 2));
@@ -1004,9 +977,6 @@ export function effects(
     canUpscale: hdr,
     renderSize: () => ({ width: target.width, height: target.height }),
     compileSurfaces(root: T.Object3D, camera: T.Camera) {
-      // Three keys programs by output colour space. Queue the linear-target
-      // variants used by the forward pass, then restore the target immediately
-      // so ongoing frames can draw while the Workshop finishes compiling.
       const previous = renderer.getRenderTarget();
       renderer.setRenderTarget(target);
       try {
@@ -1021,8 +991,6 @@ export function effects(
       mistPass.uniforms.groundMap.value = map;
     },
     warmBody(root: T.Group) {
-      // Draw once to the scene's linear target while loading. A compile alone
-      // leaves the boot maps and vertex buffers to upload on the first glance down.
       const preview = new T.PerspectiveCamera(60, 1, 0.055, 10);
       preview.position.z = 3;
       preview.layers.set(2);

@@ -74,36 +74,30 @@ test("pickPrimaryGamepad prefers connected standard-mapped pads", () => {
 test("createGamepadTracker edge-triggers face/shoulder/dpad actions and separates sprint from cancel", () => {
   const tracker = createGamepadTracker();
 
-  // Idle connected controller
   const idle = tracker.poll([pad()]);
   assert.equal(idle.connected, true);
   assert.equal(idle.active, false);
   assert.equal(idle.family, "playstation");
 
-  // Confirm (Cross/A) fires only on rising edge
   const pConfirm = press(pad(), 0);
   assert.equal(tracker.poll([pConfirm]).confirm, true);
   assert.equal(tracker.poll([pConfirm]).confirm, false);
   assert.equal(tracker.poll([pad()]).confirm, false);
 
-  // Hold Circle/B while moving -> sprint without firing cancel
   const pSprint = press(pad({ axes: [0, -0.9, 0, 0] }), 1);
   const s1 = tracker.poll([pSprint]);
   assert.equal(s1.sprint, true);
   assert.equal(s1.cancel, false);
   assert.ok(s1.moveY < -0.7);
 
-  // Release, then tap Circle/B while stationary -> fires cancel
   tracker.poll([pad()]);
   const sCancel = tracker.poll([press(pad(), 1)]);
   assert.equal(sCancel.cancel, true);
   assert.equal(sCancel.sprint, false);
 
-  // L3 also sprints while moving
   const sL3 = tracker.poll([press(pad({ axes: [0.8, 0, 0, 0] }), 10)]);
   assert.equal(sL3.sprint, true);
 
-  // Fly toggle, view switch, triggers, and HUD toggles
   const pControls = press(pad(), 3, 5, 8, 9, 12);
   pControls.buttons[6] = { pressed: false, value: 0.25 };
   pControls.buttons[7] = { pressed: true, value: 1.0 };
@@ -115,14 +109,12 @@ test("createGamepadTracker edge-triggers face/shoulder/dpad actions and separate
   assert.equal(sCtrl.togglePanel, true);
   assert.ok(sCtrl.vertical > 0.7);
 
-  // Menu horizontal navigation edge-triggers once per tilt
   const navRight = tracker.poll([pad({ axes: [0.85, 0, 0, 0] })]);
   assert.equal(navRight.navX, 1);
   assert.equal(tracker.poll([pad({ axes: [0.85, 0, 0, 0] })]).navX, 0);
   assert.equal(tracker.poll([pad({ axes: [0, 0, 0, 0] })]).navX, 0);
   assert.equal(tracker.poll([pad({ axes: [-0.85, 0, 0, 0] })]).navX, -1);
 
-  // Disconnect resets cleanly
   const disc = tracker.poll([]);
   assert.equal(disc.connected, false);
   assert.equal(disc.active, false);

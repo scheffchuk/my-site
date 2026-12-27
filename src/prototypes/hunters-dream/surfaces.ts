@@ -46,7 +46,7 @@ export function updateLights(
   light.debugPass.value = passes.indexOf(s.pass);
 }
 
-const vertex = /* glsl */ `
+const vertex =  `
 invariant gl_Position;
 uniform float clock,wind;
 uniform vec2 lens;
@@ -107,9 +107,6 @@ void main(){
  #endif
 }`;
 
-// MeshDepthMaterial uses a different order of matrix multiplications. Reusing
-// the exact surface shader (including Three's draw-ID lookup for BatchedMesh)
-// keeps depth invariant through projection jitter and quantized transforms.
 export function opaqueDepthMaterial() {
   return new T.ShaderMaterial({
     name: "Opaque camera depth",
@@ -122,7 +119,7 @@ export function opaqueDepthMaterial() {
   });
 }
 
-const fragment = /* glsl */ `
+const fragment =  `
 ${fieldShader}
 ${workshopMoonShader}
 uniform samplerCube probeMap;
@@ -557,8 +554,6 @@ export function enhanced(source: T.ShaderMaterial, light: Lighting) {
     depthWrite: source.depthWrite,
     defines: {
       ...source.defines,
-      // Lamps, windows and coals only differ in their emissive term. Share a
-      // program per layout, with the specific effect uniform across a draw.
       SURFACE_KIND: kind >= 10 && kind <= 13 ? 7 : kind,
       ...(source.uniforms.cutout.value > 0 ? { CUTOUT: 1 } : {}),
       ...(treeBark ? { TREE_BARK: 1 } : {}),

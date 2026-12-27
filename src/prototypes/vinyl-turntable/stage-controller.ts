@@ -143,7 +143,6 @@ export class TurntableStageController {
   private prevCameraMoved = false;
   private isPointerDragging = false;
 
-  // Simulation & interaction state read inside RAF
   private tel: TurntableTelemetry | null = null;
   private tRecv = 0;
   private grooveView: Float32Array | null = null;
@@ -228,7 +227,6 @@ export class TurntableStageController {
     };
     this.motionQuery.addEventListener("change", this.onMotionChange);
 
-    // Frame-0 procedural preview disc so the deck renders instantaneously
     const preview = buildInitialDiscPreview(
       defaultPreset.tracks,
       knobsToCondition(this.knobs),
@@ -255,8 +253,6 @@ export class TurntableStageController {
       this.resizeObserver.observe(this.stage);
     }
 
-    // Compile shaders asynchronously where supported (KHR_parallel_shader_compile)
-    // before presenting frame 1, then kick off background audio mastering.
     void this.renderer.compileShadersAsync().finally(() => {
       if (!this.disposed) {
         this.shadersReady = true;
@@ -396,8 +392,6 @@ export class TurntableStageController {
   private computeCueRadius(rec: CutRecord): number {
     const firstTrack = rec.tracks[0];
     if (firstTrack && rec.rTab.length > 1) {
-      // Land ~0.35 revolutions (~0.6s) before Track 1 starts so music begins
-      // promptly after needle-drop while staying safely inside the outer rim.
       const leadTheta = Math.max(0.5 * TAU, firstTrack.theta0 - 0.35 * TAU);
       const r = sampleGrooveRadius(rec.rTab, leadTheta);
       return Math.min(
@@ -554,9 +548,6 @@ export class TurntableStageController {
     let decoded: AudioBuffer | null = null;
     let lastError: unknown = null;
 
-    // Decode at 44.1 kHz by default (matches standard MP3s like the bundled track
-    // without a second 250-second OfflineAudioContext resample pass; higher-rate
-    // uploads decode to 44.1 kHz, which GrooveScanner handles via rec.spr).
     const decodeFs = targetFs ?? 44100;
     try {
       const offline = new OfflineAudioContext(2, 1, decodeFs);
@@ -565,7 +556,6 @@ export class TurntableStageController {
       lastError = err;
     }
 
-    // Fallback to live AudioContext if OfflineAudioContext is unavailable or rejected.
     if (!decoded) {
       let tempCtx: AudioContext | null = null;
       try {
@@ -586,7 +576,6 @@ export class TurntableStageController {
         : new Error("Audio decode returned empty buffer");
     }
 
-    // Only resample when a caller explicitly requires matching a prior track's sample rate.
     let finalBuffer = decoded;
     if (targetFs !== undefined && decoded.sampleRate !== targetFs) {
       try {
@@ -602,7 +591,6 @@ export class TurntableStageController {
         src.start(0);
         finalBuffer = await resampler.startRendering();
       } catch {
-        // Keep original sample rate if resampling fails; caller receives finalBuffer.sampleRate.
       }
     }
 
@@ -688,7 +676,6 @@ export class TurntableStageController {
           ) {
             return;
           }
-          // Fall back to a synthesized EP so the deck never gets stuck silent.
           if (!this.loaded) {
             this.cb.onStatusMessage(
               "Could not load bundled MP3 — switching to Midnight Study EP…",
@@ -765,7 +752,6 @@ export class TurntableStageController {
       return;
     }
 
-    // Unlock audio synchronously while the file-picker user gesture is active.
     if (!this.powered) {
       void this.powerOn();
     } else if (this.audioCtx && this.audioCtx.state !== "running") {
@@ -799,7 +785,6 @@ export class TurntableStageController {
           title: file.name.replace(/\.[^.]+$/, "") || "Custom Track",
         });
       } catch {
-        // Skip undecodable file and check if any succeeded below.
       }
     }
 
@@ -940,8 +925,6 @@ export class TurntableStageController {
     this.powered = true;
     this.cb.onPowerState("busy");
     try {
-      // Create and resume AudioContext synchronously inside the user gesture
-      // before any await so Safari/Firefox/Chrome never drop user activation.
       if (!this.audioCtx) {
         this.audioCtx = new AudioContext({ latencyHint: "interactive" });
       }
@@ -1182,7 +1165,6 @@ export class TurntableStageController {
         try {
           canvas.setPointerCapture(ev.pointerId);
         } catch {
-          // Ignore synthetic pointer events
         }
         touches.set(ev.pointerId, [ev.clientX, ev.clientY]);
         if (touches.size === 2) {
@@ -1485,8 +1467,6 @@ export class TurntableStageController {
     if (!this.firstFrameDrawn) {
       this.firstFrameDrawn = true;
       this.cb.onCanvasReady();
-      // Start fetching & mastering the default record only after frame 1 paints
-      // so network/decoding/worker never contend with WebGL startup.
       if (!this.defaultPresetStarted && this.defaultPresetTimerId === 0) {
         this.defaultPresetTimerId = window.setTimeout(() => {
           this.defaultPresetTimerId = 0;

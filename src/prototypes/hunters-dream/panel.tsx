@@ -165,14 +165,7 @@ export default function Panel({
   const idPrefix = useId();
   const set = (patch: Partial<Settings>) => configure({ ...s, ...patch });
   return (
-    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- catches Escape bubbling from interactive controls inside the panel
-    <aside
-      className={css.panel}
-      aria-label={t("graphics")}
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && !running) close();
-      }}
-    >
+    <aside className={css.panel} aria-label={t("graphics")}>
       <div className={css.panelHead}>
         <h2>{t("graphics")}</h2>
         <Button onClick={close} aria-label={t("close")}>

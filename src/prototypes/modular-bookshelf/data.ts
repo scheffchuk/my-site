@@ -20,7 +20,6 @@ export const DEFAULT_SHELF_KNOBS: ShelfKnobs = {
 };
 
 export const DEFAULT_LIBRARY_BOOKS: readonly LibraryBook[] = [
-  // ---------- Bay 0 (Wide): Product & strategy ----------
   {
     id: "good-strategy-bad-strategy",
     title: "Good Strategy Bad Strategy",
@@ -337,7 +336,6 @@ export const DEFAULT_LIBRARY_BOOKS: readonly LibraryBook[] = [
     ink: "#26282a",
   },
 
-  // ---------- Bay 1 (Narrow): Design & craft ----------
   {
     id: "grid-systems",
     title: "Grid Systems in Graphic Design",
@@ -566,7 +564,6 @@ export const DEFAULT_LIBRARY_BOOKS: readonly LibraryBook[] = [
     },
   },
 
-  // ---------- Bay 2 (Wide): History & world ----------
   {
     id: "the-power-broker",
     title: "The Power Broker",
@@ -779,7 +776,6 @@ export const DEFAULT_LIBRARY_BOOKS: readonly LibraryBook[] = [
     ink: "#292622",
   },
 
-  // ---------- Bay 3 (Narrow): Markets & economics ----------
   {
     id: "the-big-short",
     title: "The Big Short",
@@ -960,7 +956,6 @@ export const DEFAULT_LIBRARY_BOOKS: readonly LibraryBook[] = [
     ink: "#f4f2ec",
   },
 
-  // ---------- Bay 4 (Wide): Mind & habits ----------
   {
     id: "atomic-habits",
     title: "Atomic Habits",
@@ -1181,7 +1176,6 @@ export const DEFAULT_LIBRARY_BOOKS: readonly LibraryBook[] = [
     ink: "#1f1f1d",
   },
 
-  // ---------- Bay 5 (Narrow): Systems & tech ----------
   {
     id: "a-philosophy-of-software-design",
     title: "A Philosophy of Software Design",

@@ -1,8 +1,3 @@
-/**
- * Loads NASA SVS Deep Star Maps 2020 (4096×2048 equirectangular J2000 sRGB WebP).
- * Credit: NASA/Goddard Space Flight Center Scientific Visualization Studio; Gaia DR2 (ESA/DPAC).
- */
-
 const STAR_ATLAS_URL = "/prototypes/ocean/starmap-2020.webp";
 
 let cachedPromise: Promise<HTMLImageElement> | null = null;

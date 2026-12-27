@@ -11,7 +11,6 @@ export interface RawMeshData {
   indices: Uint16Array<ArrayBuffer>;
 }
 
-// Interleaved vertex format: position (3f) | normal (3f) | uv (2f) | tangent (4f) = 12 floats.
 class MeshBuilder {
   private verts: number[] = [];
   private idxs: number[] = [];
@@ -220,7 +219,6 @@ function addFrontRectPx(
   );
 }
 
-// Back-side coordinates: looking at -Z from behind, left is +X (bx=0) and right is -X (bx=540).
 function backPxToWorldX(bx: number): number {
   return (DESIGN_PX / 2 - bx) * UNIT_SCALE;
 }
@@ -237,7 +235,6 @@ function addBackRectPx(
   uvSpanX = DESIGN_PX,
   uvSpanY = DESIGN_PX,
 ) {
-  // Looking at -Z from behind: bx0 is on the left (+X), bx1 is on the right (-X)
   const xLeft = backPxToWorldX(bx0);
   const xRight = backPxToWorldX(bx1);
   const yTop = pxToWorldY(by0);
@@ -247,7 +244,6 @@ function addBackRectPx(
   const v0 = (by0 - uvOriginY) / uvSpanY;
   const v1 = (by1 - uvOriginY) / uvSpanY;
 
-  // CCW viewed from -Z: bl=(xLeft, yBot), br=(xRight, yBot), tr=(xRight, yTop), tl=(xLeft, yTop)
   b.addQuadUv(
     [xLeft, yBot, z, u0, v1],
     [xRight, yBot, z, u1, v1],
@@ -258,7 +254,6 @@ function addBackRectPx(
   );
 }
 
-/** Adds the 4 inward-facing recess walls of a rectangular cavity in the +Z face. */
 function addCavityWallsPx(
   b: MeshBuilder,
   leftPx: number,
@@ -318,7 +313,6 @@ function addCavityWallsPx(
   );
 }
 
-/** Adds the 4 inward-facing recess walls of a rectangular cavity in the -Z (rear) face. */
 function addBackCavityWallsPx(
   b: MeshBuilder,
   bx0: number,
@@ -329,9 +323,8 @@ function addBackCavityWallsPx(
   zInner: number,
   taperWorld = 0,
 ) {
-  // zOuter is more negative (rear exterior); zInner is closer to 0 (recessed inside chassis)
-  const xLf = backPxToWorldX(bx0); // +X side (left when viewed from rear)
-  const xRf = backPxToWorldX(bx0 + bw); // -X side (right when viewed from rear)
+  const xLf = backPxToWorldX(bx0);
+  const xRf = backPxToWorldX(bx0 + bw);
   const yTf = pxToWorldY(by0);
   const yBf = pxToWorldY(by0 + bh);
 
@@ -340,12 +333,11 @@ function addBackCavityWallsPx(
   const yTb = yTf - taperWorld;
   const yBb = yBf + taperWorld;
 
-  const dz = zInner - zOuter; // positive
+  const dz = zInner - zOuter;
   const slopeLen = Math.hypot(dz, taperWorld) || 1;
   const nAxis = dz / slopeLen;
   const nZ = -taperWorld / slopeLen;
 
-  // Top inner wall (normal points -Y and slightly -Z)
   b.addQuad(
     [xLb, yTb, zInner],
     [xRb, yTb, zInner],
@@ -354,7 +346,6 @@ function addBackCavityWallsPx(
     [0, -nAxis, nZ],
     [-1, 0, 0, 1],
   );
-  // Bottom inner wall (normal points +Y and slightly -Z)
   b.addQuad(
     [xLf, yBf, zOuter],
     [xRf, yBf, zOuter],
@@ -363,7 +354,6 @@ function addBackCavityWallsPx(
     [0, nAxis, nZ],
     [-1, 0, 0, -1],
   );
-  // Left wall (at +X, normal points -X toward center)
   b.addQuad(
     [xLf, yBf, zOuter],
     [xLb, yBb, zInner],
@@ -372,7 +362,6 @@ function addBackCavityWallsPx(
     [-nAxis, 0, nZ],
     [0, 0, 1, -1],
   );
-  // Right wall (at -X, normal points +X toward center)
   b.addQuad(
     [xRb, yBb, zInner],
     [xRf, yBf, zOuter],
@@ -383,7 +372,6 @@ function addBackCavityWallsPx(
   );
 }
 
-/** Builds the molded ABS front faceplate with true recessed cutouts for the bezel & switch bay. */
 function buildFaceplateMesh(): RawMeshData {
   const b = new MeshBuilder();
   const {
@@ -399,9 +387,9 @@ function buildFaceplateMesh(): RawMeshData {
   const flatHalf = half - edgeBevel;
   const flatRadius = Math.max(0.012, cornerRadius - edgeBevel);
 
-  const boxL = bezelPx.left; // 18
-  const boxR = bezelPx.left + bezelPx.width; // 522
-  const boxB = DESIGN_PX - 18; // 522
+  const boxL = bezelPx.left;
+  const boxR = bezelPx.left + bezelPx.width;
+  const boxB = DESIGN_PX - 18;
 
   const ring = sampleRoundedRectPerimeter(flatHalf, flatHalf, flatRadius, 8);
   const clampPx = (v: number) => Math.max(boxL, Math.min(boxR, v));
@@ -489,7 +477,6 @@ function buildFaceplateMesh(): RawMeshData {
   return b.build();
 }
 
-/** Builds the chamfered, rounded molded ABS side casing with a subtle parting seam. */
 function buildChassisSidesMesh(): RawMeshData {
   const b = new MeshBuilder();
   const { half, halfDepth, edgeBevel, cornerRadius } = DEVICE_DIMS;
@@ -587,7 +574,6 @@ function buildChassisSidesMesh(): RawMeshData {
   return b.build();
 }
 
-// Rear hardware layout in 540x540 backplate px coordinates (left -> right when viewing the back)
 export const BACK_LAYOUT = {
   spec: { x0: 66, y0: 64, x1: 474, y1: 218 },
   vent: { x0: 68, y0: 256, x1: 230, y1: 446 },
@@ -600,10 +586,6 @@ export const BACK_LAYOUT = {
   ] as readonly (readonly [number, number])[],
 } as const;
 
-/**
- * Builds the rear molded ABS casing WITH true recessed 3D cavities for:
- * 1) the anodized technical spec plate, 2) the thermistor louver chamber, and 3) the battery cover bay.
- */
 function buildBackplateMesh(): RawMeshData {
   const b = new MeshBuilder();
   const { half, halfDepth, edgeBevel, cornerRadius } = DEVICE_DIMS;
@@ -612,9 +594,8 @@ function buildBackplateMesh(): RawMeshData {
   const zBack = -halfDepth;
 
   const boxMin = 24;
-  const boxMax = DESIGN_PX - 24; // 516
+  const boxMax = DESIGN_PX - 24;
 
-  // 1. Watertight outer border bridging the rounded rear perimeter to [24..516] frame
   const ring = sampleRoundedRectPerimeter(flatHalf, flatHalf, flatRadius, 8);
   const clampPx = (v: number) => Math.max(boxMin, Math.min(boxMax, v));
   const worldToBx = (wx: number) => DESIGN_PX / 2 - wx / UNIT_SCALE;
@@ -688,33 +669,22 @@ function buildBackplateMesh(): RawMeshData {
       0,
       -1,
     );
-    // Reversed winding for -Z normal
     b.addTriangle(a, d, c);
     b.addTriangle(a, e, d);
   }
 
-  // 2. Tile [24..516]x[24..516] around the 3 true rear cavities: spec, vent, battery
   const { spec, vent, battery } = BACK_LAYOUT;
 
-  // Above spec plate
   addBackRectPx(b, boxMin, boxMin, boxMax, spec.y0, zBack);
-  // Left & right of spec plate
   addBackRectPx(b, boxMin, spec.y0, spec.x0, spec.y1, zBack);
   addBackRectPx(b, spec.x1, spec.y0, boxMax, spec.y1, zBack);
-  // Bridge between spec plate and vent/battery row
   addBackRectPx(b, boxMin, spec.y1, boxMax, vent.y0, zBack);
-  // Left of vent
   addBackRectPx(b, boxMin, vent.y0, vent.x0, battery.y1, zBack);
-  // Strip below vent to align with battery bottom
   addBackRectPx(b, vent.x0, vent.y1, vent.x1, battery.y1, zBack);
-  // Bridge between vent and battery door
   addBackRectPx(b, vent.x1, vent.y0, battery.x0, battery.y1, zBack);
-  // Right of battery door
   addBackRectPx(b, battery.x1, vent.y0, boxMax, battery.y1, zBack);
-  // Bottom strip below battery door
   addBackRectPx(b, boxMin, battery.y1, boxMax, boxMax, zBack);
 
-  // 3. Real beveled recess walls for all 3 cavities
   addBackCavityWallsPx(
     b,
     spec.x0,
@@ -746,7 +716,6 @@ function buildBackplateMesh(): RawMeshData {
     0.004,
   );
 
-  // 4. 7 real 3D chamfered horizontal thermistor louver slats spanning across the recessed vent cavity
   const slatCount = 7;
   const ventH = vent.y1 - vent.y0;
   const pitch = ventH / (slatCount + 1);
@@ -765,7 +734,6 @@ function buildBackplateMesh(): RawMeshData {
     const v0 = (cyPx - slatH / 2) / DESIGN_PX;
     const v1 = (cyPx + slatH / 2) / DESIGN_PX;
 
-    // Outer louver face (-Z)
     b.addQuadUv(
       [xL, yB, zSlatOut, u0, v1],
       [xR, yB, zSlatOut, u1, v1],
@@ -774,7 +742,6 @@ function buildBackplateMesh(): RawMeshData {
       [0, 0, -1],
       [-1, 0, 0, -1],
     );
-    // Top face of slat (+Y, visible when looking down into the slots)
     b.addQuad(
       [xL, yT, zSlatOut],
       [xR, yT, zSlatOut],
@@ -783,7 +750,6 @@ function buildBackplateMesh(): RawMeshData {
       [0, 1, 0],
       [-1, 0, 0, 1],
     );
-    // Bottom face of slat (-Y, visible when looking up into the slots)
     b.addQuad(
       [xL, yB, zSlatIn],
       [xR, yB, zSlatIn],
@@ -797,28 +763,23 @@ function buildBackplateMesh(): RawMeshData {
   return b.build();
 }
 
-/** Samples the wall-mount keyhole contour in 540px backplate coordinates, CCW when viewed from behind (-Z). */
 function sampleKeyholeContourPx(): readonly (readonly [number, number])[] {
   const { spec } = BACK_LAYOUT;
-  const kx = (spec.x0 + spec.x1) / 2; // 270
-  const yTop = spec.y0 + 23; // 87
-  const yBot = spec.y0 + 53; // 117
+  const kx = (spec.x0 + spec.x1) / 2;
+  const yTop = spec.y0 + 23;
+  const yBot = spec.y0 + 53;
   const rTop = 6.75;
   const rBot = 13.5;
-  const alpha = Math.asin(rTop / rBot); // 30 deg where slot tangents meet circle
+  const alpha = Math.asin(rTop / rBot);
 
   const pts: [number, number][] = [];
-  // Screen-CCW viewed from -Z means +bx is Right, -by is Up -> angle theta in screen coords:
-  // bx = cx + r * cos(theta), by = cy - r * sin(theta), theta increasing goes CCW on screen.
 
-  // 1. Top semicircle: from right tangent (theta = 0) to left tangent (theta = PI)
   const topSegs = 12;
   for (let i = 0; i <= topSegs; i++) {
     const theta = (i / topSegs) * Math.PI;
     pts.push([kx + Math.cos(theta) * rTop, yTop - Math.sin(theta) * rTop]);
   }
 
-  // 2. Left straight vertical slot edge down to circle intersection
   const leftStartTheta = Math.PI / 2 + alpha;
   const rightEndTheta = Math.PI / 2 - alpha + Math.PI * 2;
   const botSegs = 24;
@@ -828,12 +789,10 @@ function sampleKeyholeContourPx(): readonly (readonly [number, number])[] {
     pts.push([kx + Math.cos(theta) * rBot, yBot - Math.sin(theta) * rBot]);
   }
 
-  // 3. Close back to right tangent of top semicircle
   pts.push([kx + rTop, yTop]);
   return pts;
 }
 
-/** Projects a ray from (cx, cy) through (px, py) onto [x0, x1] x [y0, y1] and reports the hit edge (0=R, 1=T, 2=L, 3=B). */
 function projectPointToRectEdge(
   cx: number,
   cy: number,
@@ -878,7 +837,6 @@ function projectPointToRectEdge(
   return { x: cx + dx * t, y: cy + dy * t, edge };
 }
 
-/** Builds the recessed anodized dark metal technical spec plate WITH a true 3D keyhole cutout and chamfered rim. */
 function buildBackSpecPlateMesh(): RawMeshData {
   const b = new MeshBuilder();
   const { spec } = BACK_LAYOUT;
@@ -890,20 +848,17 @@ function buildBackSpecPlateMesh(): RawMeshData {
   const spanX = spec.x1 - spec.x0;
   const spanY = spec.y1 - spec.y0;
 
-  // Sub-tile enclosing the keyhole cutout
   const kx = (spec.x0 + spec.x1) / 2;
   const tX0 = kx - 22;
   const tX1 = kx + 22;
   const tY0 = spec.y0 + 10;
   const tY1 = spec.y0 + 74;
 
-  // 1. Surrounding flat brushed-aluminum strips around the keyhole tile
   addBackRectPx(b, pX0, pY0, pX1, tY0, zPlate, spec.x0, spec.y0, spanX, spanY);
   addBackRectPx(b, pX0, tY1, pX1, pY1, zPlate, spec.x0, spec.y0, spanX, spanY);
   addBackRectPx(b, pX0, tY0, tX0, tY1, zPlate, spec.x0, spec.y0, spanX, spanY);
   addBackRectPx(b, tX1, tY0, pX1, tY1, zPlate, spec.x0, spec.y0, spanX, spanY);
 
-  // 2. Watertight star triangulation from the smooth keyhole contour to the tile border (including all 4 tile corners)
   const contour = sampleKeyholeContourPx();
   const centerX = kx;
   const centerY = spec.y0 + 46;
@@ -926,7 +881,6 @@ function buildBackSpecPlateMesh(): RawMeshData {
       -1,
     );
 
-  // Corner after edge e in screen-CCW order: 0(R)->TR, 1(T)->TL, 2(L)->BL, 3(B)->BR
   const cornerAfterEdge: readonly (readonly [number, number])[] = [
     [tX1, tY0],
     [tX0, tY0],
@@ -976,7 +930,6 @@ function buildBackSpecPlateMesh(): RawMeshData {
     b.addTriangle(vIn0, vOut1, vIn1);
   }
 
-  // 3. Machined anodized aluminum chamfer lip going 0.007 units into the keyhole opening
   const zChamfer = zPlate + 0.007;
   for (let i = 0; i < contour.length - 1; i++) {
     const [bx0, by0] = contour[i]!;
@@ -986,11 +939,9 @@ function buildBackSpecPlateMesh(): RawMeshData {
     const wx1 = backPxToWorldX(bx1);
     const wy1 = pxToWorldY(by1);
 
-    // Segment vector along CCW contour; inward normal points toward hole center
     const tx = wx1 - wx0;
     const ty = wy1 - wy0;
     const tLen = Math.hypot(tx, ty) || 1;
-    // Cross(tangent, +Z) = (ty, -tx, 0) points inward toward the hole center
     const inX = ty / tLen;
     const inY = -tx / tLen;
     const nLen = Math.hypot(inX, inY, -0.45) || 1;
@@ -1028,7 +979,6 @@ function buildBackSpecPlateMesh(): RawMeshData {
   return b.build();
 }
 
-/** Builds the dark interior backing floor behind the 3D thermistor vent louvers, battery seam, and recessed keyhole cavity. */
 function buildBackRecessFloorMesh(): RawMeshData {
   const b = new MeshBuilder();
   const { spec, vent, battery } = BACK_LAYOUT;
@@ -1036,7 +986,6 @@ function buildBackRecessFloorMesh(): RawMeshData {
   const zVentFloor = -DEVICE_DIMS.halfDepth + 0.042;
   const zBatSeamFloor = -DEVICE_DIMS.halfDepth + 0.02;
 
-  // Vent chamber floor (maps to perforated mesh top half of ventMeshTex: v in 0..0.48)
   addBackRectPx(
     b,
     vent.x0,
@@ -1050,7 +999,6 @@ function buildBackRecessFloorMesh(): RawMeshData {
     (vent.y1 - vent.y0) / 0.46,
   );
 
-  // Battery seam floor (maps to deep solid matte-black bottom half: v in 0.6..0.95)
   const bLeft = backPxToWorldX(battery.x0);
   const bRight = backPxToWorldX(battery.x1);
   const bTop = pxToWorldY(battery.y0);
@@ -1064,7 +1012,6 @@ function buildBackRecessFloorMesh(): RawMeshData {
     [-1, 0, 0, -1],
   );
 
-  // Deep recessed 3D keyhole wall-mount barrel + dark inner cavity floor
   const contour = sampleKeyholeContourPx();
   const zBarrelStart = zPlate + 0.0065;
   const zKeyholeFloor = zPlate + 0.068;
@@ -1097,7 +1044,6 @@ function buildBackRecessFloorMesh(): RawMeshData {
     b.addTriangle(p0, p2, p1);
   }
 
-  // Deep dark keyhole cavity back wall
   const kx = (spec.x0 + spec.x1) / 2;
   const kL = backPxToWorldX(kx - 20);
   const kR = backPxToWorldX(kx + 20);
@@ -1115,7 +1061,6 @@ function buildBackRecessFloorMesh(): RawMeshData {
   return b.build();
 }
 
-/** Builds a horizontal rounded grip rib protruding outward along -Z on the rear battery cover. */
 function addBackHorizontalRib(
   b: MeshBuilder,
   cx: number,
@@ -1181,21 +1126,19 @@ function addBackHorizontalRib(
   }
 }
 
-/** Builds the separate chamfered 3D battery door with real molded thumb grip ridges. */
 function buildBackBatteryDoorMesh(): RawMeshData {
   const b = new MeshBuilder();
   const { battery } = BACK_LAYOUT;
   const zBack = -DEVICE_DIMS.halfDepth;
 
-  // Leave a crisp 2.5px physical shadow gap around the battery door inside its recessed bay
   const gap = 2.5;
   const bx0 = battery.x0 + gap;
   const by0 = battery.y0 + gap;
   const bx1 = battery.x1 - gap;
   const by1 = battery.y1 - gap;
 
-  const xL = backPxToWorldX(bx0); // +X
-  const xR = backPxToWorldX(bx1); // -X
+  const xL = backPxToWorldX(bx0);
+  const xR = backPxToWorldX(bx1);
   const yT = pxToWorldY(by0);
   const yB = pxToWorldY(by1);
   const cx = (xL + xR) / 2;
@@ -1203,7 +1146,7 @@ function buildBackBatteryDoorMesh(): RawMeshData {
   const hw = (xL - xR) / 2;
   const hh = (yT - yB) / 2;
   const bevel = 0.01;
-  const zOuter = zBack - 0.002; // slightly flush/proud
+  const zOuter = zBack - 0.002;
   const zInner = zBack + 0.018;
 
   const stations: readonly [number, number][] = [
@@ -1223,7 +1166,6 @@ function buildBackBatteryDoorMesh(): RawMeshData {
     ),
   }));
 
-  // Chamfered perimeter edges of battery door (UVs mapped to full backplate 0..1)
   for (let s = 0; s < rings.length - 1; s++) {
     const r0 = rings[s]!;
     const r1 = rings[s + 1]!;
@@ -1285,13 +1227,11 @@ function buildBackBatteryDoorMesh(): RawMeshData {
         vOf(cy + b0.y),
       );
 
-      // Reversed winding since z increases from r0 to r1 while ring is CCW in XY
       b.addTriangle(i0, i2, i1);
       b.addTriangle(i0, i3, i2);
     }
   }
 
-  // Outer door cap (-Z)
   const frontRing = rings[0]!;
   const uCenter = 0.5 - cx / (DEVICE_DIMS.half * 2);
   const vCenter = 0.5 - cy / (DEVICE_DIMS.half * 2);
@@ -1331,7 +1271,6 @@ function buildBackBatteryDoorMesh(): RawMeshData {
     b.addTriangle(cIdx, capIdxs[i + 1]!, capIdxs[i]!);
   }
 
-  // 4 real 3D tactile thumb grip ribs on the upper half of the battery door
   const ribWidth = 0.22;
   for (let k = 0; k < 4; k++) {
     const ry = pxToWorldY(battery.y0 + 26 + k * 9.5);
@@ -1341,7 +1280,6 @@ function buildBackBatteryDoorMesh(): RawMeshData {
   return b.build();
 }
 
-/** Builds 4 machined metallic domed corner screw heads seated in the rear corner bosses. */
 function buildBackScrewsMesh(): RawMeshData {
   const b = new MeshBuilder();
   const zBase = -DEVICE_DIMS.halfDepth + 0.004;
@@ -1395,7 +1333,6 @@ function buildBackScrewsMesh(): RawMeshData {
       const curr = rings[r]!;
       const next = rings[r + 1]!;
       for (let i = 0; i < radialSegs; i++) {
-        // Outward -Z winding
         b.addTriangle(curr[i]!, next[i + 1]!, curr[i + 1]!);
         b.addTriangle(curr[i]!, next[i]!, next[i + 1]!);
       }
@@ -1405,7 +1342,6 @@ function buildBackScrewsMesh(): RawMeshData {
   return b.build();
 }
 
-/** Builds the recessed black acrylic bezel frame + deeper LCD cavity walls. */
 function buildBezelFrameMesh(): RawMeshData {
   const b = new MeshBuilder();
   const { halfDepth, bezelPx, lcdPx, bezelRecess, lcdDepthOffset } =

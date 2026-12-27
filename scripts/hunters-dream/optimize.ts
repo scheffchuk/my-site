@@ -1,8 +1,3 @@
-/**
- * Pure-TS asset optimizer for Hunter's Dream.
- * Operates directly on the exported assets in public/prototypes/hunters-dream/
- * (or a staging copy via --in / --out) without requiring Python or Blender.
- */
 import {
   cpSync,
   existsSync,
@@ -47,8 +42,6 @@ const LOD_PARTS = [
   "flowers",
 ];
 
-// Workshop building exterior architecture (facade, roof, spires, gables, doors, lamps, Doll, bath).
-// Kept at 100% original geometry, full preview resolution, and full-res HD KTX2 streaming.
 const WORKSHOP_BUILDING_EXTERIOR = new Set([
   "mat_50.001",
   "mat_37.001",
@@ -85,7 +78,6 @@ const WORKSHOP_BUILDING_EXTERIOR = new Set([
   "CREATURE",
 ]);
 
-// Materials kept in the upfront exterior workshop.glb shell.
 const WORKSHOP_SHELL_MATS = new Set([
   ...WORKSHOP_BUILDING_EXTERIOR,
   "Stone Path Main",
@@ -98,7 +90,6 @@ const WORKSHOP_SHELL_MATS = new Set([
   "Wooden Cross",
 ]);
 
-// Hero interior workshop surfaces whose textures stay at full preview resolution.
 const HERO_INTERIOR_MATS = new Set([
   "House Carpet",
   "House Flooring",
@@ -112,7 +103,6 @@ const HERO_INTERIOR_MATS = new Set([
   "mat_54.001",
 ]);
 
-// Materials kept at full geometry fidelity (Workshop exterior, trees/branches, hero focal points, sky, terrain, stairs, tombstones).
 const HERO_PROTECTED_GEOM = new Set([
   ...WORKSHOP_BUILDING_EXTERIOR,
   "mat_52.001",
@@ -143,7 +133,6 @@ const HERO_PROTECTED_GEOM = new Set([
   "Ground",
 ]);
 
-// Thin tree twigs & branch-aligned leaves skip distance LOD so branches never collapse into stumps.
 const NO_LOD_MATERIALS = new Set([
   "Tree Branches",
   "Large Tree",
@@ -154,10 +143,8 @@ const NO_LOD_MATERIALS = new Set([
   "Tree Leaves",
 ]);
 
-// Wrought-iron fences simplified only with ultra-tight error bound to keep spear tips crisp.
 const FENCE_MATERIALS = new Set(["Metal Fence", "Metal Fence Middle"]);
 
-// Materials whose KTX2 HD textures are kept (Workshop exterior flagship + hero ground/Doll/stone).
 const HERO_DETAIL_MATERIALS = new Set([
   ...WORKSHOP_BUILDING_EXTERIOR,
   "Stone Path Main",
@@ -166,13 +153,10 @@ const HERO_DETAIL_MATERIALS = new Set([
   "Tombstone",
 ]);
 
-// Keep full unstripped source resolution (1024x1024 / 2048x2048) on the Workshop building exterior & Stone Wall.
-// (Doll Stand Cloak is 4096x2048 -> 1 mip strip keeps it ultra-sharp at 2048x1024.)
 const UNSTRIPPED_KTX2_MATERIALS = new Set(
   [...WORKSHOP_BUILDING_EXTERIOR].filter((m) => m !== "Doll Stand Cloak"),
 );
 
-// Disconnected card vegetation thinned by whole connected islands (zero UV stretch).
 const VEGETATION_KEEP_RATIO: Record<string, number> = {
   Flowers: 0.24,
   mat_7: 0.24,
@@ -186,7 +170,6 @@ const VEGETATION_KEEP_RATIO: Record<string, number> = {
   "mat_66.002": 0.32,
 };
 
-// Solid background/terrain materials simplified more strongly.
 const AGGRESSIVE_SOLID = new Set([
   "Rocks",
   "Rocks Small",
@@ -203,7 +186,6 @@ function hashInt(seed: number, x: number) {
   return ((h ^ (h >>> 16)) >>> 0) / 0xffffffff;
 }
 
-// Island-preserving subsampling via Union-Find on triangle vertex indices.
 function thinConnectedIslands(
   indices: Uint32Array,
   vertexCount: number,
@@ -269,8 +251,6 @@ function toFloatPositions(posAttr: Accessor): Float32Array {
   return out;
 }
 
-// Compact primitive attributes in place to only vertices referenced by newIndices,
-// preserving the exact quantized TypedArray types and normalized flags.
 function compactPrimitive(prim: Primitive, newIndices: Uint32Array) {
   const remap = new Int32Array(prim.getAttribute("POSITION")!.getCount()).fill(
     -1,
@@ -427,8 +407,6 @@ async function optimizeDocumentTextures(
     const h = meta.height ?? 0;
     if (!w || !h) continue;
 
-    // Keep all exterior shell, hero, and flagship surfaces at full original preview resolution;
-    // cap only small interior clutter props (when capClutter=true) to 256px color / 128px normal.
     const maxDim = role.hero ? Math.max(w, h) : role.isNormal ? 128 : 256;
     let pipe = sharp(img);
     let outW = w;
@@ -522,7 +500,6 @@ function buildLodEntries(
     }
 
     if (low.length < 9 || low.length > count * 0.82) continue;
-    // Reject any LOD that stretches a triangle edge far beyond the source mesh.
     const pos = toFloatPositions(posAttr);
     const maxEdge = (arr: Uint32Array) => {
       let m = 0;
@@ -601,7 +578,6 @@ async function optimizeFinishBin(srcPath: string, dstPath: string) {
     const pixels = raw.subarray(offset, offset + len);
     offset += len;
 
-    // Pack into RGB so VP8L nearLossless keeps R (mask) and G (height) independent.
     const rgb = Buffer.allocUnsafe(e.width * e.height * 3);
     if (ch === 2) {
       for (
@@ -683,7 +659,6 @@ function optimizeDetailKtx2(
     readFileSync(join(srcDetail, "index.json"), "utf8"),
   ) as Record<string, { c?: number; n?: number }>;
 
-  // Map each KTX2 file id to the hero materials that reference it.
   const idUsage = new Map<
     number,
     { channel: "c" | "n"; mats: string[]; keepFullRes: boolean }
@@ -712,7 +687,6 @@ function optimizeDetailKtx2(
     const raw = readFileSync(filePath);
     const ktx = readKtx(raw);
 
-    // Strip top mip level on >1024px maps unless explicitly preserved.
     let targetW = ktx.pixelWidth;
     let targetH = ktx.pixelHeight;
     let stripTop = false;
@@ -726,7 +700,6 @@ function optimizeDetailKtx2(
       stripTop = true;
     }
 
-    // Only keep this KTX2 if it is strictly sharper than at least one hero material's preview.
     const beatsPreview = usage.mats.some((mat) => {
       const prev = previewDims.get(mat)?.[usage.channel];
       if (!prev) return true;
@@ -737,7 +710,6 @@ function optimizeDetailKtx2(
     let outBytes: Uint8Array;
     if (stripTop) {
       ktx.levels.shift();
-      // ktx-parse writes the header count separately from the level index.
       ktx.levelCount = ktx.levels.length;
       ktx.pixelWidth = targetW;
       ktx.pixelHeight = targetH;
@@ -886,7 +858,6 @@ async function main() {
   const beforeTotal = dirSize(srcDir);
   mkdirSync(stageDir, { recursive: true });
 
-  // Copy untouched binary/static support files.
   for (const keep of [
     "basis",
     "grain.bin",
@@ -951,7 +922,6 @@ async function main() {
       }
     }
 
-    // Keep original KHR_mesh_quantization node transforms intact (do not double-quantize).
     doc.createExtension(KHRMeshQuantization).setRequired(true);
     doc.createExtension(EXTTextureWebP).setRequired(true);
     doc
@@ -961,7 +931,6 @@ async function main() {
         method: EXTMeshoptCompression.EncoderMethod.FILTER,
       });
     if (part === "workshop") {
-      // Split workshop FIRST into exterior shell (full texture res) + interior props (clutter capped, loaded on demand).
       const isInteriorNode = (
         node: ReturnType<
           Document["getRoot"]
@@ -1059,7 +1028,6 @@ async function main() {
     await optimizeDocumentTextures(doc, previewDims, false);
     await doc.transform(prune({ keepAttributes: true, keepIndices: true }));
     await io.write(dstGlb, doc);
-    // Build lod.bin from the final written GLB vertex order so indices match 1:1.
     const writtenDoc = await io.read(dstGlb);
     buildLodEntries(writtenDoc, lodEntries);
     const afterSize = statSync(dstGlb).size;
@@ -1068,7 +1036,6 @@ async function main() {
     );
   }
 
-  // Write regenerated lod.bin matched to optimized vertex buffers.
   lodEntries.sort((a, b) => a.id - b.id);
   const lodChunks: Buffer[] = [];
   for (const entry of lodEntries) {
@@ -1084,13 +1051,11 @@ async function main() {
     `lod.bin        ${(statSync(join(srcDir, "lod.bin")).size / 1e6).toFixed(2)}MB -> ${(lodBuf.byteLength / 1e6).toFixed(2)}MB  (${lodEntries.length} sectors)`,
   );
 
-  // Optimize detail/*.ktx2 (hero-only, mip-stripped, strictly sharper than previews).
   const ktxResult = optimizeDetailKtx2(srcDir, stageDir, previewDims);
   console.log(
     `detail/*.ktx2  ${(dirSize(join(srcDir, "detail")) / 1e6).toFixed(2)}MB -> ${(ktxResult.bytes / 1e6).toFixed(2)}MB  (${ktxResult.count} hero maps)`,
   );
 
-  // Re-encode finish.bin as near-lossless WebP frames.
   const finishInfo = await optimizeFinishBin(
     join(srcDir, "finish.bin"),
     join(stageDir, "finish.bin"),
@@ -1099,7 +1064,6 @@ async function main() {
     `finish.bin     ${(statSync(join(srcDir, "finish.bin")).size / 1e6).toFixed(2)}MB -> ${(statSync(join(stageDir, "finish.bin")).size / 1e6).toFixed(2)}MB  (${finishInfo.maps} maps, ${finishInfo.heightMaps} height)`,
   );
 
-  // Optimize bodycam/boot.glb.
   const srcBoot = join(srcDir, "bodycam", "boot.glb");
   const dstBoot = join(stageDir, "bodycam", "boot.glb");
   if (existsSync(srcBoot)) {

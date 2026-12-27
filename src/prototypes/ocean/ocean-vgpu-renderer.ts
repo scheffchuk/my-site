@@ -1,3 +1,4 @@
+import { isProduction } from "@/env.client";
 import {
   compute,
   draw,
@@ -77,7 +78,6 @@ const MICRO_ANGLE = (51 * Math.PI) / 180;
 const MICRO_GAIN = 1.0;
 const RIPPLE_GAIN = 1.5;
 const NEAR_PLANE = 0.1;
-// Wrap continuous wave time at 10 minutes so f32 dispersion phase stays crisp
 const TIME_WRAP_MS = 600_000;
 
 export interface OceanVgpuController {
@@ -131,7 +131,6 @@ function computeDaySunDirection(
   const elev = (elevationDeg * Math.PI) / 180;
   const azim = (azimuthDeg * Math.PI) / 180;
   const cosE = Math.cos(elev);
-  // Looking along -Z at heading = 0: +X is right, +Y is up, -Z is forward
   return [cosE * Math.sin(azim), Math.sin(elev), -cosE * Math.cos(azim)];
 }
 
@@ -162,10 +161,8 @@ function buildCameraBasis(
   const sinH = Math.sin(headingRad);
   const cosH = Math.cos(headingRad);
 
-  // Heading clockwise from True North (-Z): right = (cosH, 0, sinH), forward = (sinH*cosP, sinP, -cosH*cosP)
   const right: [number, number, number] = [cosH, 0, sinH];
   const forward: [number, number, number] = [sinH * cosP, sinP, -cosH * cosP];
-  // up = cross(right, forward)
   const up: [number, number, number] = [-sinH * sinP, cosP, cosH * sinP];
   const eye: [number, number, number] = [0, camY, 0];
 
@@ -174,7 +171,6 @@ function buildCameraBasis(
   const dotFwdEye =
     forward[0] * eye[0] + forward[1] * eye[1] + forward[2] * eye[2];
 
-  // Column-major view matrix (rows: right, up, -forward)
   const view = [
     right[0],
     up[0],
@@ -194,7 +190,6 @@ function buildCameraBasis(
     1,
   ];
 
-  // Column-major reversed-Z infinite far projection (near -> 1, inf -> 0)
   const projection = [
     f / aspect,
     0,
@@ -610,7 +605,7 @@ export function mountOceanVgpu({
         gpu = initializedGpu;
         gpu.onError((err) => {
           if (disposed) return;
-          if (process.env.NODE_ENV !== "production") {
+          if (!isProduction) {
             console.warn("[ocean-vgpu] gpu.onError:", err.code, err.where);
           }
           fail();
@@ -652,7 +647,6 @@ export function mountOceanVgpu({
         const field1Tex = makeFieldTex("ocean-field1");
         const field2Tex = makeFieldTex("ocean-field2");
 
-        // Persistent split-precision Jacobian foam history (1024^2 rg16float ping-pong)
         const foamPair: PingPongTargets = pingPong(
           gpu,
           FOAM_MAP_SIZE,
@@ -664,7 +658,6 @@ export function mountOceanVgpu({
           },
         );
 
-        // Physical maritime atmosphere LUTs
         const transTex = texture(gpu, {
           kind: "2d",
           size: [256, 64],
@@ -722,13 +715,11 @@ export function mountOceanVgpu({
         });
 
         const gridCells = OCEAN_GRID_SIZE * OCEAN_GRID_SIZE;
-        // 3 cascades x vec4<f32> (h0(k), conj(h0(-k)))
         const initialSpectrumBuf = storage(
           gpu,
           3 * gridCells * 16,
           "read-write",
         );
-        // 3 cascades x 3 fields (h, dx, dz) x vec2<f32>
         const fftBufA = storage(gpu, 9 * gridCells * 8, "read-write");
         const fftBufB = storage(gpu, 9 * gridCells * 8, "read-write");
 
@@ -848,7 +839,6 @@ export function mountOceanVgpu({
           ],
         });
 
-        // Compute kernels
         const atmoTransComp = compute(gpu, atmoTransmittanceShader, {
           set: { transOut: transTex },
           label: "ocean-atmo-trans",
@@ -908,7 +898,6 @@ export function mountOceanVgpu({
           label: "ocean-foam-update",
         });
 
-        // HDR target with reversed-Z depth32float for sky triangle + radial water mesh
         const g = gpu;
         let hdrW = Math.max(64, renderW);
         let hdrH = Math.max(64, renderH);
@@ -955,7 +944,6 @@ export function mountOceanVgpu({
           },
         });
 
-        // 6-level dual-filter Karis-averaged bloom chain + highlight-knee AgX composite
         const bloomDownTargets: Target[] = [];
         const bloomUpTargets: Target[] = [];
         const bloomDownUniformsList = Array.from({ length: BLOOM_LEVELS }, () =>
@@ -1090,18 +1078,15 @@ export function mountOceanVgpu({
 
         if (disposed || gpu.disposed) return;
 
-        // Bake maritime transmittance & multi-scatter LUTs once on GPU
         frame(gpu, (f) => {
           f.computePass({ label: "ocean-static-luts" }, (pass) => {
             pass.dispatch(atmoTransComp, 32, 8, 1);
             pass.dispatch(atmoMsComp, 4, 4, 1);
           });
-          // Clear both foam ping-pong halves cleanly
           f.pass({ target: foamPair.read, clear: [0, 0, 0, 0] }, () => {});
           f.pass({ target: foamPair.write, clear: [0, 0, 0, 0] }, () => {});
         });
 
-        // Swap in full NASA SVS 2020 star atlas when loaded
         void starAtlasPromise.then((img) => {
           if (!img || disposed || !gpu || gpu.disposed) return;
           const prevStarTex = starTex;
@@ -1162,7 +1147,6 @@ export function mountOceanVgpu({
           const focal = resolved.isAstronomical
             ? camPreset.focal * 0.72
             : camPreset.focal * 0.86;
-          // Keep eye safely above largest displaced wave crests
           const safeCamY = Math.max(
             camPreset.height,
             2.8 * Math.max(1.0, effective.waveHeight),
@@ -1280,7 +1264,6 @@ export function mountOceanVgpu({
           const bloomStrength = resolved.isAstronomical
             ? 0.085 - 0.038 * nightAdapt
             : 0.045;
-          // Warm-neutral in daylight/sunset, cool marine white balance under night sky
           const warmth = resolved.isAstronomical
             ? 0.015 - 0.16 * nightAdapt
             : 0.015;
@@ -1512,7 +1495,6 @@ export function mountOceanVgpu({
             label: "ocean-capture",
           });
           try {
-            // Warm up persistent foam trails across the 3.2 s leading up to timeMs (compute + foam only)
             runFoamWarmup(timeMs, 8, 400);
             renderStep(
               timeMs,
@@ -1562,13 +1544,12 @@ export function mountOceanVgpu({
           }
         };
 
-        // Seed foam trails with compute-only warmup, then render the first frame
         runFoamWarmup(simTimeMs, 4, 400);
         renderStep(simTimeMs, 0.4);
         onReady(buildDebugHandle());
         kickLoop();
       } catch (err) {
-        if (process.env.NODE_ENV !== "production") {
+        if (!isProduction) {
           console.warn("[ocean-vgpu] init error:", err);
         }
         fail();

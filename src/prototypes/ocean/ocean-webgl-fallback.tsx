@@ -758,7 +758,6 @@ export function OceanWebGLFallback({
     );
     const tBlocks = createHalfFloatTex(gl, 32, 32, false, null);
 
-    // 1x1 black placeholder sRGB star texture, upgraded when NASA 4K WebP loads
     const tStars = gl.createTexture();
     if (tStars) {
       gl.bindTexture(gl.TEXTURE_2D, tStars);
@@ -997,7 +996,6 @@ export function OceanWebGLFallback({
       gl.bindVertexArray(null);
     };
 
-    // Load NASA 2020 4K star atlas asynchronously and generate mipmaps
     void loadStarAtlasImage()
       .then((img) => {
         if (disposed) return;
@@ -1016,9 +1014,7 @@ export function OceanWebGLFallback({
         starAtlasReady = true;
         drawAt(simTimeMs);
       })
-      .catch(() => {
-        // Keep placeholder if offline
-      });
+      .catch(() => {});
 
     const tick = (now: number) => {
       rafId = 0;

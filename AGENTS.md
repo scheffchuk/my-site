@@ -11,7 +11,17 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 ## Verification & Security
 
 - Read [`SECURITY.md`](./SECURITY.md) before touching `convex/guestbook*`, public form inputs, or environment variables.
-- Before declaring any task done, run `pnpm verify` (`tsc --noEmit`, `oxlint`, `next build`) and confirm exit code 0. Run `pnpm knip` when removing or refactoring files.
+- Before declaring any task done, run `pnpm verify` (`typecheck`, `lint`, `build`, `check:md`) and `pnpm run doctor` and confirm exit code 0. Run `pnpm knip` when removing or refactoring files.
+
+## File-Path Boundaries
+
+Runtime, security, and performance constraints are lifted into file paths and enforced mechanically by `.oxlintrc.json`:
+
+- `*.server.ts` / `*.server.tsx` — Server-only code and Node built-ins; isolated from client bundles.
+- `*.client.ts` / `*.client.tsx` — Client-safe modules; cannot pull in server-only modules or Node built-ins.
+- `env.server.ts` / `env.client.ts` — Validated environment entry points (`src/env.client.ts` for `NEXT_PUBLIC_*` and `NODE_ENV`; add `src/env.server.ts` when introducing server-only app secrets).
+- `src/hooks/**` — Home for external subscriptions and DOM/browser lifecycle hooks outside product UI components.
+- `*.hot.ts` — Allocation-free hot-path modules for tight render/simulation loops.
 
 ## UI checks
 

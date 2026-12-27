@@ -419,7 +419,6 @@ export function buildGraphSvgPath(state: LcdDisplayState): string {
   return d;
 }
 
-// 1px in the 540x540 design space equals 0.004 world units -> 2.16 x 2.16 x 0.52 casing.
 export const DESIGN_PX = 540;
 export const UNIT_SCALE = 0.004;
 
