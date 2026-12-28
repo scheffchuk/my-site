@@ -95,6 +95,8 @@ export function attachKeyboardPointerControls({
       }
       movedBeyondClick = true;
       pinchDistance = getPinchSpan();
+      sim.velYaw = 0;
+      sim.velPitch = 0;
       sim.camMode = "drag";
       onDraggingChange(true);
       return;
@@ -184,12 +186,24 @@ export function attachKeyboardPointerControls({
   };
 
   const finishPointer = (e: PointerEvent, cancelled: boolean) => {
-    activePointers.delete(e.pointerId);
+    if (!activePointers.delete(e.pointerId)) return;
     try {
       if (canvas.hasPointerCapture(e.pointerId)) {
         canvas.releasePointerCapture(e.pointerId);
       }
     } catch {}
+
+    if (activePointers.size === 1) {
+      pinchDistance = 0;
+      const [remainingId, remainingPt] = activePointers.entries().next().value!;
+      primaryPointerId = remainingId;
+      lastX = remainingPt.x;
+      lastY = remainingPt.y;
+      lastMoveTime = performance.now();
+      sim.velYaw = 0;
+      sim.velPitch = 0;
+      return;
+    }
 
     if (activePointers.size < 2) {
       pinchDistance = 0;

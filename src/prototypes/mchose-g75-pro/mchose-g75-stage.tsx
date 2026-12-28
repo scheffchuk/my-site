@@ -142,12 +142,16 @@ export function KeyboardStage({
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
-          target.tagName === "BUTTON" ||
-          target.tagName === "A" ||
           target.isContentEditable ||
           target.closest(
-            'button, a, input, textarea, select, [role="dialog"], [role="slider"], [role="menuitem"]',
+            'input, textarea, select, [role="dialog"], [role="slider"], [role="menuitem"]',
           ) !== null)
+      ) {
+        return;
+      }
+      if (
+        target?.closest("button, a") !== null &&
+        (e.code === "Space" || e.code === "Enter")
       ) {
         return;
       }

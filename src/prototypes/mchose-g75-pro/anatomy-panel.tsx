@@ -73,7 +73,7 @@ export function AnatomyPanel({
             value={Math.round(explode * 100)}
             onChange={(e) => onExplodeChange(Number(e.target.value) / 100)}
             aria-label="Anatomy explode separation"
-            className="accent-foreground h-1.5 flex-1 cursor-pointer"
+            className="accent-foreground h-11 flex-1 cursor-pointer sm:h-1.5"
           />
           <span className="text-muted-foreground w-8 text-right font-mono text-[11px] tabular-nums">
             {Math.round(explode * 100)}%
