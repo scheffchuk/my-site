@@ -78,7 +78,9 @@ export class KeyboardAudioEngine {
         return decoded;
       })
       .catch(() => {
-        this.decoding.delete(id);
+        if (this.ctx === ctx) {
+          this.decoding.delete(id);
+        }
         return null;
       });
     this.decoding.set(id, job);

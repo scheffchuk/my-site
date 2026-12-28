@@ -7,11 +7,11 @@ compiled from the following MIT-licensed open-source repositories:
 
 1. button-sounds (leobog-reaper samples)
    Source: https://github.com/joshwcomeau/button-sounds
-   Copyright (c) Josh W. Comeau
+   Copyright (c) 2026-present Josh Comeau
 
 2. MechSim (creamy-generic pack, originating from Mechvibes community packs)
    Source: https://github.com/cjlangan/MechSim
-   Copyright (c) cjlangan
+   Copyright (c) 2025 Connor Langan
 
 MIT License
 -----------
