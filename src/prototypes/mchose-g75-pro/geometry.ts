@@ -629,6 +629,387 @@ class MeshBuilder {
     }
   }
 
+  addCylinder(
+    axis: "x" | "y" | "z",
+    cx: number,
+    cy: number,
+    cz: number,
+    radius: number,
+    length: number,
+    segments: number,
+    keyIndex: number,
+    layerId: number,
+    flag: number,
+    shadeId: number,
+    ao = 0.85,
+  ): void {
+    const half = length * 0.5;
+    const ringA: number[] = [];
+    const ringB: number[] = [];
+    const capA: number[] = [];
+    const capB: number[] = [];
+
+    for (let i = 0; i < segments; i++) {
+      const ang = (i / segments) * Math.PI * 2;
+      const c = Math.cos(ang);
+      const s = Math.sin(ang);
+      if (axis === "y") {
+        const px = cx + c * radius;
+        const pz = cz - s * radius;
+        ringA.push(
+          this.addVertex(
+            px,
+            cy - half,
+            pz,
+            c,
+            0,
+            -s,
+            0.5,
+            0.5,
+            keyIndex,
+            layerId,
+            flag,
+            shadeId,
+            ao * 0.88,
+            0,
+            0,
+          ),
+        );
+        ringB.push(
+          this.addVertex(
+            px,
+            cy + half,
+            pz,
+            c,
+            0,
+            -s,
+            0.5,
+            0.5,
+            keyIndex,
+            layerId,
+            flag,
+            shadeId,
+            ao,
+            0,
+            0,
+          ),
+        );
+        capA.push(
+          this.addVertex(
+            px,
+            cy - half,
+            pz,
+            0,
+            -1,
+            0,
+            0.5,
+            0.5,
+            keyIndex,
+            layerId,
+            flag,
+            shadeId,
+            ao * 0.85,
+            0,
+            0,
+          ),
+        );
+        capB.push(
+          this.addVertex(
+            px,
+            cy + half,
+            pz,
+            0,
+            1,
+            0,
+            0.5,
+            0.5,
+            keyIndex,
+            layerId,
+            flag,
+            shadeId,
+            ao,
+            0,
+            0,
+          ),
+        );
+      } else if (axis === "x") {
+        const py = cy + c * radius;
+        const pz = cz + s * radius;
+        ringA.push(
+          this.addVertex(
+            cx - half,
+            py,
+            pz,
+            0,
+            c,
+            s,
+            0.5,
+            0.5,
+            keyIndex,
+            layerId,
+            flag,
+            shadeId,
+            ao,
+            0,
+            0,
+          ),
+        );
+        ringB.push(
+          this.addVertex(
+            cx + half,
+            py,
+            pz,
+            0,
+            c,
+            s,
+            0.5,
+            0.5,
+            keyIndex,
+            layerId,
+            flag,
+            shadeId,
+            ao,
+            0,
+            0,
+          ),
+        );
+        capA.push(
+          this.addVertex(
+            cx - half,
+            py,
+            pz,
+            -1,
+            0,
+            0,
+            0.5,
+            0.5,
+            keyIndex,
+            layerId,
+            flag,
+            shadeId,
+            ao,
+            0,
+            0,
+          ),
+        );
+        capB.push(
+          this.addVertex(
+            cx + half,
+            py,
+            pz,
+            1,
+            0,
+            0,
+            0.5,
+            0.5,
+            keyIndex,
+            layerId,
+            flag,
+            shadeId,
+            ao,
+            0,
+            0,
+          ),
+        );
+      } else {
+        const px = cx + c * radius;
+        const py = cy + s * radius;
+        ringA.push(
+          this.addVertex(
+            px,
+            py,
+            cz - half,
+            c,
+            s,
+            0,
+            0.5,
+            0.5,
+            keyIndex,
+            layerId,
+            flag,
+            shadeId,
+            ao,
+            0,
+            0,
+          ),
+        );
+        ringB.push(
+          this.addVertex(
+            px,
+            py,
+            cz + half,
+            c,
+            s,
+            0,
+            0.5,
+            0.5,
+            keyIndex,
+            layerId,
+            flag,
+            shadeId,
+            ao,
+            0,
+            0,
+          ),
+        );
+        capA.push(
+          this.addVertex(
+            px,
+            py,
+            cz - half,
+            0,
+            0,
+            -1,
+            0.5,
+            0.5,
+            keyIndex,
+            layerId,
+            flag,
+            shadeId,
+            ao,
+            0,
+            0,
+          ),
+        );
+        capB.push(
+          this.addVertex(
+            px,
+            py,
+            cz + half,
+            0,
+            0,
+            1,
+            0.5,
+            0.5,
+            keyIndex,
+            layerId,
+            flag,
+            shadeId,
+            ao,
+            0,
+            0,
+          ),
+        );
+      }
+    }
+
+    const centerA =
+      axis === "y"
+        ? this.addVertex(
+            cx,
+            cy - half,
+            cz,
+            0,
+            -1,
+            0,
+            0.5,
+            0.5,
+            keyIndex,
+            layerId,
+            flag,
+            shadeId,
+            ao * 0.85,
+            0,
+            0,
+          )
+        : axis === "x"
+          ? this.addVertex(
+              cx - half,
+              cy,
+              cz,
+              -1,
+              0,
+              0,
+              0.5,
+              0.5,
+              keyIndex,
+              layerId,
+              flag,
+              shadeId,
+              ao,
+              0,
+              0,
+            )
+          : this.addVertex(
+              cx,
+              cy,
+              cz - half,
+              0,
+              0,
+              -1,
+              0.5,
+              0.5,
+              keyIndex,
+              layerId,
+              flag,
+              shadeId,
+              ao,
+              0,
+              0,
+            );
+    const centerB =
+      axis === "y"
+        ? this.addVertex(
+            cx,
+            cy + half,
+            cz,
+            0,
+            1,
+            0,
+            0.5,
+            0.5,
+            keyIndex,
+            layerId,
+            flag,
+            shadeId,
+            ao,
+            0,
+            0,
+          )
+        : axis === "x"
+          ? this.addVertex(
+              cx + half,
+              cy,
+              cz,
+              1,
+              0,
+              0,
+              0.5,
+              0.5,
+              keyIndex,
+              layerId,
+              flag,
+              shadeId,
+              ao,
+              0,
+              0,
+            )
+          : this.addVertex(
+              cx,
+              cy,
+              cz + half,
+              0,
+              0,
+              1,
+              0.5,
+              0.5,
+              keyIndex,
+              layerId,
+              flag,
+              shadeId,
+              ao,
+              0,
+              0,
+            );
+
+    for (let i = 0; i < segments; i++) {
+      const j = (i + 1) % segments;
+      this.addQuad(ringA[i], ringA[j], ringB[j], ringB[i]);
+      this.addTri(centerA, capA[j], capA[i]);
+      this.addTri(centerB, capB[i], capB[j]);
+    }
+  }
+
   addSculptedWedgeShell(params: {
     outerW: number;
     outerD: number;
@@ -653,7 +1034,7 @@ class MeshBuilder {
     } = params;
 
     const steps = 4;
-    const edgeDivs = 6;
+    const edgeDivs = 16;
     const hw = outerW * 0.5;
     const hd = outerD * 0.5;
     const ihw = innerW * 0.5;
@@ -666,40 +1047,49 @@ class MeshBuilder {
       ao: number;
     }[] = [
       {
-        inset: 0.036,
-        rad: outerRadius - 0.014,
+        inset: 0.054,
+        rad: outerRadius - 0.016,
         yFn: (z) => deskLocalY(z),
-        ao: 0.54,
+        ao: 0.42,
       },
       {
-        inset: 0.022,
-        rad: outerRadius - 0.008,
-        yFn: (z) => deskLocalY(z) + 0.014,
-        ao: 0.72,
+        inset: 0.044,
+        rad: outerRadius - 0.012,
+        yFn: (z) => deskLocalY(z) + 0.018,
+        ao: 0.52,
       },
       {
-        inset: 0.018,
-        rad: outerRadius - 0.006,
+        inset: 0.04,
+        rad: outerRadius - 0.01,
         yFn: (z) => {
-          const step = smoothstep(-0.28, -0.14, z);
-          return deskLocalY(z) + 0.018 + step * 0.026;
+          const step = smoothstep(-0.36, -0.2, z);
+          return deskLocalY(z) + 0.02 + step * 0.054;
         },
-        ao: 0.78,
+        ao: 0.58,
       },
       {
-        inset: 0,
-        rad: outerRadius,
+        inset: 0.004,
+        rad: outerRadius - 0.002,
         yFn: (z) => {
-          const step = smoothstep(-0.28, -0.14, z);
-          return deskLocalY(z) + 0.026 + step * 0.03;
+          const step = smoothstep(-0.36, -0.2, z);
+          return deskLocalY(z) + 0.026 + step * 0.058;
         },
         ao: 0.88,
       },
       {
         inset: 0,
         rad: outerRadius,
+        yFn: (z) => {
+          const step = smoothstep(-0.36, -0.2, z);
+          return deskLocalY(z) + 0.036 + step * 0.058;
+        },
+        ao: 0.94,
+      },
+      {
+        inset: 0,
+        rad: outerRadius,
         yFn: () => cavityTopY - 0.004,
-        ao: 0.96,
+        ao: 0.97,
       },
       {
         inset: 0.004,
@@ -1492,75 +1882,76 @@ function buildSwitchesAndStabs(
       capBottom: true,
     });
 
-    opaqueBuilder.addBox(
+    opaqueBuilder.addCylinder(
+      "y",
       cx,
-      swBaseY - 0.016,
+      swBaseY - 0.017,
       cz,
-      0.032,
-      0.026,
-      0.032,
+      0.017,
+      0.03,
+      8,
       key.index,
       2,
       0,
       4,
-      [0, 0, 1, 1],
-      0.55,
-      0.78,
+      0.72,
     );
-    opaqueBuilder.addBox(
+    opaqueBuilder.addCylinder(
+      "y",
       cx - 0.044,
-      swBaseY - 0.013,
+      swBaseY - 0.014,
       cz,
-      0.012,
-      0.02,
-      0.012,
+      0.0068,
+      0.024,
+      6,
       key.index,
       2,
       0,
       4,
-      [0, 0, 1, 1],
-      0.55,
-      0.78,
+      0.72,
     );
-    opaqueBuilder.addBox(
+    opaqueBuilder.addCylinder(
+      "y",
       cx + 0.044,
-      swBaseY - 0.013,
+      swBaseY - 0.014,
       cz,
-      0.012,
-      0.02,
-      0.012,
+      0.0068,
+      0.024,
+      6,
       key.index,
       2,
       0,
       4,
-      [0, 0, 1, 1],
-      0.55,
-      0.78,
+      0.72,
     );
 
-    opaqueBuilder.addBox(
+    opaqueBuilder.addCylinder(
+      "y",
       cx - 0.028,
-      swBaseY - 0.018,
+      swBaseY - 0.019,
       cz - 0.026,
-      0.009,
-      0.03,
-      0.006,
+      0.0046,
+      0.034,
+      6,
       key.index,
       2,
       3,
       3,
+      0.95,
     );
-    opaqueBuilder.addBox(
+    opaqueBuilder.addCylinder(
+      "y",
       cx + 0.028,
-      swBaseY - 0.018,
+      swBaseY - 0.019,
       cz - 0.014,
-      0.009,
-      0.03,
-      0.006,
+      0.0046,
+      0.034,
+      6,
       key.index,
       2,
       3,
       3,
+      0.95,
     );
 
     translucentBuilder.addRoundedLoft({
@@ -1770,36 +2161,53 @@ function buildSwitchesAndStabs(
       const span = key.code === "Space" ? 0.495 : 0.118;
       for (const side of [-1, 1] as const) {
         const sx = cx + side * span;
-        opaqueBuilder.addBox(
-          sx,
-          swBaseY + 0.022,
+        opaqueBuilder.addRoundedLoft({
+          cx: sx,
           cz,
-          0.056,
-          0.044,
-          0.118,
-          key.index,
-          2,
-          0,
-          6,
-          [0, 0, 1, 1],
-          0.62,
-          0.92,
-        );
-        opaqueBuilder.addBox(
-          sx,
-          swBaseY + 0.056,
-          cz + 0.004,
-          0.042,
-          0.032,
-          0.072,
-          key.index,
-          2,
-          0,
-          6,
-          [0, 0, 1, 1],
-          0.72,
-          0.96,
-        );
+          baseY: swBaseY,
+          w: 0.056,
+          d: 0.116,
+          rings: [
+            {
+              y: 0,
+              insetX: 0,
+              insetZ: 0,
+              radius: 0.008,
+              ao: 0.62,
+              dishWeight: 0,
+              topMask: 0,
+            },
+            {
+              y: 0.044,
+              insetX: 0.002,
+              insetZ: 0.004,
+              radius: 0.008,
+              ao: 0.86,
+              dishWeight: 0,
+              topMask: 0.4,
+            },
+            {
+              y: 0.072,
+              insetX: 0.008,
+              insetZ: 0.022,
+              radius: 0.007,
+              ao: 0.96,
+              dishWeight: 0,
+              topMask: 1,
+            },
+          ],
+          cornerSteps: 1,
+          edgeDivs: 1,
+          dish: 0,
+          tilt: 0,
+          keyIndex: key.index,
+          layerId: 2,
+          flag: 0,
+          shadeId: 6,
+          uvRect: [0, 0, 1, 1],
+          capTop: true,
+          capBottom: true,
+        });
         opaqueBuilder.addBox(
           sx,
           swBaseY + 0.074,
@@ -1839,30 +2247,48 @@ function buildSwitchesAndStabs(
           1,
           3,
         );
-        opaqueBuilder.addBox(
+        opaqueBuilder.addCylinder(
+          "z",
           sx,
           swBaseY + 0.022,
-          cz - 0.042,
-          0.012,
-          0.012,
-          0.06,
+          cz - 0.038,
+          0.0062,
+          0.064,
+          8,
           key.index,
           2,
           3,
           3,
+          0.95,
+        );
+        opaqueBuilder.addCylinder(
+          "y",
+          sx,
+          swBaseY + 0.022,
+          cz - 0.07,
+          0.0068,
+          0.013,
+          8,
+          key.index,
+          2,
+          3,
+          3,
+          0.95,
         );
       }
-      opaqueBuilder.addBox(
+      opaqueBuilder.addCylinder(
+        "x",
         cx,
         swBaseY + 0.022,
-        cz - 0.068,
-        span * 2 + 0.014,
-        0.012,
-        0.012,
+        cz - 0.07,
+        0.0062,
+        span * 2,
+        8,
         key.index,
         2,
         3,
         3,
+        0.96,
       );
     }
   }
@@ -1936,6 +2362,39 @@ function addPunchedPlateGrid(
     (u) => gridTop + u * UNIT_WORLD,
   );
   const holeHalf = 0.072;
+
+  const firstGapTop = top + 0.044;
+  const firstGapBot = rowCenterYs[0] - holeHalf;
+  if (firstGapBot - firstGapTop > 0.001) {
+    builder.addBox(
+      0.012,
+      y,
+      (firstGapTop + firstGapBot) * 0.5,
+      plateW - 0.09,
+      thickness,
+      firstGapBot - firstGapTop,
+      -1,
+      layerId,
+      0,
+      shadeId,
+    );
+  }
+  const lastGapTop = rowCenterYs[rowCenterYs.length - 1] + holeHalf;
+  const lastGapBot = bottom - 0.044;
+  if (lastGapBot - lastGapTop > 0.001) {
+    builder.addBox(
+      0.012,
+      y,
+      (lastGapTop + lastGapBot) * 0.5,
+      plateW - 0.09,
+      thickness,
+      lastGapBot - lastGapTop,
+      -1,
+      layerId,
+      0,
+      shadeId,
+    );
+  }
 
   for (let r = 0; r < rowCenterYs.length - 1; r++) {
     const z0 = rowCenterYs[r] + holeHalf;
@@ -2151,20 +2610,62 @@ function buildPcbAndLeds(pcbBuilder: MeshBuilder): void {
   const pcbD = BOARD_DIMS.depthWorld - 0.16;
   const pcbY = 0.072;
   const pcbThickness = 0.013;
-
-  pcbBuilder.addBox(
-    0.012,
-    pcbY,
-    0,
-    pcbW,
-    pcbThickness,
-    pcbD,
-    -1,
-    6,
-    0,
-    0,
-    [0, 0, 1, 1],
+  const topZ = -pcbD * 0.5;
+  const botZ = pcbD * 0.5;
+  const gridTop = -BOARD_DIMS.gridDepthU * 0.5 * UNIT_WORLD;
+  const cutZs = [1.11, 2.22, 3.22, 4.22, 5.22].map(
+    (u) => gridTop + u * UNIT_WORLD,
   );
+  const cutHalf = 0.009;
+  const stripEdges: [number, number][] = [
+    [topZ, cutZs[0] - cutHalf],
+    [cutZs[0] + cutHalf, cutZs[1] - cutHalf],
+    [cutZs[1] + cutHalf, cutZs[2] - cutHalf],
+    [cutZs[2] + cutHalf, cutZs[3] - cutHalf],
+    [cutZs[3] + cutHalf, cutZs[4] - cutHalf],
+    [cutZs[4] + cutHalf, botZ],
+  ];
+
+  for (const [z0, z1] of stripEdges) {
+    const v0 = (z0 - topZ) / pcbD;
+    const v1 = (z1 - topZ) / pcbD;
+    pcbBuilder.addBox(
+      0.012,
+      pcbY,
+      (z0 + z1) * 0.5,
+      pcbW,
+      pcbThickness,
+      z1 - z0,
+      -1,
+      6,
+      0,
+      0,
+      [0, v0, 1, v1],
+    );
+  }
+
+  const bridgeXs = [0.012 - pcbW * 0.48, 0.012, 0.012 + pcbW * 0.48];
+  for (const cz of cutZs) {
+    const v0 = (cz - cutHalf - topZ) / pcbD;
+    const v1 = (cz + cutHalf - topZ) / pcbD;
+    for (const bx of bridgeXs) {
+      const u0 = (bx - 0.055 - (0.012 - pcbW * 0.5)) / pcbW;
+      const u1 = (bx + 0.055 - (0.012 - pcbW * 0.5)) / pcbW;
+      pcbBuilder.addBox(
+        bx,
+        pcbY,
+        cz,
+        0.11,
+        pcbThickness,
+        cutHalf * 2 + 0.002,
+        -1,
+        6,
+        0,
+        0,
+        [Math.max(0, u0), v0, Math.min(1, u1), v1],
+      );
+    }
+  }
 
   for (const key of KEYS_82) {
     const ledZ = key.worldZ + 0.046;
@@ -2249,29 +2750,6 @@ function buildBottomShellAndBattery(builder: MeshBuilder): void {
   const rearZ = -outerD * 0.5;
   const rearBotY = deskLocalY(rearZ);
   const rearMidY = (rearBotY + cavityTopY) * 0.5 + 0.014;
-
-  const badgeX = 1.24;
-  const badgeW = 0.36;
-  const badgeH = 0.148;
-  builder.addFlatQuad(
-    [badgeX + badgeW * 0.5, rearMidY - badgeH * 0.5, rearZ - 0.003],
-    [badgeX - badgeW * 0.5, rearMidY - badgeH * 0.5, rearZ - 0.003],
-    [badgeX - badgeW * 0.5, rearMidY + badgeH * 0.5, rearZ - 0.003],
-    [badgeX + badgeW * 0.5, rearMidY + badgeH * 0.5, rearZ - 0.003],
-    [0.015, 0.74],
-    [0.488, 0.74],
-    [0.488, 0.515],
-    [0.015, 0.515],
-    -1,
-    8,
-    0,
-    12,
-    0.96,
-    0.96,
-    0.96,
-    0.96,
-    0,
-  );
 
   const addRearPill = (
     cx: number,
@@ -2358,7 +2836,52 @@ function buildBottomShellAndBattery(builder: MeshBuilder): void {
     }
   };
 
-  const usbX = 0.28;
+  const badgeX = 1.34;
+  const badgeW = 0.36;
+  const badgeH = 0.148;
+  addRearPill(
+    badgeX,
+    rearMidY,
+    rearZ - 0.0022,
+    0.008,
+    badgeW + 0.01,
+    badgeH + 0.01,
+    0.014,
+    5,
+    0.38,
+  );
+  addRearPill(
+    badgeX,
+    rearMidY,
+    rearZ - 0.0036,
+    0.005,
+    badgeW,
+    badgeH,
+    0.012,
+    8,
+    0.94,
+  );
+  builder.addFlatQuad(
+    [badgeX + badgeW * 0.48, rearMidY - badgeH * 0.46, rearZ - 0.0044],
+    [badgeX - badgeW * 0.48, rearMidY - badgeH * 0.46, rearZ - 0.0044],
+    [badgeX - badgeW * 0.48, rearMidY + badgeH * 0.46, rearZ - 0.0044],
+    [badgeX + badgeW * 0.48, rearMidY + badgeH * 0.46, rearZ - 0.0044],
+    [0.025, 0.735],
+    [0.478, 0.735],
+    [0.478, 0.525],
+    [0.025, 0.525],
+    -1,
+    8,
+    0,
+    12,
+    0.96,
+    0.96,
+    0.96,
+    0.96,
+    0,
+  );
+
+  const usbX = 0.54;
   const usbY = rearMidY - 0.018;
   addRearPill(usbX, usbY, rearZ - 0.0022, 0.012, 0.148, 0.064, 0.022, 5, 0.42);
   addRearPill(usbX, usbY, rearZ - 0.0038, 0.008, 0.102, 0.036, 0.016, 3, 0.88);

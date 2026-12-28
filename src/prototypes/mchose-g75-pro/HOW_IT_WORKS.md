@@ -1,6 +1,6 @@
 # MCHOSE G75 Pro
 
-An interactive 3D mechanical keyboard playground and exploded hardware teardown of the MCHOSE G75 Pro, built in WebGPU with `vgpu` and procedural Web Audio acoustics.
+An interactive 3D mechanical keyboard playground and exploded hardware teardown of the MCHOSE G75 Pro, built in WebGPU with `vgpu` and sampled Web Audio acoustics.
 
 ## Pipeline
 
@@ -9,20 +9,20 @@ Keyboard / Pointer / Demo Typist ──▶ 6-Substep Key Spring Physics & RGB En
                                                       │
                                       Storage Buffer (82 keys: travel + RGB)
                                                       ▼
-Web Audio Synth (Matcha / Tofu)      vgpu Render Pass (4× MSAA + Depth)
+Sampled Web Audio (Matcha / Tofu)    vgpu Render Pass (4× MSAA + Depth)
        │                                  ├──▶ 1. Contact shadow & RGB desk wash
-       ▼                                  ├──▶ 2. Bottom shell + 8000mAh dual battery
-  23-Bar Live                             ├──▶ 3. Case foam, silicone pad & flex-cut PCB (82 SMD LEDs)
-  Acoustic Meter                          ├──▶ 4. Poron plate foam, IXPE/PET film & PC flex-cut plate
-                                          └──▶ 5. 82 switches + stabilizers + Cherry PBT keycaps
+       ▼                                  ├──▶ 2. Sculpted wedge shell + 8000mAh cells
+  23-Bar Live                             ├──▶ 3. Case foam, silicone pad & flex-cut PCB
+  Acoustic Meter                          ├──▶ 4. Punched Poron foam, IXPE/PET & PC plate
+                                          └──▶ 5. 82 MX box-stem switches + Cherry keycaps
 ```
 
 ## Key Details
 
-- **True 82-key 75% hardware geometry**: Modeled to MCHOSE G75 Pro proportions (321.62 × 139.48 × 42.14 mm, sculpted 6.2° wedge chassis with side lower-pan chamfer) with rounded multi-ring lofted R1–R4 Cherry-profile keycaps, convex spacebar crown, recessed left tri-mode knurled slider with printed 2.4G/Wired/BT icons and Caps-Lock LED window, rear recessed USB-C + flush `PRESS 2.4G | MCHOSE` magnetic receiver cover, and 6 official colorways (Black Green side-printed gradient, Glacier Blue, White Yellow, White Pink, Black Pink side-printed gradient, and Matcha Cream).
-- **Interactive 9-layer Anatomy View**: Smoothly explodes the leaf-spring gasket stack vertically—keycaps, upper frame, 82 precision box-stem MX switches (stepped 5-pin housing, sloped translucent chimney with latch legs and clear optical light diffuser, animated `[+]` dustproof POM stem, and bent-wire stabilizers), 82-cutout punched PC flex-cut plate with 8 silicone gasket socks, die-cut Poron plate foam, IXPE switch pad + PET film, white 1.2mm per-key flex-cut PCB with live south-facing RGB LEDs, case foam + ribbed silicone pad, and sculpted wedge lower shell with dual 4000mAh Li-Po packs—while keeping typing and RGB effects active.
-- **Batched GPU architecture**: Packs all 82 keycaps, switches, and punched plate webs into minimal batched draw calls driven by a per-frame WebGPU storage buffer for sub-millisecond press travel, south-facing RGB spill, and layer isolation highlights.
-- **Sampled studio switch acoustics & fallbacks**: Plays real MIT-licensed 32kHz sliced keystroke WAV banks (distinct alpha downstrokes, upstrokes, wide modifiers, and spacebar hits with real-time thock EQ shaping and stereo panning) for Matcha Latte V2 (creamy muted thock) and Cabbage Tofu V2 (crisp marbly HiFi pop), while progressively degrading from WebGPU (`vgpu`) to Three.js WebGL and an interactive 2D SVG view.
+- **1:1 82-key 75% exterior**: Modeled to G75 Pro proportions (321.62 × 139.48 × 42.14 mm, 6.2° sculpted wedge with lower side chamfer step), rounded Cherry PBT caps, left recessed knurled tri-mode slider with top 2.4G/Wired/BT icons and Caps LED, rear recessed USB-C behind F9/F10 + flush `PRESS 2.4G | MCHOSE` magnetic cover behind Insert/Delete, and 6 colorways.
+- **9-layer CAD Anatomy View**: Explodes keycaps, top frame, 82 5-pin box-stem MX switches with cylindrical pins, clear diffusers, and bent-wire stabilizers, punched 82-cutout PC plate + 8 silicone gasket socks, punched Poron plate foam, IXPE + PET film, 3D flex-cut PCB, case dampening, and twin 4000mAh Li-Po cells while keeping typing and RGB live.
+- **Batched GPU rendering**: Packs all 82 keys, switches, and punched plates into minimal draw calls driven by a per-frame WebGPU storage buffer for travel, south-facing RGB spill, and layer isolation.
+- **Sampled switch banks & fallbacks**: Plays MIT-licensed 32 kHz sliced WAV banks (`creamy-generic` / `leobog-reaper` stand-in linear recordings shaped via real-time thock EQ) with progressive degradation from WebGPU (`vgpu`) to Three.js WebGL and an interactive 2D SVG view.
 
 ## Controls
 

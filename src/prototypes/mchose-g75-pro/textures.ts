@@ -274,11 +274,6 @@ export function renderBatteryPackCanvas(
     ? "rgba(6, 8, 10, 0.92)"
     : "rgba(70, 78, 88, 0.34)";
   const rearInk = isDarkCase ? "#e8edf2" : "#3a424d";
-  ctx.strokeStyle = seamInk;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.roundRect(18, 534, 476, 212, 16);
-  ctx.stroke();
 
   ctx.fillStyle = rearInk;
   ctx.strokeStyle = rearInk;

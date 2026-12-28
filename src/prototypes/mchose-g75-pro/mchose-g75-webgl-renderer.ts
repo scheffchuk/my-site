@@ -114,7 +114,6 @@ void main() {
       if (shadeId == 9) { albedo = texCol; met = 0.52; rough = 0.30; }
       else if (shadeId == 12) { albedo = texCol; }
       else if (shadeId == 8) albedo = uCaseBottom;
-      else if (shadeId == 2) albedo = uCaseAccent;
       else if (shadeId == 3) { albedo = vec3(0.75, 0.77, 0.82); met = 0.85; rough = 0.26; }
       else { albedo = vec3(0.07, 0.08, 0.10); rough = 0.78; }
     } else if (layerIdx == 1) {
@@ -134,14 +133,10 @@ void main() {
       albedo = texCol;
     }
   } else {
-    if (shadeId == 0) albedo = uCaseTop;
-    else if (shadeId == 2) albedo = uCaseAccent;
-    else if (shadeId == 3) { albedo = uStemColor; rough = 0.34; }
+    if (shadeId == 3) { albedo = uStemColor; rough = 0.34; }
     else if (shadeId == 4) albedo = uHousingColor;
     else if (shadeId == 5) { albedo = vec3(0.12, 0.13, 0.16); rough = 0.86; }
-    else if (shadeId == 6) { albedo = vec3(0.88, 0.90, 0.92); rough = 0.72; }
-    else if (shadeId == 7) { albedo = vec3(0.34, 0.37, 0.41); rough = 0.78; }
-    else if (shadeId == 8) albedo = uCaseBottom;
+    else { albedo = vec3(0.88, 0.90, 0.92); rough = 0.72; }
   }
 
   if (flag > 2.5 && flag < 3.5 && shadeId != 9 && shadeId != 8) {

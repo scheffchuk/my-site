@@ -236,8 +236,6 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
         albedo = texSample;
       } else if (shadeId == 8) {
         albedo = board.caseBottomColor.rgb;
-      } else if (shadeId == 2) {
-        albedo = board.caseAccentColor.rgb;
       } else if (shadeId == 3) {
         albedo = vec3<f32>(0.76, 0.78, 0.82);
         metallic = 0.88;
@@ -281,12 +279,7 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
       albedo = texSample;
     }
   } else {
-    if (shadeId == 0) {
-      albedo = board.caseTopColor.rgb;
-    } else if (shadeId == 2) {
-      albedo = board.caseAccentColor.rgb;
-      roughness = max(0.24, roughness - 0.12);
-    } else if (shadeId == 3) {
+    if (shadeId == 3) {
       albedo = board.stemColor.rgb;
       roughness = 0.34;
       grainStrength = 0.05;
@@ -297,14 +290,9 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
       albedo = vec3<f32>(0.12, 0.13, 0.16);
       roughness = 0.86;
       grainStrength = 0.32;
-    } else if (shadeId == 6) {
+    } else {
       albedo = vec3<f32>(0.88, 0.90, 0.92);
       roughness = 0.72;
-    } else if (shadeId == 7) {
-      albedo = vec3<f32>(0.34, 0.37, 0.41);
-      roughness = 0.78;
-    } else if (shadeId == 8) {
-      albedo = board.caseBottomColor.rgb;
     }
   }
 

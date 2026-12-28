@@ -1273,13 +1273,7 @@ export function parseLightingEffectId(value: unknown): LightingEffectId {
 }
 
 export function createRandomKeyboardKnobs(): Partial<KeyboardKnobs> {
-  const colorways: ColorwayId[] = [
-    "glacier-blue",
-    "white-yellow",
-    "white-pink",
-    "black-pink",
-    "matcha-cream",
-  ];
+  const colorways = Object.keys(COLORWAYS) as ColorwayId[];
   const switches: SwitchId[] = ["matcha-latte-v2", "cabbage-tofu-v2"];
   const effects: LightingEffectId[] = [
     "rainbow-wave",

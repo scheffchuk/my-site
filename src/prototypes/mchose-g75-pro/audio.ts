@@ -32,7 +32,6 @@ export class KeyboardAudioEngine {
   private decoding = new Map<SwitchId, Promise<AudioBuffer | null>>();
   private bins = new Uint8Array(128);
   private lastHitMs = 0;
-  private disposed = false;
   private config: AcousticConfig = {
     switchType: "matcha-latte-v2",
     volume: 0.76,
@@ -73,7 +72,7 @@ export class KeyboardAudioEngine {
     const job = this.preload(id)
       .then((buf) => ctx.decodeAudioData(buf.slice(0)))
       .then((decoded) => {
-        if (!this.disposed) {
+        if (this.ctx === ctx) {
           this.decodedBuffers.set(id, decoded);
         }
         return decoded;
@@ -114,7 +113,7 @@ export class KeyboardAudioEngine {
   }
 
   private ensureContext(): AudioContext | null {
-    if (typeof window === "undefined" || this.disposed) return null;
+    if (typeof window === "undefined") return null;
     if (!this.ctx) {
       const AudioCtor =
         window.AudioContext ||
@@ -171,7 +170,7 @@ export class KeyboardAudioEngine {
     isRelease: boolean,
     switchId: SwitchId,
   ): void {
-    if (!this.masterGain || this.disposed) return;
+    if (!this.masterGain || this.ctx !== ctx) return;
 
     let hash = 0;
     for (let i = 0; i < key.code.length; i++) {
@@ -220,7 +219,7 @@ export class KeyboardAudioEngine {
   }
 
   playKey(key: KeyDef, isRelease = false): void {
-    if (this.config.volume <= 0.005 || this.disposed) return;
+    if (this.config.volume <= 0.005) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
 
@@ -232,7 +231,7 @@ export class KeyboardAudioEngine {
     }
 
     void this.ensureDecoded(switchId, ctx).then((buf) => {
-      if (buf && !this.disposed && this.ctx === ctx) {
+      if (buf && this.ctx === ctx) {
         this.triggerFromBuffer(ctx, buf, key, isRelease, switchId);
       }
     });
@@ -260,7 +259,6 @@ export class KeyboardAudioEngine {
   }
 
   dispose(): void {
-    this.disposed = true;
     this.decodedBuffers.clear();
     this.decoding.clear();
     if (this.ctx) {
