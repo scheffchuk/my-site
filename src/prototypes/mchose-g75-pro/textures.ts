@@ -10,7 +10,7 @@ import {
 import type { ColorwayId } from "./types";
 
 const ATLAS_WIDTH = 2048;
-const ATLAS_HEIGHT = 768;
+const ATLAS_HEIGHT = 1024;
 
 export function renderKeycapAtlasCanvas(
   colorwayId: ColorwayId,
@@ -38,48 +38,73 @@ export function renderKeycapAtlasCanvas(
     ctx.fillStyle = capHex;
     ctx.fillRect(x0, y0, cellW, cellH);
 
-    const grad = ctx.createLinearGradient(x0, y0, x0, y0 + cellH);
-    grad.addColorStop(0, "rgba(255,255,255,0.06)");
-    grad.addColorStop(0.5, "rgba(255,255,255,0)");
-    grad.addColorStop(1, "rgba(0,0,0,0.06)");
-    ctx.fillStyle = grad;
-    ctx.fillRect(x0 + 4, y0 + 4, cellW - 8, cellH - 8);
-
     ctx.fillStyle = legendHex;
     ctx.textBaseline = "middle";
 
     if (key.code === "Space") {
-      ctx.globalAlpha = 0.25;
-      ctx.fillRect(x0 + cellW * 0.36, y0 + cellH * 0.56, cellW * 0.28, 3);
-      ctx.globalAlpha = 1;
+      if (palette.sidePrinted) {
+        ctx.globalAlpha = 0.55;
+        ctx.fillRect(x0 + cellW * 0.43, y0 + cellH * 0.88, cellW * 0.14, 3);
+        ctx.globalAlpha = 1;
+      }
+      continue;
+    }
+
+    const sx = 1 / Math.max(1, key.widthU);
+
+    if (palette.sidePrinted) {
+      ctx.save();
+      ctx.translate(x0 + cellW * 0.5, y0 + cellH * 0.88);
+      ctx.scale(sx, 1);
+      ctx.textAlign = "center";
+      ctx.font = "600 17px system-ui, -apple-system, sans-serif";
+      const text = key.shiftLabel
+        ? `${key.label} ${key.shiftLabel}`
+        : key.label;
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
       continue;
     }
 
     if (key.shiftLabel) {
       ctx.save();
-      ctx.translate(x0 + cellW * 0.22, y0 + cellH * 0.5);
-      ctx.scale(1 / Math.max(1, key.widthU), 1);
+      ctx.translate(x0 + cellW * 0.27, y0 + cellH * 0.31);
+      ctx.scale(sx, 1);
       ctx.textAlign = "left";
-      ctx.font = "600 25px system-ui, -apple-system, sans-serif";
-      ctx.fillText(key.shiftLabel, 0, -cellH * 0.16);
-      ctx.font = "600 29px system-ui, -apple-system, sans-serif";
-      ctx.fillText(key.label, 0, cellH * 0.16);
+      ctx.font = "600 22px system-ui, -apple-system, sans-serif";
+      ctx.fillText(key.shiftLabel, 0, 0);
+      ctx.font = "700 24px system-ui, -apple-system, sans-serif";
+      ctx.fillText(key.label, 0, cellH * 0.24);
       ctx.restore();
     } else if (key.label.length === 1) {
-      ctx.textAlign = "center";
-      ctx.font = "600 38px system-ui, -apple-system, sans-serif";
-      ctx.fillText(key.label, x0 + cellW * 0.5, y0 + cellH * 0.48);
+      const isArrow = key.code.startsWith("Arrow");
+      ctx.save();
+      if (isArrow) {
+        ctx.translate(x0 + cellW * 0.5, y0 + cellH * 0.5);
+        ctx.textAlign = "center";
+        ctx.font = "700 32px system-ui, -apple-system, sans-serif";
+        ctx.fillText(key.label, 0, 0);
+      } else {
+        ctx.translate(x0 + cellW * 0.28, y0 + cellH * 0.38);
+        ctx.textAlign = "left";
+        ctx.font = "700 32px system-ui, -apple-system, sans-serif";
+        ctx.fillText(key.label, 0, 0);
+      }
+      ctx.restore();
       if (key.code === "KeyF" || key.code === "KeyJ") {
-        ctx.globalAlpha = 0.45;
-        ctx.fillRect(x0 + cellW * 0.38, y0 + cellH * 0.78, cellW * 0.24, 3);
+        ctx.globalAlpha = 0.55;
+        ctx.fillRect(x0 + cellW * 0.4, y0 + cellH * 0.72, cellW * 0.2, 2.5);
         ctx.globalAlpha = 1;
       }
     } else {
       ctx.save();
-      ctx.translate(x0 + cellW * 0.5, y0 + cellH * 0.5);
-      ctx.scale(1 / Math.max(1, key.widthU), 1);
-      ctx.textAlign = "center";
-      const size = key.label.length >= 4 ? 22 : 24;
+      const leftAligned = key.widthU >= 1.25 || key.row === 0;
+      const anchorX = leftAligned ? x0 + cellW * 0.2 : x0 + cellW * 0.5;
+      const anchorY = key.row === 0 ? y0 + cellH * 0.42 : y0 + cellH * 0.48;
+      ctx.translate(anchorX, anchorY);
+      ctx.scale(sx, 1);
+      ctx.textAlign = leftAligned ? "left" : "center";
+      const size = key.label.length >= 6 ? 20 : key.label.length >= 4 ? 21 : 23;
       ctx.font = `700 ${size}px system-ui, -apple-system, sans-serif`;
       ctx.fillText(key.label, 0, 0);
       ctx.restore();
@@ -89,10 +114,8 @@ export function renderKeycapAtlasCanvas(
   return canvas;
 }
 
-export function renderPcbTextureCanvas(
-  existing?: HTMLCanvasElement,
-): HTMLCanvasElement {
-  const canvas = existing ?? document.createElement("canvas");
+export function renderPcbTextureCanvas(): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
   canvas.width = 1600;
   canvas.height = 720;
   const ctx = canvas.getContext("2d");
@@ -101,11 +124,11 @@ export function renderPcbTextureCanvas(
   const w = canvas.width;
   const h = canvas.height;
 
-  ctx.fillStyle = "#162d24";
+  ctx.fillStyle = "#eef1f4";
   ctx.fillRect(0, 0, w, h);
 
-  ctx.strokeStyle = "rgba(62, 134, 98, 0.32)";
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = "rgba(182, 192, 204, 0.55)";
+  ctx.lineWidth = 1.6;
   for (let i = 0; i < 42; i++) {
     const y = (i / 42) * h;
     ctx.beginPath();
@@ -114,18 +137,18 @@ export function renderPcbTextureCanvas(
     ctx.stroke();
   }
 
-  const pcbW = BOARD_DIMS.widthWorld - 0.14;
+  const pcbW = BOARD_DIMS.widthWorld - 0.15;
   const pcbD = BOARD_DIMS.depthWorld - 0.15;
-  const toU = (wx: number) => (wx / pcbW + 0.5) * w;
+  const toU = (wx: number) => ((wx - 0.012) / pcbW + 0.5) * w;
   const toV = (wz: number) => (wz / pcbD + 0.5) * h;
 
-  ctx.strokeStyle = "#08120e";
+  ctx.strokeStyle = "#171c22";
   ctx.lineWidth = 5;
   for (let row = 0; row < 5; row++) {
-    const y = ((row + 1.12) / 6.25) * h;
+    const y = ((row + 1.12) / 6.22) * h;
     ctx.beginPath();
-    ctx.moveTo(54, y);
-    ctx.lineTo(w - 54, y);
+    ctx.moveTo(52, y);
+    ctx.lineTo(w - 52, y);
     ctx.stroke();
   }
 
@@ -133,59 +156,46 @@ export function renderPcbTextureCanvas(
     const cx = toU(key.worldX);
     const cy = toV(key.worldZ);
 
-    ctx.strokeStyle = "rgba(218, 178, 92, 0.35)";
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = "#171c22";
+    ctx.lineWidth = 3.5;
     ctx.beginPath();
-    ctx.moveTo(cx - 18, cy - 10);
-    ctx.lineTo(cx - 28, cy);
-    ctx.lineTo(cx - 28, cy + 20);
+    ctx.moveTo(cx - 24, cy - 17);
+    ctx.lineTo(cx - 24, cy + 16);
     ctx.stroke();
 
-    ctx.fillStyle = "#0e1d17";
-    ctx.fillRect(cx - 20, cy - 12, 40, 24);
-
-    ctx.fillStyle = "#d9b462";
+    ctx.fillStyle = "#1b1f24";
     ctx.beginPath();
-    ctx.arc(cx - 12, cy - 5, 4.5, 0, Math.PI * 2);
-    ctx.arc(cx + 12, cy + 3, 4.5, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 8, 0, Math.PI * 2);
     ctx.fill();
-
-    ctx.fillStyle = "#101715";
-    ctx.beginPath();
-    ctx.arc(cx, cy, 7.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#cfa957";
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = "#c9a554";
+    ctx.lineWidth = 2;
     ctx.stroke();
 
-    ctx.fillStyle = "#f2f5f7";
+    ctx.fillStyle = "#c9a554";
+    ctx.beginPath();
+    ctx.arc(cx - 12, cy - 6, 4.2, 0, Math.PI * 2);
+    ctx.arc(cx + 12, cy + 2, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#2b323b";
     ctx.fillRect(cx - 10, cy + 16, 20, 9);
-    ctx.strokeStyle = "#d9b462";
+    ctx.strokeStyle = "#c9a554";
     ctx.lineWidth = 1.4;
     ctx.strokeRect(cx - 10, cy + 16, 20, 9);
-
-    ctx.strokeStyle = "#08120e";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(cx - 26, cy - 18);
-    ctx.lineTo(cx - 26, cy + 14);
-    ctx.stroke();
   }
 
-  ctx.fillStyle = "rgba(232, 242, 236, 0.72)";
-  ctx.font = "700 18px ui-monospace, SFMono-Regular, monospace";
+  ctx.fillStyle = "#3c4552";
+  ctx.font = "700 17px ui-monospace, SFMono-Regular, monospace";
   ctx.textAlign = "left";
-  ctx.fillText("MCHOSE G75 PRO · 1.2MM PER-KEY FLEX-CUT PCB", 52, h - 24);
+  ctx.fillText("MCHOSE G75 PRO · 1.2MM PER-KEY FLEX-CUT PCBA", 52, h - 22);
   ctx.textAlign = "right";
-  ctx.fillText("SOUTH-FACING RGB · 3/5-PIN HOT-SWAP", w - 52, h - 24);
+  ctx.fillText("SOUTH-FACING RGB · 3/5-PIN HOT-SWAP", w - 52, h - 22);
 
   return canvas;
 }
 
-export function renderBatteryPackCanvas(
-  existing?: HTMLCanvasElement,
-): HTMLCanvasElement {
-  const canvas = existing ?? document.createElement("canvas");
+export function renderBatteryPackCanvas(): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
   canvas.width = 1024;
   canvas.height = 512;
   const ctx = canvas.getContext("2d");
@@ -218,10 +228,8 @@ export function renderBatteryPackCanvas(
   return canvas;
 }
 
-export function renderFoamTextureCanvas(
-  existing?: HTMLCanvasElement,
-): HTMLCanvasElement {
-  const canvas = existing ?? document.createElement("canvas");
+export function renderFoamTextureCanvas(): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
   canvas.width = 512;
   canvas.height = 256;
   const ctx = canvas.getContext("2d");
@@ -236,15 +244,6 @@ export function renderFoamTextureCanvas(
     const lum = 44 + (i % 19);
     ctx.fillStyle = `rgb(${lum},${lum + 2},${lum + 5})`;
     ctx.fillRect(x, y, 2, 2);
-  }
-
-  ctx.fillStyle = "#1f2227";
-  for (let row = 0; row < 6; row++) {
-    for (let col = 0; col < 15; col++) {
-      const x = 18 + col * 32;
-      const y = 18 + row * 38;
-      ctx.fillRect(x, y, 16, 16);
-    }
   }
 
   return canvas;

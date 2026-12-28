@@ -66,6 +66,7 @@ function toVgpuGeometry(gpu: Gpu, raw: RawMesh, label: string): Geometry {
           normal: "float32x3",
           uv: "float32x2",
           partInfo: "float32x4",
+          surface: "float32x4",
         },
       },
     ],
@@ -282,7 +283,7 @@ export function mountKeyboardVgpu({
           mipmapFilter: "linear",
           addressModeU: "clamp-to-edge",
           addressModeV: "clamp-to-edge",
-          maxAnisotropy: 8,
+          maxAnisotropy: 4,
         });
 
         const raw = getKeyboardMeshes();
@@ -379,7 +380,7 @@ export function mountKeyboardVgpu({
             extra: [
               useTex,
               getKeycapWorldTravel(SWITCHES[knobs.switchType].travelMm),
-              0,
+              COLORWAYS[knobs.colorway].sidePrinted ? 1 : 0,
               0,
             ],
             caseTopColor: hexToLinearRgba(COLORWAYS[knobs.colorway].caseTop),
@@ -410,7 +411,12 @@ export function mountKeyboardVgpu({
 
         const shadowUniforms = uniforms(gpu, {
           model: boardModel,
-          params: [0, isDark ? 1 : 0, 0, 0],
+          params: [
+            0,
+            isDark ? 1 : 0,
+            BOARD_DIMS.widthWorld * 0.5,
+            BOARD_DIMS.depthWorld * 0.5,
+          ],
           deskRgb: [0, 0, 0, 1],
         });
 
@@ -439,18 +445,10 @@ export function mountKeyboardVgpu({
 
         const opaqueDraws = [
           makeOpaqueDraw(
-            geos.bottomShell,
-            bottomUniforms,
-            batteryTex,
-            "draw-bottom",
-          ),
-          makeOpaqueDraw(geos.internalFoam, foamUniforms, foamTex, "draw-foam"),
-          makeOpaqueDraw(geos.pcb, pcbUniforms, pcbTex, "draw-pcb"),
-          makeOpaqueDraw(
-            geos.switches,
-            switchUniforms,
-            foamTex,
-            "draw-switches",
+            geos.keycaps,
+            keycapUniforms,
+            keycapAtlasTex,
+            "draw-keycaps",
           ),
           makeOpaqueDraw(
             geos.topFrame,
@@ -459,10 +457,18 @@ export function mountKeyboardVgpu({
             "draw-top-frame",
           ),
           makeOpaqueDraw(
-            geos.keycaps,
-            keycapUniforms,
-            keycapAtlasTex,
-            "draw-keycaps",
+            geos.switches,
+            switchUniforms,
+            foamTex,
+            "draw-switches",
+          ),
+          makeOpaqueDraw(geos.pcb, pcbUniforms, pcbTex, "draw-pcb"),
+          makeOpaqueDraw(geos.internalFoam, foamUniforms, foamTex, "draw-foam"),
+          makeOpaqueDraw(
+            geos.bottomShell,
+            bottomUniforms,
+            batteryTex,
+            "draw-bottom",
           ),
         ];
 
@@ -497,15 +503,15 @@ export function mountKeyboardVgpu({
 
         const updateMatrices = () => {
           const aspect = Math.max(0.38, cssWidth / Math.max(1, cssHeight));
-          const fitScale = aspect < 1.25 ? 1.25 / aspect : 1;
+          const fitScale = aspect < 1.25 ? 1.52 / aspect : 1;
           camRig.yaw = sim.yaw;
           camRig.pitch = sim.pitch;
-          camRig.distance = sim.distance * Math.min(3.1, fitScale);
+          camRig.distance = sim.distance * Math.min(3.9, fitScale);
           camRig.target[0] = aspect > 1.2 ? -0.22 * sim.explode : 0;
           camRig.target[1] = sim.targetY;
           rigPose(camRig, camPose);
           perspective(
-            { fov: CAMERA_FOV_DEG, near: 0.1, far: 45 },
+            { fov: CAMERA_FOV_DEG, near: 0.4, far: 36 },
             aspect,
             projMat,
           );
@@ -632,10 +638,11 @@ export function mountKeyboardVgpu({
               grain: knobs.grain * 0.85,
             },
           ];
+          const isDarkKeyset = pal.sidePrinted ? 1 : 0;
           for (const item of all) {
             item.u.set({
               material: [item.rough, item.met, item.grain, item.coat],
-              extra: [item.useTex, travel, 0, 0],
+              extra: [item.useTex, travel, isDarkKeyset, 0],
               caseTopColor: topCol,
               caseBottomColor: botCol,
               caseAccentColor: accCol,
@@ -666,7 +673,12 @@ export function mountKeyboardVgpu({
           });
 
           shadowUniforms.set({
-            params: [sim.explode, isDark ? 1 : 0, 0, 0],
+            params: [
+              sim.explode,
+              isDark ? 1 : 0,
+              BOARD_DIMS.widthWorld * 0.5,
+              BOARD_DIMS.depthWorld * 0.5,
+            ],
             deskRgb: [sim.deskRgb[0], sim.deskRgb[1], sim.deskRgb[2], 1],
           });
 

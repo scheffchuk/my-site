@@ -4,6 +4,7 @@ import { BOARD_DIMS, COLORWAYS, SWITCHES } from "./data";
 import {
   getKeyboardMeshes,
   getKeycapWorldTravel,
+  VERTEX_FLOATS,
   type RawMesh,
 } from "./geometry";
 import { attachKeyboardPointerControls } from "./pointer-controls";
@@ -28,6 +29,7 @@ const CAMERA_FOV_DEG = 26;
 
 const OPAQUE_VERT = `
 attribute vec4 meta;
+attribute vec4 surface;
 uniform vec4 uKeyStates[${KEY_STATE_COUNT}];
 uniform vec4 uLayerStates[${LAYER_STATE_COUNT}];
 uniform float uTravel;
@@ -35,6 +37,7 @@ varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
 varying vec2 vUv;
 varying vec4 vMeta;
+varying vec4 vSurface;
 
 void main() {
   int keyIdx = int(floor(meta.x + 0.5));
@@ -51,6 +54,7 @@ void main() {
   vWorldNormal = normalize(mat3(modelMatrix) * normal);
   vUv = uv;
   vMeta = meta;
+  vSurface = surface;
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
@@ -61,6 +65,7 @@ uniform sampler2D uAlbedoTex;
 uniform float uUseTex;
 uniform float uRoughness;
 uniform float uIsDark;
+uniform float uDarkKeyset;
 uniform float uExposure;
 uniform vec3 uCaseTop;
 uniform vec3 uCaseBottom;
@@ -74,13 +79,20 @@ varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
 varying vec2 vUv;
 varying vec4 vMeta;
+varying vec4 vSurface;
 
 vec3 srgbToLin(vec3 c) {
-  return pow(max(c, vec3(0.0)), vec3(2.2));
+  return pow(max(c, vec3(0.00001)), vec3(2.2));
 }
 
 vec3 aces(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+float hash2(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
 }
 
 void main() {
@@ -88,6 +100,8 @@ void main() {
   int layerIdx = clamp(int(floor(vMeta.y + 0.5)), 0, 8);
   int shadeId = int(floor(vMeta.w + 0.5));
   float flag = vMeta.z;
+  float ao = clamp(vSurface.x, 0.28, 1.0);
+  float localZ = vSurface.z;
 
   vec3 texCol = srgbToLin(texture2D(uAlbedoTex, vUv).rgb);
   vec3 albedo = uCaseTop;
@@ -99,9 +113,9 @@ void main() {
       if (shadeId == 8) albedo = uCaseBottom;
       else if (shadeId == 2) albedo = uCaseAccent;
       else if (shadeId == 3) { albedo = vec3(0.75, 0.77, 0.82); met = 0.85; rough = 0.26; }
-      else { albedo = vec3(0.14, 0.15, 0.17); rough = 0.82; }
+      else { albedo = vec3(0.12, 0.13, 0.15); rough = 0.82; }
     } else if (layerIdx == 6 && shadeId == 5) {
-      albedo = vec3(0.09, 0.10, 0.12);
+      albedo = vec3(0.08, 0.09, 0.11);
     } else {
       albedo = texCol;
       if (layerIdx == 8 && shadeId == 9) { met = 0.52; rough = 0.30; }
@@ -109,15 +123,16 @@ void main() {
   } else {
     if (shadeId == 0) albedo = uCaseTop;
     else if (shadeId == 2) albedo = uCaseAccent;
-    else if (shadeId == 3) { albedo = uStemColor; rough = 0.32; }
+    else if (shadeId == 3) { albedo = uStemColor; rough = 0.34; }
     else if (shadeId == 4) albedo = uHousingColor;
-    else if (shadeId == 5) { albedo = vec3(0.14, 0.15, 0.18); rough = 0.86; }
-    else if (shadeId == 6) { albedo = vec3(0.86, 0.89, 0.91); rough = 0.74; }
-    else if (shadeId == 7) { albedo = vec3(0.35, 0.38, 0.42); rough = 0.76; }
+    else if (shadeId == 5) { albedo = vec3(0.12, 0.13, 0.16); rough = 0.86; }
+    else if (shadeId == 6) { albedo = vec3(0.88, 0.90, 0.92); rough = 0.72; }
+    else if (shadeId == 7) { albedo = vec3(0.34, 0.37, 0.41); rough = 0.78; }
     else if (shadeId == 8) albedo = uCaseBottom;
+    else if (shadeId == 10) { albedo = vec3(0.90, 0.91, 0.93); rough = 0.86; }
   }
 
-  if (flag > 2.5 && flag < 3.5 && shadeId != 9) {
+  if (flag > 2.5 && flag < 3.5 && shadeId != 9 && shadeId != 8) {
     albedo = vec3(0.84, 0.69, 0.34);
     met = 0.9;
     rough = 0.24;
@@ -125,23 +140,25 @@ void main() {
 
   vec3 keyGlow = vec3(0.0);
   float hovered = 0.0;
+  float keyPress = 0.0;
   if (keyIdx >= 0 && keyIdx < 82) {
     vec4 ks = uKeyStates[keyIdx];
     keyGlow = ks.yzw;
     hovered = ks.x >= 1.5 ? 1.0 : 0.0;
+    keyPress = clamp(ks.x >= 1.5 ? ks.x - 2.0 : ks.x, 0.0, 1.0);
   }
   if (hovered > 0.5 && layerIdx == 0) {
-    albedo = mix(albedo, albedo * 1.15 + vec3(0.03), 0.75);
+    albedo = mix(albedo, albedo * 1.12 + vec3(0.025), 0.7);
   }
 
   vec3 N = normalize(vWorldNormal);
   vec3 V = normalize(cameraPosition - vWorldPos);
   float NdotV = max(dot(N, V), 0.001);
 
-  float studioDim = mix(1.0, 0.58, uIsDark);
-  vec3 L1 = normalize(vec3(-2.2, 4.6, 3.8));
-  vec3 L2 = normalize(vec3(4.0, 2.2, 2.8));
-  vec3 L3 = normalize(vec3(2.0, 3.8, -4.2));
+  float studioDim = mix(1.0, 0.44, uIsDark);
+  vec3 L1 = normalize(vec3(-2.4, 4.8, 3.2));
+  vec3 L2 = normalize(vec3(4.2, 2.4, 2.6));
+  vec3 L3 = normalize(vec3(1.8, 3.6, -4.4));
 
   float d1 = max(dot(N, L1), 0.0);
   float d2 = max(dot(N, L2), 0.0);
@@ -149,37 +166,60 @@ void main() {
 
   vec3 H1 = normalize(V + L1);
   vec3 H3 = normalize(V + L3);
-  float specExp = mix(48.0, 8.0, rough);
-  float s1 = pow(max(dot(N, H1), 0.0), specExp) * (0.28 + met * 0.45);
-  float s3 = pow(max(dot(N, H3), 0.0), specExp) * (0.18 + met * 0.3);
+  float specExp = mix(44.0, 8.0, rough);
+  float s1 = pow(max(dot(N, H1), 0.00001), specExp) * (0.24 + met * 0.45);
+  float s3 = pow(max(dot(N, H3), 0.00001), specExp) * (0.16 + met * 0.3);
 
   vec3 hemi = mix(
-    mix(vec3(0.32, 0.32, 0.31), vec3(0.11, 0.12, 0.15), uIsDark),
-    mix(vec3(0.58, 0.58, 0.56), vec3(0.24, 0.26, 0.30), uIsDark),
+    mix(vec3(0.24, 0.25, 0.26), vec3(0.06, 0.07, 0.09), uIsDark),
+    mix(vec3(0.52, 0.53, 0.54), vec3(0.18, 0.20, 0.24), uIsDark),
     N.y * 0.5 + 0.5
   );
 
-  vec3 color = albedo * (hemi + (d1 * 0.65 + d2 * 0.28 + d3 * 0.38) * studioDim) + vec3(s1 + s3) * studioDim;
+  vec3 color = albedo * (hemi + (d1 * 0.60 + d2 * 0.24 + d3 * 0.34) * studioDim) + vec3(s1 + s3) * studioDim;
+
+  float explode = uLayerStates[layerIdx].z;
+  if (layerIdx == 0) {
+    color *= 1.0 + clamp(N.y, 0.0, 1.0) * (-0.036 * localZ - 0.012);
+    color *= ao;
+    color *= 1.0 - 0.14 * pow(max(0.00001, 1.0 - N.y), 1.6);
+    float facing = clamp(N.y, 0.0, 1.0);
+    color += vec3(0.115 * exp(-169.0 * (facing - 0.832) * (facing - 0.832)) * ao * studioDim);
+    color += vec3(0.022 * abs(N.x) * ao * studioDim);
+    color = mix(color, color * 0.88, keyPress * 0.6);
+  } else {
+    color *= ao;
+    if (layerIdx >= 2 && layerIdx <= 7) {
+      color *= mix(0.12, 1.0, smoothstep(0.02, 0.28, explode));
+    }
+  }
 
   if (flag > 1.5 && flag < 2.5) {
-    float ledPower = mix(1.35, 2.7, uIsDark);
-    color = mix(vec3(0.32), keyGlow * ledPower, clamp(length(keyGlow) * 1.4, 0.0, 1.0));
+    float ledPower = mix(1.4, 3.0, uIsDark);
+    color = mix(vec3(0.28), keyGlow * ledPower, clamp(length(keyGlow) * 1.4, 0.0, 1.0));
   } else if (layerIdx == 0 && keyIdx >= 0 && keyIdx < 82) {
-    float southBias = clamp(dot(N, vec3(0.0, -0.35, 0.85)) * 0.6 + 0.4, 0.0, 1.0);
-    float skirtMask = shadeId == 1 ? 0.22 : 1.0;
-    color += keyGlow * skirtMask * (0.35 + southBias * 0.65) * mix(0.22, 0.72, uIsDark);
+    float skirtMask = pow(max(0.00001, 1.0 - ao), 1.35);
+    float wallMask = 1.0 - max(0.0, N.y);
+    float southBias = clamp(dot(N, vec3(0.0, -0.25, 0.92)) * 0.55 + 0.45, 0.0, 1.0);
+    float lightModeGlow = mix(0.08, 1.65, uDarkKeyset);
+    float glowBoost = mix(lightModeGlow, 1.95, uIsDark);
+    vec3 halo = keyGlow * (skirtMask * 0.88 + wallMask * 0.12) * (0.45 + southBias * 0.55) * glowBoost;
+    color += mix(halo, halo + vec3(0.08) * length(halo), max(uIsDark, uDarkKeyset) * 0.4);
   }
+
+  color += uIsDark * pow(max(0.00001, 1.0 - NdotV), 3.4) * 0.085 * ao * vec3(0.84, 0.90, 1.0);
 
   float hl = uLayerStates[layerIdx].y;
   if (hl > 1.05) {
-    color = color * 1.15 + vec3(0.18, 0.32, 0.24) * pow(1.0 - NdotV, 2.5) * 0.24;
+    color = color * 1.15 + vec3(0.18, 0.30, 0.42) * pow(max(0.00001, 1.0 - NdotV), 2.5) * 0.24;
   } else if (hl < 0.95) {
     float gray = dot(color, vec3(0.299, 0.587, 0.114));
     color = mix(vec3(gray), color, 0.45) * hl;
   }
 
   vec3 mapped = aces(color * uExposure);
-  gl_FragColor = vec4(pow(mapped, vec3(1.0 / 2.2)), 1.0);
+  float dither = (hash2(gl_FragCoord.xy) - 0.5) * (0.008 * (1.0 - 0.5 * uIsDark));
+  gl_FragColor = vec4(clamp(pow(max(mapped, vec3(0.00001)), vec3(1.0 / 2.2)) + vec3(dither), 0.0, 1.0), 1.0);
 }
 `;
 
@@ -214,36 +254,40 @@ varying vec4 vMeta;
 void main() {
   int layerIdx = clamp(int(floor(vMeta.y + 0.5)), 0, 8);
   int kind = int(floor(vMeta.w + 0.5));
+  float explode = uLayerStates[layerIdx].z;
   vec3 N = normalize(vWorldNormal);
   vec3 V = normalize(cameraPosition - vWorldPos);
   float NdotV = max(abs(dot(N, V)), 0.001);
-  float fresnel = 0.08 + 0.55 * pow(1.0 - NdotV, 3.2);
+  float fresnel = 0.08 + 0.52 * pow(1.0 - NdotV, 3.2);
   vec3 H = normalize(V + normalize(vec3(-0.35, 0.78, 0.52)));
-  float spec = pow(max(dot(N, H), 0.0), 64.0) * 0.42;
+  float spec = pow(max(dot(N, H), 0.0), 64.0) * 0.38;
 
   vec3 tint = vec3(0.84, 0.90, 0.94);
   float baseAlpha = 0.34;
-  if (kind == 1) { tint = vec3(0.90, 0.93, 0.89); baseAlpha = 0.44; }
-  else if (kind == 2) { tint = vec3(0.82, 0.89, 0.96); baseAlpha = 0.36; }
+  if (kind == 1) { tint = vec3(0.86, 0.93, 0.85); baseAlpha = 0.44; }
+  else if (kind == 2) { tint = vec3(0.82, 0.89, 0.95); baseAlpha = 0.38; }
   else if (kind == 3) {
     float irid = 0.5 + 0.5 * sin(vWorldPos.x * 4.5 + vWorldPos.z * 5.0 + NdotV * 4.0);
     tint = mix(vec3(0.74, 0.88, 0.98), vec3(0.92, 0.82, 0.98), irid);
-    baseAlpha = 0.22;
+    baseAlpha = 0.24;
   }
 
-  vec3 col = tint * mix(0.95, 0.62, uIsDark) + vec3(spec) + uDeskRgb * mix(0.14, 0.45, uIsDark);
-  float alpha = clamp(baseAlpha + fresnel * 0.42 + spec * 0.32, 0.14, 0.76);
+  float cavityReveal = smoothstep(0.02, 0.28, explode);
+  float cavityDim = mix(0.1, 1.0, cavityReveal);
+
+  vec3 col = (tint * mix(0.92, 0.58, uIsDark) + vec3(spec)) * cavityDim + uDeskRgb * mix(0.06, 0.55, uIsDark);
+  float alpha = clamp((baseAlpha + fresnel * 0.42 + spec * 0.32) * mix(0.18, 1.0, cavityReveal), 0.04, 0.78);
   float hl = uLayerStates[layerIdx].y;
-  if (hl > 1.05) { col *= 1.22; alpha = min(0.84, alpha + 0.12); }
+  if (hl > 1.05) { col *= 1.24; alpha = min(0.84, alpha + 0.14); }
   else if (hl < 0.95) { alpha *= max(0.28, hl); }
   gl_FragColor = vec4(col, alpha);
 }
 `;
 
 const SHADOW_VERT = `
-varying vec2 vUv;
+varying vec2 vLocalXZ;
 void main() {
-  vUv = uv;
+  vLocalXZ = position.xz;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `;
@@ -252,20 +296,31 @@ const SHADOW_FRAG = `
 precision highp float;
 uniform float uExplode;
 uniform float uIsDark;
+uniform vec2 uHalfSize;
 uniform vec3 uDeskRgb;
-varying vec2 vUv;
+varying vec2 vLocalXZ;
+
+float sdRoundedBox(vec2 p, vec2 b, float r) {
+  vec2 q = abs(p) - b + vec2(r);
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
 
 void main() {
-  vec2 p = (vUv - 0.5) * 2.0;
-  vec2 q = max(abs(p) - vec2(0.42, 0.34), vec2(0.0));
-  float dist = length(q * vec2(1.15, 1.45));
-  float core = exp(-dist * dist * (7.5 - uExplode * 3.8));
-  float spread = exp(-dist * dist * 2.1) * 0.36;
-  float shadowAlpha = clamp((core * 0.78 + spread) * mix(0.24, 0.46, uIsDark) * (1.0 - uExplode * 0.42), 0.0, 0.56);
-  float glowHalo = exp(-dist * dist * 3.2) * (1.0 - core * 0.45);
-  float glowAlpha = clamp(glowHalo * length(uDeskRgb) * mix(0.06, 0.24, uIsDark) * (1.0 - uExplode * 0.3), 0.0, 0.32);
-  vec3 shadowCol = mix(vec3(0.09, 0.10, 0.12), vec3(0.01, 0.01, 0.02), uIsDark);
-  float outAlpha = clamp(shadowAlpha + glowAlpha * 0.65, 0.0, 0.65);
+  vec2 pt = vLocalXZ;
+  float t = clamp(0.53 - 0.5 * pt.y / max(uHalfSize.y, 0.1), 0.0, 1.0);
+  float spread = 1.0 + uExplode * 1.45;
+  float a = 1.0 - smoothstep(-0.06 * spread, (0.045 + t * 0.055) * spread, sdRoundedBox(pt - vec2(0.015, 0.016), uHalfSize, 0.06));
+  float b = 1.0 - smoothstep(-0.13 * spread, (0.14 + t * 0.08) * spread, sdRoundedBox(pt - vec2(0.036, 0.038), uHalfSize, 0.07));
+  float c = 1.0 - smoothstep(-0.28 * spread, 0.34 * spread, sdRoundedBox(pt - vec2(0.085, 0.08), uHalfSize, 0.11));
+  float d = 1.0 - smoothstep(-0.46 * spread, 0.65 * spread, sdRoundedBox(pt - vec2(0.12, 0.14), uHalfSize, 0.18));
+
+  float shadowRaw = ((0.35 - 0.13 * t) * a + 0.18 * b + 0.12 * c + 0.065 * d) * (1.0 - uExplode * 0.38);
+  float shadowAlpha = clamp(shadowRaw * mix(0.95, 1.35, uIsDark), 0.0, 0.68);
+  float dEdge = max(0.0, sdRoundedBox(pt, uHalfSize, 0.06));
+  float glowHalo = exp(-dEdge * 3.8) * (1.0 - smoothstep(0.45, 0.95, dEdge));
+  float glowAlpha = clamp(glowHalo * length(uDeskRgb) * mix(0.06, 0.26, uIsDark) * (1.0 - uExplode * 0.25), 0.0, 0.34);
+  vec3 shadowCol = mix(vec3(0.09, 0.10, 0.125), vec3(0.01, 0.012, 0.02), uIsDark);
+  float outAlpha = clamp(shadowAlpha + glowAlpha * 0.55, 0.0, 0.72);
   vec3 outCol = outAlpha > 0.001 ? (shadowCol * shadowAlpha + uDeskRgb * glowAlpha) / outAlpha : vec3(0.0);
   gl_FragColor = vec4(outCol, outAlpha);
 }
@@ -278,9 +333,10 @@ function toThreeGeometry(raw: RawMesh): THREE.BufferGeometry {
   const normals = new Float32Array(count * 3);
   const uvs = new Float32Array(count * 2);
   const metas = new Float32Array(count * 4);
+  const surfaces = new Float32Array(count * 4);
   const src = raw.vertices;
   for (let i = 0; i < count; i++) {
-    const s = i * 12;
+    const s = i * VERTEX_FLOATS;
     const p = i * 3;
     positions[p] = src[s];
     positions[p + 1] = src[s + 1];
@@ -296,11 +352,16 @@ function toThreeGeometry(raw: RawMesh): THREE.BufferGeometry {
     metas[m + 1] = src[s + 9];
     metas[m + 2] = src[s + 10];
     metas[m + 3] = src[s + 11];
+    surfaces[m] = src[s + 12];
+    surfaces[m + 1] = src[s + 13];
+    surfaces[m + 2] = src[s + 14];
+    surfaces[m + 3] = src[s + 15];
   }
   geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geo.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
   geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
   geo.setAttribute("meta", new THREE.BufferAttribute(metas, 4));
+  geo.setAttribute("surface", new THREE.BufferAttribute(surfaces, 4));
   geo.setIndex(new THREE.BufferAttribute(raw.indices, 1));
   return geo;
 }
@@ -378,7 +439,7 @@ export function mountKeyboardWebGL({
   canvas.addEventListener("webglcontextlost", onContextLost);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, 1, 0.1, 45);
+  const camera = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, 1, 0.4, 36);
   const boardGroup = new THREE.Group();
   boardGroup.rotation.x = BOARD_DIMS.typingAngleRad;
   scene.add(boardGroup);
@@ -417,6 +478,9 @@ export function mountKeyboardWebGL({
         uUseTex: { value: useTex },
         uRoughness: { value: curKnobs.roughness },
         uIsDark: { value: curIsDark ? 1 : 0 },
+        uDarkKeyset: {
+          value: COLORWAYS[curKnobs.colorway].sidePrinted ? 1 : 0,
+        },
         uExposure: { value: curKnobs.exposure },
         uTravel: {
           value: getKeycapWorldTravel(SWITCHES[curKnobs.switchType].travelMm),
@@ -472,6 +536,12 @@ export function mountKeyboardWebGL({
     uniforms: {
       uExplode: { value: 0 },
       uIsDark: { value: curIsDark ? 1 : 0 },
+      uHalfSize: {
+        value: new THREE.Vector2(
+          BOARD_DIMS.widthWorld * 0.5,
+          BOARD_DIMS.depthWorld * 0.5,
+        ),
+      },
       uDeskRgb: { value: new THREE.Vector3() },
     },
   });
@@ -576,8 +646,8 @@ export function mountKeyboardWebGL({
     sim.step(dt, nowMs, curKnobs, reducedMotion);
 
     const aspect = Math.max(0.38, cssW / Math.max(1, cssH));
-    const fitScale = aspect < 1.25 ? 1.25 / aspect : 1;
-    const dist = sim.distance * Math.min(3.1, fitScale);
+    const fitScale = aspect < 1.25 ? 1.52 / aspect : 1;
+    const dist = sim.distance * Math.min(3.9, fitScale);
     const targetX = aspect > 1.2 ? -0.22 * sim.explode : 0;
     const cp = Math.cos(sim.pitch);
     camera.position.set(
@@ -595,9 +665,12 @@ export function mountKeyboardWebGL({
     const travel = getKeycapWorldTravel(sw.travelMm);
     const darkFloat = curIsDark ? 1 : 0;
 
+    const darkKeysetFloat = pal.sidePrinted ? 1 : 0;
+
     for (const mat of opaqueMats) {
       mat.uniforms.uRoughness.value = curKnobs.roughness;
       mat.uniforms.uIsDark.value = darkFloat;
+      mat.uniforms.uDarkKeyset.value = darkKeysetFloat;
       mat.uniforms.uExposure.value = curKnobs.exposure;
       mat.uniforms.uTravel.value = travel;
       mat.uniforms.uCaseTop.value.copy(colorFromHexLinear(pal.caseTop));

@@ -19,7 +19,7 @@ Web Audio Synth (Matcha / Tofu)      vgpu Render Pass (4× MSAA + Depth)
 
 ## Key Details
 
-- **True 82-key 75% hardware geometry**: Modeled to MCHOSE G75 Pro proportions (321.62 × 139.48 × 42.14 mm, 6° typing angle) with R1–R4 Cherry-profile sculpted keycaps, convex spacebar crown, and 4 official colorways.
+- **True 82-key 75% hardware geometry**: Modeled to MCHOSE G75 Pro proportions (321.62 × 139.48 × 42.14 mm, 6° typing angle) with rounded multi-ring lofted R1–R4 Cherry-profile keycaps, convex spacebar crown, left tri-mode slider & status LED, rear USB-C + magnetic 2.4GHz receiver bay, and 5 official colorways (Glacier Blue, White Yellow, White Pink, Black Pink side-printed gradient, and Matcha Cream).
 - **Interactive 9-layer Anatomy View**: Smoothly explodes the leaf-spring gasket stack vertically—keycaps, upper frame, 82 moving switches + stabilizers, frosted PC flex-cut plate, Poron plate foam, IXPE + PET film, 1.2mm flex-cut PCB with live south-facing RGB LEDs, case foam + silicone pad, and dual 4000mAh battery cells—while keeping typing and RGB effects active.
 - **Batched GPU architecture**: Packs all 82 keycaps and switches into minimal batched draw calls driven by a per-frame WebGPU storage buffer for sub-millisecond press travel, south-facing RGB spill, and layer isolation highlights.
 - **Procedural switch acoustics & fallbacks**: Synthesizes factory-lubed Matcha Latte V2 (creamy thock) and Cabbage Tofu V2 (crisp HiFi marble) down/up strokes with stereo panning and stabilizer modeling, while progressively degrading from WebGPU (`vgpu`) to Three.js WebGL and an interactive 2D SVG view.

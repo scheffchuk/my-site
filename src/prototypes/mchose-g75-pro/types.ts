@@ -1,5 +1,9 @@
 export type ColorwayId =
-  "matcha-cream" | "glacier-gradient" | "black-pink" | "arctic-snow";
+  | "glacier-blue"
+  | "white-yellow"
+  | "white-pink"
+  | "black-pink"
+  | "matcha-cream";
 
 export type SwitchId = "matcha-latte-v2" | "cabbage-tofu-v2";
 
@@ -55,6 +59,9 @@ export interface ColorwayPalette {
   readonly caseTop: string;
   readonly caseBottom: string;
   readonly caseAccent: string;
+  readonly wellFloor: string;
+  readonly sidePrinted?: boolean;
+  readonly gradientRows?: boolean;
   readonly alphaRows: readonly [string, string, string, string, string, string];
   readonly mod: string;
   readonly accent: string;
@@ -68,12 +75,9 @@ export interface SwitchSpec {
   readonly id: SwitchId;
   readonly name: string;
   readonly feel: string;
-  readonly forceGf: string;
   readonly travelMm: number;
-  readonly preTravelMm: number;
   readonly stemHex: string;
   readonly housingHex: string;
-  readonly pinHex: string;
   readonly swatchHex: string;
   readonly bodyFreqHz: number;
   readonly clickFreqHz: number;

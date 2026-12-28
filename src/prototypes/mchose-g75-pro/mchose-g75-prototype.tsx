@@ -35,10 +35,11 @@ export default function MchoseG75ProPrototype() {
       colorway: {
         type: "select",
         options: [
-          { value: "matcha-cream", label: "Matcha Cream" },
-          { value: "glacier-gradient", label: "Glacier Gradient" },
+          { value: "glacier-blue", label: "Glacier Blue" },
+          { value: "white-yellow", label: "White Yellow" },
+          { value: "white-pink", label: "White Pink" },
           { value: "black-pink", label: "Black Pink" },
-          { value: "arctic-snow", label: "Arctic Snow" },
+          { value: "matcha-cream", label: "Matcha Cream" },
         ],
         default: DEFAULT_KEYBOARD_KNOBS.colorway,
       },

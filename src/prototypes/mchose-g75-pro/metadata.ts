@@ -5,7 +5,7 @@ export const metadata: PrototypeMetadata = {
   description: "3D mechanical keyboard & WebGPU anatomy",
   tags: ["3d", "webgpu", "vgpu"],
   createdAt: "2026-12-28",
-  updatedAt: "2026-12-28T10:40:00Z",
+  updatedAt: "2026-12-28T11:20:00Z",
   credits: [
     {
       name: "Keytone by 1weiho",

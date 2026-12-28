@@ -415,8 +415,8 @@ export class KeyboardSimulation {
     let bestT = Infinity;
     let bestLayer = -1;
 
-    const baseYs = [0.26, 0.2, 0.18, 0.146, 0.124, 0.102, 0.082, 0.052, 0.055];
-    const halfHs = [0.05, 0.045, 0.045, 0.02, 0.02, 0.018, 0.022, 0.025, 0.065];
+    const baseYs = [0.24, 0.18, 0.16, 0.128, 0.112, 0.09, 0.074, 0.048, 0.05];
+    const halfHs = [0.05, 0.045, 0.045, 0.02, 0.02, 0.018, 0.022, 0.024, 0.06];
 
     for (let i = 0; i < ANATOMY_LAYERS.length; i++) {
       const cy = baseYs[i] + this.layerStates[i * 4];
