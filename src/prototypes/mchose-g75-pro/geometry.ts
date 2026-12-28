@@ -647,20 +647,9 @@ function buildTopFrame(builder: MeshBuilder): void {
     2,
   );
 
-  const badgeX = (14.5 - BOARD_DIMS.gridWidthU * 0.5) * UNIT_WORLD + 0.04;
-  const badgeZ = (0.5 - BOARD_DIMS.gridDepthU * 0.5) * UNIT_WORLD;
-  builder.addBox(
-    badgeX,
-    yTop - 0.028,
-    badgeZ,
-    0.088,
-    0.022,
-    0.145,
-    -1,
-    1,
-    0,
-    2,
-  );
+  const badgeX = (12.88 - BOARD_DIMS.gridWidthU * 0.5) * UNIT_WORLD;
+  const badgeZ = (5.75 - BOARD_DIMS.gridDepthU * 0.5) * UNIT_WORLD;
+  builder.addBox(badgeX, yTop - 0.036, badgeZ, 0.088, 0.018, 0.14, -1, 1, 0, 2);
 }
 
 function buildSwitchesAndStabs(

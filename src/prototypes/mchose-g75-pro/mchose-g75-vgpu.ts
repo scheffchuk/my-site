@@ -27,6 +27,7 @@ import {
   getKeycapWorldTravel,
   type RawMesh,
 } from "./geometry";
+import { attachKeyboardPointerControls } from "./pointer-controls";
 import floorShadowShader from "./shaders/floor-shadow.wgsl";
 import keyboardPbrShader from "./shaders/keyboard-pbr.wgsl";
 import keyboardTranslucentShader from "./shaders/keyboard-translucent.wgsl";
@@ -49,7 +50,6 @@ import type {
 } from "./types";
 
 const CAMERA_FOV_DEG = 26;
-const DRAG_THRESHOLD_PX = 6;
 
 function quatFromX(rotX: number): [number, number, number, number] {
   return [Math.sin(rotX * 0.5), 0, 0, Math.cos(rotX * 0.5)];
@@ -231,205 +231,16 @@ export function mountKeyboardVgpu({
   );
   intersectionObserver.observe(container);
 
-  let activePointerId: number | null = null;
-  let startX = 0;
-  let startY = 0;
-  let lastX = 0;
-  let lastY = 0;
-  let lastMoveTime = 0;
-  let movedBeyondClick = false;
-  let pressedKeyCode: string | null = null;
-
-  const updateHover = (clientX: number, clientY: number) => {
-    const ray = computeLocalRay(clientX, clientY);
-    if (!ray) {
-      if (sim.hoverKeyIndex !== -1) {
-        sim.hoverKeyIndex = -1;
-        onHoverKeyChange(false);
-      }
-      sim.hoverLayerIndex = -1;
-      return;
-    }
-    const key = sim.raycastKeyInLocalSpace(
-      ray[0],
-      ray[1],
-      ray[2],
-      ray[3],
-      ray[4],
-      ray[5],
-    );
-    const nextIdx = key ? key.index : -1;
-    if (sim.hoverKeyIndex !== nextIdx) {
-      sim.hoverKeyIndex = nextIdx;
-      onHoverKeyChange(nextIdx !== -1);
-    }
-    sim.hoverLayerIndex =
-      nextIdx === -1
-        ? sim.raycastAnatomyLayerInLocalSpace(
-            ray[0],
-            ray[1],
-            ray[2],
-            ray[3],
-            ray[4],
-            ray[5],
-          )
-        : 0;
-  };
-
-  const onPointerDown = (e: PointerEvent) => {
-    if (e.button !== 0 || activePointerId !== null) return;
-    activePointerId = e.pointerId;
-    startX = e.clientX;
-    startY = e.clientY;
-    lastX = e.clientX;
-    lastY = e.clientY;
-    lastMoveTime = performance.now();
-    movedBeyondClick = false;
-    pressedKeyCode = null;
-    sim.velYaw = 0;
-    sim.velPitch = 0;
-
-    const ray = computeLocalRay(e.clientX, e.clientY);
-    if (ray) {
-      const hitKey = sim.raycastKeyInLocalSpace(
-        ray[0],
-        ray[1],
-        ray[2],
-        ray[3],
-        ray[4],
-        ray[5],
-      );
-      if (hitKey) {
-        pressedKeyCode = hitKey.code;
-        sim.pressKey(hitKey.code, performance.now(), true);
-      }
-    }
-
-    try {
-      canvas.setPointerCapture(e.pointerId);
-    } catch {}
-  };
-
-  const onPointerMove = (e: PointerEvent) => {
-    if (activePointerId === e.pointerId) {
-      const dist = Math.hypot(e.clientX - startX, e.clientY - startY);
-      if (!movedBeyondClick && dist >= DRAG_THRESHOLD_PX) {
-        movedBeyondClick = true;
-        if (pressedKeyCode) {
-          sim.releaseKey(pressedKeyCode, false);
-          pressedKeyCode = null;
-        }
-        sim.camMode = "drag";
-        onDraggingChange(true);
-      }
-
-      if (movedBeyondClick) {
-        const now = performance.now();
-        const dt = Math.max(0.008, (now - lastMoveTime) / 1000);
-        const dx = e.clientX - lastX;
-        const dy = e.clientY - lastY;
-        const nextYaw = sim.yaw - dx * 0.0068;
-        const nextPitch = Math.max(
-          0.16,
-          Math.min(1.55, sim.pitch + dy * 0.0068),
-        );
-        sim.velYaw = (nextYaw - sim.yaw) / dt;
-        sim.velPitch = (nextPitch - sim.pitch) / dt;
-        sim.yaw = nextYaw;
-        sim.pitch = nextPitch;
-        lastX = e.clientX;
-        lastY = e.clientY;
-        lastMoveTime = now;
-      }
-    } else if (e.pointerType === "mouse") {
-      updateHover(e.clientX, e.clientY);
-    }
-  };
-
-  const finishPointer = (e: PointerEvent, cancelled: boolean) => {
-    if (activePointerId !== e.pointerId) return;
-    activePointerId = null;
-    try {
-      if (canvas.hasPointerCapture(e.pointerId)) {
-        canvas.releasePointerCapture(e.pointerId);
-      }
-    } catch {}
-
-    if (pressedKeyCode) {
-      sim.releaseKey(pressedKeyCode, !cancelled);
-      pressedKeyCode = null;
-    }
-
-    if (movedBeyondClick) {
-      onDraggingChange(false);
-      sim.camMode = "coast";
-    } else if (!cancelled && sim.explode > 0.18) {
-      const ray = computeLocalRay(e.clientX, e.clientY);
-      if (ray) {
-        const hitKey = sim.raycastKeyInLocalSpace(
-          ray[0],
-          ray[1],
-          ray[2],
-          ray[3],
-          ray[4],
-          ray[5],
-        );
-        if (!hitKey) {
-          const hitLayer = sim.raycastAnatomyLayerInLocalSpace(
-            ray[0],
-            ray[1],
-            ray[2],
-            ray[3],
-            ray[4],
-            ray[5],
-          );
-          if (hitLayer >= 0) {
-            onLayerPick(hitLayer);
-          }
-        }
-      }
-    }
-  };
-
-  const onPointerUp = (e: PointerEvent) => finishPointer(e, false);
-  const onPointerCancel = (e: PointerEvent) => finishPointer(e, true);
-  const onPointerLeave = () => {
-    if (sim.hoverKeyIndex !== -1) {
-      sim.hoverKeyIndex = -1;
-      onHoverKeyChange(false);
-    }
-    sim.hoverLayerIndex = -1;
-  };
-
-  const onWheel = (e: WheelEvent) => {
-    e.preventDefault();
-    const factor = Math.exp(e.deltaY * 0.0012);
-    sim.goalDistance = Math.max(3.1, Math.min(8.4, sim.goalDistance * factor));
-  };
-
-  const onDoubleClick = (e: MouseEvent) => {
-    const ray = computeLocalRay(e.clientX, e.clientY);
-    if (ray) {
-      const hitKey = sim.raycastKeyInLocalSpace(
-        ray[0],
-        ray[1],
-        ray[2],
-        ray[3],
-        ray[4],
-        ray[5],
-      );
-      if (hitKey) return;
-    }
-    sim.applyViewPreset(knobs.view, false);
-  };
-
-  canvas.addEventListener("pointerdown", onPointerDown);
-  canvas.addEventListener("pointermove", onPointerMove);
-  canvas.addEventListener("pointerup", onPointerUp);
-  canvas.addEventListener("pointercancel", onPointerCancel);
-  canvas.addEventListener("pointerleave", onPointerLeave);
-  canvas.addEventListener("wheel", onWheel, { passive: false });
-  canvas.addEventListener("dblclick", onDoubleClick);
+  const detachPointerControls = attachKeyboardPointerControls({
+    canvas,
+    sim,
+    computeLocalRay: (x, y) => computeLocalRay(x, y),
+    getCurrentView: () => knobs.view,
+    getReducedMotion: () => reducedMotion,
+    onHoverKeyChange,
+    onDraggingChange,
+    onLayerPick,
+  });
 
   const fail = () => {
     if (!disposed) onUnavailable();
@@ -940,13 +751,7 @@ export function mountKeyboardVgpu({
       resizeObserver.disconnect();
       intersectionObserver.disconnect();
       reducedMotionQuery.removeEventListener("change", onReducedMotionChange);
-      canvas.removeEventListener("pointerdown", onPointerDown);
-      canvas.removeEventListener("pointermove", onPointerMove);
-      canvas.removeEventListener("pointerup", onPointerUp);
-      canvas.removeEventListener("pointercancel", onPointerCancel);
-      canvas.removeEventListener("pointerleave", onPointerLeave);
-      canvas.removeEventListener("wheel", onWheel);
-      canvas.removeEventListener("dblclick", onDoubleClick);
+      detachPointerControls();
       if (gpu && !gpu.disposed) {
         gpu.dispose();
       }

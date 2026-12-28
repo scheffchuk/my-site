@@ -50,7 +50,7 @@ export function TypistDialog({ onTypeText }: TypistDialogProps) {
           </div>
           <DialogClose
             aria-label="Close dialog"
-            className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-8 items-center justify-center rounded-full transition-colors"
+            className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-11 items-center justify-center rounded-full transition-colors sm:size-8"
           >
             <X className="size-4" />
           </DialogClose>
@@ -70,12 +70,12 @@ export function TypistDialog({ onTypeText }: TypistDialogProps) {
             className="border-border bg-muted/60 text-foreground placeholder:text-muted-foreground focus-visible:ring-ring w-full resize-none rounded-xl border px-3.5 py-2.5 text-sm leading-relaxed focus-visible:ring-2 focus-visible:outline-none"
           />
           <div className="flex items-center justify-end gap-2">
-            <DialogClose className="border-border text-muted-foreground hover:bg-muted rounded-full border px-4 py-2 text-xs font-medium transition-colors">
+            <DialogClose className="border-border text-muted-foreground hover:bg-muted inline-flex min-h-11 items-center justify-center rounded-full border px-4 py-2 text-xs font-medium transition-colors sm:min-h-0">
               Cancel
             </DialogClose>
             <button
               type="submit"
-              className="bg-foreground text-background press-feedback inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium transition-opacity hover:opacity-90"
+              className="bg-foreground text-background press-feedback inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium transition-opacity hover:opacity-90 sm:min-h-0"
             >
               <Play className="size-3.5 fill-current" />
               Type on G75 Pro

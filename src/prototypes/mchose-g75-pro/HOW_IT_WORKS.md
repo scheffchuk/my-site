@@ -27,9 +27,8 @@ Web Audio Synth (Matcha / Tofu)      vgpu Render Pass (4× MSAA + Depth)
 ## Controls
 
 - Type on your physical keyboard or click/tap any 3D keycap to play
-- Drag to orbit · Scroll or pinch to zoom · Double-click canvas to reset camera
-- `1` / `2` / `3` / `4` (in view bar) — 3D Hero, Top-Down, Low Angle, and Exploded Anatomy views
-- Bottom dock — Switch between Matcha Latte V2 / Cabbage Tofu V2, cycle 7 south-facing RGB effects, adjust volume, type custom text, or run the auto-typist demo
+- Drag to orbit · Scroll or two-finger pinch to zoom · Double-click canvas to reset camera
+- Bottom dock — Switch views (`3D`, `Top`, `Low`, `Anatomy`), swap Matcha Latte V2 / Cabbage Tofu V2 switches, cycle 7 south-facing RGB effects, adjust audio, type custom text, or run the auto-typist demo
 - DialKit (bottom-right) — Tune colorway, anatomy explode ratio & spacing, lighting, acoustics, and PBR materials
 
 ## Stack

@@ -114,7 +114,7 @@ export function KeyboardDock({
               <span>75% · 82 keys</span>
               <span aria-hidden="true">·</span>
               <Popover>
-                <PopoverTrigger className="hover:text-foreground inline-flex items-center gap-1.5 rounded-md py-0.5 font-medium transition-colors">
+                <PopoverTrigger className="hover:text-foreground inline-flex min-h-11 items-center gap-1.5 rounded-md py-2 font-medium transition-colors sm:min-h-0 sm:py-0.5">
                   <span
                     className="size-2.5 rounded-full border border-black/15"
                     style={{ backgroundColor: currentSwitch.swatchHex }}
@@ -136,7 +136,7 @@ export function KeyboardDock({
                         key={id}
                         type="button"
                         onClick={() => onSwitchChange(id)}
-                        className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs transition-colors ${
+                        className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs transition-colors sm:min-h-0 ${
                           selected
                             ? "bg-muted text-foreground font-medium"
                             : "hover:bg-muted/60 text-foreground"
@@ -185,7 +185,7 @@ export function KeyboardDock({
 
         <nav
           aria-label="Keyboard view and visual controls"
-          className="border-border bg-card/88 pointer-events-auto mx-auto flex items-center gap-1 rounded-2xl border p-1.5 shadow-sm backdrop-blur-md"
+          className="border-border bg-card/88 pointer-events-auto mx-auto flex items-center gap-0.5 rounded-2xl border p-1 shadow-sm backdrop-blur-md sm:gap-1 sm:p-1.5"
         >
           {VIEW_ITEMS.map(({ id, label, icon: Icon }) => {
             const active = knobs.view === id;
@@ -196,7 +196,7 @@ export function KeyboardDock({
                 aria-pressed={active}
                 aria-label={`${label} view`}
                 onClick={() => onViewChange(id)}
-                className={`press-feedback inline-flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition-colors sm:px-3 ${
+                className={`press-feedback inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-medium transition-colors sm:h-10 sm:min-w-10 sm:px-3 ${
                   active
                     ? "bg-foreground text-background shadow-xs"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -208,12 +208,15 @@ export function KeyboardDock({
             );
           })}
 
-          <span className="bg-border mx-1 h-5 w-px" aria-hidden="true" />
+          <span
+            className="bg-border mx-0.5 h-5 w-px sm:mx-1"
+            aria-hidden="true"
+          />
 
           <Popover>
             <PopoverTrigger
               aria-label={`Backlight: ${currentEffect.label}`}
-              className={`press-feedback inline-flex size-10 items-center justify-center rounded-xl transition-colors ${
+              className={`press-feedback inline-flex size-11 items-center justify-center rounded-xl transition-colors sm:size-10 ${
                 knobs.lightingEffect !== "off"
                   ? "bg-muted text-foreground"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -234,7 +237,7 @@ export function KeyboardDock({
                     key={effect.id}
                     type="button"
                     onClick={() => onLightingChange(effect.id)}
-                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition-colors ${
+                    className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition-colors sm:min-h-0 ${
                       selected
                         ? "bg-muted text-foreground font-medium"
                         : "hover:bg-muted/60 text-foreground"
@@ -260,7 +263,7 @@ export function KeyboardDock({
           <Popover>
             <PopoverTrigger
               aria-label={`Colorway: ${COLORWAYS[knobs.colorway].label}`}
-              className="text-muted-foreground hover:bg-muted hover:text-foreground press-feedback inline-flex size-10 items-center justify-center rounded-xl transition-colors"
+              className="text-muted-foreground hover:bg-muted hover:text-foreground press-feedback inline-flex size-11 items-center justify-center rounded-xl transition-colors sm:size-10"
             >
               <Palette className="size-4" />
             </PopoverTrigger>
@@ -278,7 +281,7 @@ export function KeyboardDock({
                     key={id}
                     type="button"
                     onClick={() => onColorwayChange(id)}
-                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition-colors ${
+                    className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition-colors sm:min-h-0 ${
                       selected
                         ? "bg-muted text-foreground font-medium"
                         : "hover:bg-muted/60 text-foreground"
@@ -302,7 +305,7 @@ export function KeyboardDock({
             type="button"
             onClick={onResetCamera}
             aria-label="Reset camera view"
-            className="text-muted-foreground hover:bg-muted hover:text-foreground press-feedback inline-flex size-10 items-center justify-center rounded-xl transition-colors"
+            className="text-muted-foreground hover:bg-muted hover:text-foreground press-feedback inline-flex size-11 items-center justify-center rounded-xl transition-colors sm:size-10"
           >
             <RotateCcw className="size-4" />
           </button>

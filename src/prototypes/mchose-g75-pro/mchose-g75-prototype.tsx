@@ -3,7 +3,7 @@
 import "dialkit/styles.css";
 import { DialRoot, useDialKitController } from "dialkit";
 import { useTheme } from "next-themes";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ANATOMY_LAYERS,
   createRandomKeyboardKnobs,
@@ -139,10 +139,30 @@ export default function MchoseG75ProPrototype() {
   );
 
   const raw = controller.values;
+  const parsedView = parseViewId(raw.view);
+  const prevRawViewRef = useRef(parsedView);
+
+  useEffect(() => {
+    if (prevRawViewRef.current === parsedView) return;
+    prevRawViewRef.current = parsedView;
+    const desiredExplode = parsedView === "anatomy" ? 1 : 0;
+    const needsSync =
+      (parsedView === "anatomy" && raw.anatomy.explode < 0.05) ||
+      (parsedView !== "anatomy" && raw.anatomy.explode > 0.05);
+    if (needsSync) {
+      controller.setValues({
+        anatomy: {
+          explode: desiredExplode,
+          activeLayer: parsedView === "anatomy" ? raw.anatomy.activeLayer : -1,
+        },
+      });
+    }
+  }, [controller, parsedView, raw.anatomy.activeLayer, raw.anatomy.explode]);
+
   const knobs: KeyboardKnobs = {
     colorway: parseColorwayId(raw.colorway),
     switchType: parseSwitchId(raw.switchType),
-    view: parseViewId(raw.view),
+    view: parsedView,
     explode: raw.anatomy.explode,
     layerSpacing: raw.anatomy.layerSpacing,
     activeLayer: Math.round(raw.anatomy.activeLayer),
@@ -159,44 +179,61 @@ export default function MchoseG75ProPrototype() {
 
   const handlePatchKnobs = useCallback(
     (patch: Partial<KeyboardKnobs>) => {
-      const updates: Record<string, unknown> = {};
-      if (patch.colorway !== undefined) updates.colorway = patch.colorway;
-      if (patch.switchType !== undefined) updates.switchType = patch.switchType;
-      if (patch.view !== undefined) updates.view = patch.view;
-
-      const anatomyPatch: Record<string, unknown> = {};
-      if (patch.explode !== undefined) anatomyPatch.explode = patch.explode;
-      if (patch.layerSpacing !== undefined) {
-        anatomyPatch.layerSpacing = patch.layerSpacing;
+      if (patch.view !== undefined) {
+        prevRawViewRef.current = patch.view;
       }
-      if (patch.activeLayer !== undefined) {
-        anatomyPatch.activeLayer = patch.activeLayer;
-      }
-      if (Object.keys(anatomyPatch).length > 0) updates.anatomy = anatomyPatch;
-
-      const lightingPatch: Record<string, unknown> = {};
-      if (patch.lightingEffect !== undefined) {
-        lightingPatch.effect = patch.lightingEffect;
-      }
-      if (patch.lightingIntensity !== undefined) {
-        lightingPatch.intensity = patch.lightingIntensity;
-      }
-      if (patch.lightingSpeed !== undefined) {
-        lightingPatch.speed = patch.lightingSpeed;
-      }
-      if (Object.keys(lightingPatch).length > 0) {
-        updates.lighting = lightingPatch;
-      }
-
-      const acousticsPatch: Record<string, unknown> = {};
-      if (patch.volume !== undefined) acousticsPatch.volume = patch.volume;
-      if (patch.thock !== undefined) acousticsPatch.thock = patch.thock;
-      if (patch.pitch !== undefined) acousticsPatch.pitch = patch.pitch;
-      if (Object.keys(acousticsPatch).length > 0) {
-        updates.acoustics = acousticsPatch;
-      }
-
-      controller.setValues(updates as never);
+      controller.setValues({
+        ...(patch.colorway !== undefined ? { colorway: patch.colorway } : {}),
+        ...(patch.switchType !== undefined
+          ? { switchType: patch.switchType }
+          : {}),
+        ...(patch.view !== undefined ? { view: patch.view } : {}),
+        ...(patch.explode !== undefined ||
+        patch.layerSpacing !== undefined ||
+        patch.activeLayer !== undefined
+          ? {
+              anatomy: {
+                ...(patch.explode !== undefined
+                  ? { explode: patch.explode }
+                  : {}),
+                ...(patch.layerSpacing !== undefined
+                  ? { layerSpacing: patch.layerSpacing }
+                  : {}),
+                ...(patch.activeLayer !== undefined
+                  ? { activeLayer: patch.activeLayer }
+                  : {}),
+              },
+            }
+          : {}),
+        ...(patch.lightingEffect !== undefined ||
+        patch.lightingIntensity !== undefined ||
+        patch.lightingSpeed !== undefined
+          ? {
+              lighting: {
+                ...(patch.lightingEffect !== undefined
+                  ? { effect: patch.lightingEffect }
+                  : {}),
+                ...(patch.lightingIntensity !== undefined
+                  ? { intensity: patch.lightingIntensity }
+                  : {}),
+                ...(patch.lightingSpeed !== undefined
+                  ? { speed: patch.lightingSpeed }
+                  : {}),
+              },
+            }
+          : {}),
+        ...(patch.volume !== undefined ||
+        patch.thock !== undefined ||
+        patch.pitch !== undefined
+          ? {
+              acoustics: {
+                ...(patch.volume !== undefined ? { volume: patch.volume } : {}),
+                ...(patch.thock !== undefined ? { thock: patch.thock } : {}),
+                ...(patch.pitch !== undefined ? { pitch: patch.pitch } : {}),
+              },
+            }
+          : {}),
+      });
     },
     [controller],
   );

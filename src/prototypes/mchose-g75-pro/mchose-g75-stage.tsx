@@ -142,17 +142,18 @@ export function KeyboardStage({
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
-          target.isContentEditable)
+          target.tagName === "BUTTON" ||
+          target.tagName === "A" ||
+          target.isContentEditable ||
+          target.closest(
+            'button, a, input, textarea, select, [role="dialog"], [role="slider"], [role="menuitem"]',
+          ) !== null)
       ) {
         return;
       }
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.code === "Tab") return;
       if (!KEY_BY_CODE.has(e.code)) return;
-      if (
-        e.code === "Space" ||
-        e.code.startsWith("Arrow") ||
-        e.code === "Tab"
-      ) {
+      if (e.code === "Space" || e.code.startsWith("Arrow")) {
         e.preventDefault();
       }
       if (e.repeat) return;
@@ -186,18 +187,23 @@ export function KeyboardStage({
         explode: nextExplode,
         activeLayer: nextView === "anatomy" ? knobs.activeLayer : -1,
       });
-      rendererRef.current?.setView(nextView);
     },
     [knobs.activeLayer, onPatchKnobs],
   );
 
   const handleSwitchChange = useCallback(
     (switchType: SwitchId) => {
+      audio.setConfig({
+        switchType,
+        volume: knobs.volume,
+        thock: knobs.thock,
+        pitch: knobs.pitch,
+      });
       onPatchKnobs({ switchType });
       rendererRef.current?.pressKey("KeyJ", true);
       window.setTimeout(() => rendererRef.current?.releaseKey("KeyJ"), 110);
     },
-    [onPatchKnobs],
+    [audio, knobs.pitch, knobs.thock, knobs.volume, onPatchKnobs],
   );
 
   const handleColorwayChange = useCallback(
