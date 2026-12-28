@@ -14,6 +14,10 @@ function PrototypeLoadingShell() {
 }
 
 const PROTOTYPE_COMPONENTS: Record<PrototypeSlug, ComponentType> = {
+  "mchose-g75-pro": dynamic(
+    () => import("@/prototypes/mchose-g75-pro/mchose-g75-prototype"),
+    { ssr: false, loading: PrototypeLoadingShell },
+  ),
   "frost-alarm": dynamic(
     () => import("@/prototypes/frost-alarm/frost-alarm-prototype"),
     { ssr: false, loading: PrototypeLoadingShell },

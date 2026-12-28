@@ -69,5 +69,10 @@
     "tailwindcss": "^4.3.5",
     "tailwindcss-scrollbar": "^0.1.0",
     "typescript": "^7.1.2"
+  },
+  "reactDoctor": {
+    "ignore": {
+      "files": [".agents/**"]
+    }
   }
 }
