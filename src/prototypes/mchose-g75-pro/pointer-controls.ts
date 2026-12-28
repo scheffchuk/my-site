@@ -202,6 +202,8 @@ export function attachKeyboardPointerControls({
       lastMoveTime = performance.now();
       sim.velYaw = 0;
       sim.velPitch = 0;
+      sim.camMode = "drag";
+      onDraggingChange(true);
       return;
     }
 

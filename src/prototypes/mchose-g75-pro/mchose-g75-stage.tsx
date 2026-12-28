@@ -17,6 +17,7 @@ import type {
   LightingEffectId,
   SwitchId,
 } from "./types";
+import { usePhysicalKeyboardInput } from "./use-keyboard-input";
 
 const KeyboardWebGLFallback = dynamic(
   () =>
@@ -134,61 +135,13 @@ export function KeyboardStage({
     }
   }, [knobs.view]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable ||
-          target.closest(
-            'input, textarea, select, [role="dialog"], [role="slider"], [role="menuitem"]',
-          ) !== null)
-      ) {
-        return;
-      }
-      if (
-        target?.closest("button, a") !== null &&
-        (e.code === "Space" || e.code === "Enter")
-      ) {
-        return;
-      }
-      if (e.metaKey || e.ctrlKey || e.altKey || e.code === "Tab") return;
-      if (!KEY_BY_CODE.has(e.code)) return;
-      if (e.code === "Space" || e.code.startsWith("Arrow")) {
-        e.preventDefault();
-      }
-      if (e.repeat) return;
-      rendererRef.current?.pressKey(e.code, true);
-    };
-
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (!KEY_BY_CODE.has(e.code)) return;
-      rendererRef.current?.releaseKey(e.code);
-    };
-
-    const onBlur = () => {
-      rendererRef.current?.releaseAllKeys();
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", onBlur);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", onBlur);
-    };
-  }, []);
+  usePhysicalKeyboardInput(rendererRef);
 
   const handleViewChange = useCallback(
     (nextView: KeyboardViewId) => {
-      const nextExplode = nextView === "anatomy" ? 1 : 0;
       onPatchKnobs({
         view: nextView,
-        explode: nextExplode,
+        explode: nextView === "anatomy" ? 1 : 0,
         activeLayer: nextView === "anatomy" ? knobs.activeLayer : -1,
       });
     },
@@ -211,16 +164,12 @@ export function KeyboardStage({
   );
 
   const handleColorwayChange = useCallback(
-    (colorway: ColorwayId) => {
-      onPatchKnobs({ colorway });
-    },
+    (colorway: ColorwayId) => onPatchKnobs({ colorway }),
     [onPatchKnobs],
   );
 
   const handleLightingChange = useCallback(
-    (lightingEffect: LightingEffectId) => {
-      onPatchKnobs({ lightingEffect });
-    },
+    (lightingEffect: LightingEffectId) => onPatchKnobs({ lightingEffect }),
     [onPatchKnobs],
   );
 
@@ -231,11 +180,8 @@ export function KeyboardStage({
   }, [knobs.volume, onPatchKnobs]);
 
   const handleToggleDemo = useCallback(() => {
-    if (playing) {
-      rendererRef.current?.stopDemo();
-    } else {
-      rendererRef.current?.startDemo();
-    }
+    if (playing) rendererRef.current?.stopDemo();
+    else rendererRef.current?.startDemo();
   }, [playing]);
 
   const handleTypeCustomText = useCallback((text: string) => {
