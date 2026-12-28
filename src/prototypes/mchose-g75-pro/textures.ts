@@ -44,7 +44,7 @@ export function renderKeycapAtlasCanvas(
     if (key.code === "Space") {
       if (palette.sidePrinted) {
         ctx.globalAlpha = 0.55;
-        ctx.fillRect(x0 + cellW * 0.43, y0 + cellH * 0.88, cellW * 0.14, 3);
+        ctx.fillRect(x0 + cellW * 0.43, y0 + cellH * 0.92, cellW * 0.14, 2);
         ctx.globalAlpha = 1;
       }
       continue;
@@ -54,10 +54,10 @@ export function renderKeycapAtlasCanvas(
 
     if (palette.sidePrinted) {
       ctx.save();
-      ctx.translate(x0 + cellW * 0.5, y0 + cellH * 0.88);
-      ctx.scale(sx, 1);
+      ctx.translate(x0 + cellW * 0.5, y0 + cellH * 0.925);
+      ctx.scale(sx, 0.44);
       ctx.textAlign = "center";
-      ctx.font = "600 17px system-ui, -apple-system, sans-serif";
+      ctx.font = "700 18px system-ui, -apple-system, sans-serif";
       const text = key.shiftLabel
         ? `${key.label} ${key.shiftLabel}`
         : key.label;

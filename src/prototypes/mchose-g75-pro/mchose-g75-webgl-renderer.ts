@@ -101,6 +101,7 @@ void main() {
   int shadeId = int(floor(vMeta.w + 0.5));
   float flag = vMeta.z;
   float ao = clamp(vSurface.x, 0.28, 1.0);
+  float topMask = clamp(vSurface.y, 0.0, 1.0);
   float localZ = vSurface.z;
 
   vec3 texCol = srgbToLin(texture2D(uAlbedoTex, vUv).rgb);
@@ -180,7 +181,7 @@ void main() {
 
   float explode = uLayerStates[layerIdx].z;
   if (layerIdx == 0) {
-    color *= 1.0 + clamp(N.y, 0.0, 1.0) * (-0.036 * localZ - 0.012);
+    color *= 1.0 + topMask * clamp(N.y, 0.0, 1.0) * (-0.036 * localZ - 0.012);
     color *= ao;
     color *= 1.0 - 0.14 * pow(max(0.00001, 1.0 - N.y), 1.6);
     float facing = clamp(N.y, 0.0, 1.0);

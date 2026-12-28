@@ -59,7 +59,6 @@ export interface ColorwayPalette {
   readonly caseTop: string;
   readonly caseBottom: string;
   readonly caseAccent: string;
-  readonly wellFloor: string;
   readonly sidePrinted?: boolean;
   readonly gradientRows?: boolean;
   readonly alphaRows: readonly [string, string, string, string, string, string];

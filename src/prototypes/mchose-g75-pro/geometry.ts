@@ -380,7 +380,6 @@ class MeshBuilder {
     const hw = w * 0.5;
     const hd = d * 0.5;
     const ringVerts: number[][] = [];
-    const ringCoords: [number, number, number][][] = [];
 
     const sampleRingPoints = (
       rx: number,
@@ -425,7 +424,6 @@ class MeshBuilder {
       const rz = Math.max(0.004, hd - ring.insetZ);
       const pts = sampleRingPoints(rx, rz, ring.radius);
       const ids: number[] = [];
-      const coords: [number, number, number][] = [];
 
       for (let i = 0; i < pts.length; i++) {
         const [lx, lz] = pts[i];
@@ -466,11 +464,9 @@ class MeshBuilder {
           Math.max(-1, Math.min(1, lz / Math.max(0.01, hd))),
         );
         ids.push(id);
-        coords.push([px, py, pz]);
       }
 
       ringVerts.push(ids);
-      ringCoords.push(coords);
     }
 
     const ringCount = ringVerts[0].length;
@@ -483,7 +479,7 @@ class MeshBuilder {
       }
     }
 
-    if (capTop) {
+    if (capTop && dish !== 0) {
       const lastRing = rings[rings.length - 1];
       const topIds = ringVerts[rings.length - 1];
       const centerDish = convexSpace ? dish : -dish;
@@ -511,9 +507,83 @@ class MeshBuilder {
       }
     }
 
+    this.computeSmoothNormals(startVertId, startIdxLen);
+
+    if (capTop && dish === 0) {
+      const lastRing = rings[rings.length - 1];
+      const topSrc = ringVerts[rings.length - 1];
+      const capIds: number[] = [];
+      for (let i = 0; i < ringCount; i++) {
+        const off = topSrc[i] * VERTEX_FLOATS;
+        capIds.push(
+          this.addVertex(
+            this.verts[off],
+            this.verts[off + 1],
+            this.verts[off + 2],
+            0,
+            1,
+            0,
+            this.verts[off + 6],
+            this.verts[off + 7],
+            keyIndex,
+            layerId,
+            flag,
+            shadeId,
+            lastRing.ao,
+            lastRing.topMask,
+            0,
+          ),
+        );
+      }
+      const centerId = this.addVertex(
+        cx,
+        baseY + lastRing.y,
+        cz,
+        0,
+        1,
+        0,
+        (u0 + u1) * 0.5,
+        (v0 + v1) * 0.5,
+        keyIndex,
+        layerId,
+        flag,
+        shadeId,
+        lastRing.ao,
+        lastRing.topMask,
+        0,
+      );
+      for (let i = 0; i < ringCount; i++) {
+        const j = (i + 1) % ringCount;
+        this.addTri(capIds[j], capIds[i], centerId);
+      }
+    }
+
     if (capBottom) {
       const firstRing = rings[0];
-      const botIds = ringVerts[0];
+      const botSrc = ringVerts[0];
+      const botIds: number[] = [];
+      for (let i = 0; i < ringCount; i++) {
+        const off = botSrc[i] * VERTEX_FLOATS;
+        botIds.push(
+          this.addVertex(
+            this.verts[off],
+            this.verts[off + 1],
+            this.verts[off + 2],
+            0,
+            -1,
+            0,
+            this.verts[off + 6],
+            this.verts[off + 7],
+            keyIndex,
+            layerId,
+            flag,
+            shadeId,
+            firstRing.ao,
+            0,
+            0,
+          ),
+        );
+      }
       const centerId = this.addVertex(
         cx,
         baseY + firstRing.y,
@@ -536,7 +606,9 @@ class MeshBuilder {
         this.addTri(botIds[i], botIds[j], centerId);
       }
     }
+  }
 
+  private computeSmoothNormals(startVertId: number, startIdxLen: number): void {
     const endVertId = this.verts.length / VERTEX_FLOATS;
     const count = endVertId - startVertId;
     const accum = new Float32Array(count * 3);
@@ -579,8 +651,6 @@ class MeshBuilder {
       this.verts[off + 4] = ny / len;
       this.verts[off + 5] = nz / len;
     }
-
-    void ringCoords;
   }
 
   addRoundedFrameBand(params: {
@@ -745,47 +815,7 @@ class MeshBuilder {
       this.addQuad(last[i], last[j], first[j], first[i]);
     }
 
-    const endVertId = this.verts.length / VERTEX_FLOATS;
-    const count = endVertId - startVertId;
-    const accum = new Float32Array(count * 3);
-
-    for (let t = startIdxLen; t < this.idx.length; t += 3) {
-      const ia = this.idx[t];
-      const ib = this.idx[t + 1];
-      const ic = this.idx[t + 2];
-      const oa = ia * VERTEX_FLOATS;
-      const ob = ib * VERTEX_FLOATS;
-      const oc = ic * VERTEX_FLOATS;
-      const ax = this.verts[oa];
-      const ay = this.verts[oa + 1];
-      const az = this.verts[oa + 2];
-      const ux = this.verts[ob] - ax;
-      const uy = this.verts[ob + 1] - ay;
-      const uz = this.verts[ob + 2] - az;
-      const vx = this.verts[oc] - ax;
-      const vy = this.verts[oc + 1] - ay;
-      const vz = this.verts[oc + 2] - az;
-      const nx = uy * vz - uz * vy;
-      const ny = uz * vx - ux * vz;
-      const nz = ux * vy - uy * vx;
-      for (const vid of [ia, ib, ic]) {
-        const local = (vid - startVertId) * 3;
-        accum[local] += nx;
-        accum[local + 1] += ny;
-        accum[local + 2] += nz;
-      }
-    }
-
-    for (let i = 0; i < count; i++) {
-      const nx = accum[i * 3];
-      const ny = accum[i * 3 + 1];
-      const nz = accum[i * 3 + 2];
-      const len = Math.hypot(nx, ny, nz) || 1;
-      const off = (startVertId + i) * VERTEX_FLOATS;
-      this.verts[off + 3] = nx / len;
-      this.verts[off + 4] = ny / len;
-      this.verts[off + 5] = nz / len;
-    }
+    this.computeSmoothNormals(startVertId, startIdxLen);
   }
 
   build(): RawMesh {

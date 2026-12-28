@@ -35,7 +35,6 @@ export const COLORWAYS: Record<ColorwayId, ColorwayPalette> = {
     caseTop: "#f1f3f6",
     caseBottom: "#e1e4ea",
     caseAccent: "#547fb8",
-    wellFloor: "#1f242c",
     alphaRows: [
       "#f6f7f9",
       "#f6f7f9",
@@ -58,7 +57,6 @@ export const COLORWAYS: Record<ColorwayId, ColorwayPalette> = {
     caseTop: "#f2f3f5",
     caseBottom: "#e3e5e9",
     caseAccent: "#f4b614",
-    wellFloor: "#22252a",
     alphaRows: [
       "#f7f8f9",
       "#f7f8f9",
@@ -81,7 +79,6 @@ export const COLORWAYS: Record<ColorwayId, ColorwayPalette> = {
     caseTop: "#f4f3f5",
     caseBottom: "#e6e2e8",
     caseAccent: "#d45d78",
-    wellFloor: "#282225",
     alphaRows: [
       "#faf8fa",
       "#faf8fa",
@@ -104,7 +101,6 @@ export const COLORWAYS: Record<ColorwayId, ColorwayPalette> = {
     caseTop: "#202227",
     caseBottom: "#15171b",
     caseAccent: "#e08fa8",
-    wellFloor: "#0c0d10",
     sidePrinted: true,
     gradientRows: true,
     alphaRows: [
@@ -129,7 +125,6 @@ export const COLORWAYS: Record<ColorwayId, ColorwayPalette> = {
     caseTop: "#f2f0e8",
     caseBottom: "#e3dfd3",
     caseAccent: "#65935f",
-    wellFloor: "#212721",
     alphaRows: [
       "#f8f6ef",
       "#f8f6ef",

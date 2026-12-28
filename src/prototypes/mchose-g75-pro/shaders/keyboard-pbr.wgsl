@@ -213,6 +213,7 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
   let shadeId = i32(round(input.partInfo.w));
 
   let ao = clamp(input.surface.x, 0.28, 1.0);
+  let topMask = clamp(input.surface.y, 0.0, 1.0);
   let localZ = input.surface.z;
 
   let useTex = board.extra.x > 0.5;
@@ -334,7 +335,7 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
   color += kDenv * albedo * hemiColor + envSpec;
 
   if (layerIdx == 0) {
-    let dishShade = 1.0 + clamp(N.y, 0.0, 1.0) * (-0.036 * localZ - 0.012);
+    let dishShade = 1.0 + topMask * clamp(N.y, 0.0, 1.0) * (-0.036 * localZ - 0.012);
     color *= dishShade;
     color *= ao;
     color *= 1.0 - 0.14 * pow(max(0.00001, 1.0 - N.y), 1.6);
