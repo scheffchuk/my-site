@@ -7,13 +7,13 @@ export function usePhysicalKeyboardInput(
 ): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
+      const target = e.target instanceof Element ? e.target : null;
       if (
         target &&
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
-          target.isContentEditable ||
+          (target instanceof HTMLElement && target.isContentEditable) ||
           target.closest(
             'input, textarea, select, [role="dialog"], [role="slider"], [role="menuitem"]',
           ) !== null)

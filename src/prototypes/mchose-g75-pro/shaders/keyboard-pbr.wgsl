@@ -66,7 +66,7 @@ fn vs_main(input: VertexIn) -> VertexOut {
   var out: VertexOut;
   out.clipPos = camera.viewProj * worldPos4;
   out.worldPos = worldPos4.xyz;
-  out.localPos = localP;
+  out.localPos = input.position;
   out.worldNormal = worldN;
   out.uv = input.uv;
   out.partInfo = input.partInfo;
@@ -124,24 +124,22 @@ fn brushedGrain(p: vec3<f32>) -> f32 {
 fn perturbNormal3(
   N: vec3<f32>,
   localPos: vec3<f32>,
+  g0: f32,
   bumpScale: f32,
   isBrushed: bool
 ) -> vec3<f32> {
   if (bumpScale <= 0.00001) {
     return N;
   }
-  let eps = 0.0022;
-  var g0 = 0.0;
+  let eps = select(0.0018, 0.0009, isBrushed);
   var gx = 0.0;
   var gy = 0.0;
   var gz = 0.0;
   if (isBrushed) {
-    g0 = brushedGrain(localPos);
     gx = brushedGrain(localPos + vec3<f32>(eps, 0.0, 0.0)) - g0;
     gy = brushedGrain(localPos + vec3<f32>(0.0, eps, 0.0)) - g0;
     gz = brushedGrain(localPos + vec3<f32>(0.0, 0.0, eps)) - g0;
   } else {
-    g0 = pbtGrain(localPos);
     gx = pbtGrain(localPos + vec3<f32>(eps, 0.0, 0.0)) - g0;
     gy = pbtGrain(localPos + vec3<f32>(0.0, eps, 0.0)) - g0;
     gz = pbtGrain(localPos + vec3<f32>(0.0, 0.0, eps)) - g0;
@@ -279,10 +277,10 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
       } else if (shadeId == 12) {
         albedo = texSample;
         roughness = clamp(roughness + 0.04, 0.22, 0.9);
-        bumpScale = 0.00078 * max(grainStrength, 0.26);
+        bumpScale = 0.00078 * grainStrength;
       } else if (shadeId == 8) {
         albedo = board.caseBottomColor.rgb;
-        bumpScale = 0.00078 * max(grainStrength, 0.26);
+        bumpScale = 0.00078 * grainStrength;
       } else if (shadeId == 3) {
         albedo = vec3<f32>(0.78, 0.80, 0.84);
         metallic = 0.90;
@@ -298,16 +296,12 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
     } else if (layerIdx == 1) {
       if (shadeId == 12) {
         albedo = texSample;
-        bumpScale = 0.00042 * max(grainStrength, 0.2);
+        bumpScale = 0.00042 * grainStrength;
       } else if (shadeId == 13) {
         albedo = mix(board.caseBottomColor.rgb * 0.84, vec3<f32>(0.36, 0.39, 0.43), 0.16);
         roughness = 0.56;
         clearcoat = 0.06;
-        grainStrength = max(grainStrength, 0.34);
-        bumpScale = 0.00095;
-      } else if (shadeId == 8) {
-        albedo = board.caseBottomColor.rgb;
-        bumpScale = 0.00076 * max(grainStrength, 0.26);
+        bumpScale = 0.00095 * max(grainStrength, 0.15);
       } else if (shadeId == 2) {
         albedo = board.caseAccentColor.rgb;
         roughness = 0.20;
@@ -318,7 +312,7 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
         bumpScale = 0.00048;
       } else {
         albedo = board.caseTopColor.rgb;
-        bumpScale = 0.00074 * max(grainStrength, 0.26);
+        bumpScale = 0.00074 * grainStrength;
       }
     } else if (layerIdx == 3 || layerIdx == 4 || layerIdx == 5 || layerIdx == 7) {
       if (shadeId == 11) {
@@ -344,7 +338,7 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
       bumpScale = 0.0002;
     } else {
       albedo = texSample;
-      bumpScale = select(0.00025, 0.00062 * max(grainStrength, 0.22), layerIdx == 0);
+      bumpScale = select(0.00025, 0.00062 * grainStrength, layerIdx == 0);
     }
   } else {
     if (shadeId == 14) {
@@ -404,10 +398,16 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
 
   var N = normalize(input.worldNormal);
   if (grainStrength > 0.002 || bumpScale > 0.00001) {
-    let n0 = select(pbtGrain(input.localPos), brushedGrain(input.localPos), isBrushed);
-    roughness = clamp(roughness + (n0 - 0.5) * max(grainStrength, 0.16) * 0.28, 0.14, 0.95);
-    albedo *= 1.0 + (n0 - 0.5) * select(0.032, 0.055, isBrushed);
-    N = perturbNormal3(N, input.localPos, bumpScale, isBrushed);
+    var n0 = 0.5;
+    if (isBrushed) {
+      n0 = brushedGrain(input.localPos);
+    } else {
+      n0 = pbtGrain(input.localPos);
+    }
+    let gAmt = max(grainStrength, select(0.0, 0.14, bumpScale > 0.00001));
+    roughness = clamp(roughness + (n0 - 0.5) * gAmt * 0.28, 0.14, 0.95);
+    albedo *= 1.0 + (n0 - 0.5) * select(0.032 * min(1.0, gAmt * 3.0), 0.055, isBrushed);
+    N = perturbNormal3(N, input.localPos, n0, bumpScale, isBrushed);
   }
 
   let V = normalize(camera.cameraPos.xyz - input.worldPos);

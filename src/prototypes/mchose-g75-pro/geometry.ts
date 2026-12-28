@@ -2243,10 +2243,7 @@ function buildTopFrame(builder: MeshBuilder): void {
   });
 }
 
-function buildSwitchesAndStabs(
-  opaqueBuilder: MeshBuilder,
-  _translucentBuilder: MeshBuilder,
-): void {
+function buildSwitchesAndStabs(opaqueBuilder: MeshBuilder): void {
   const swBaseY = 0.128;
 
   for (const key of KEYS_82) {
@@ -2432,7 +2429,7 @@ function buildSwitchesAndStabs(
           topMask: 0,
         },
         {
-          y: 0.012,
+          y: 0.01,
           insetX: 0.007,
           insetZ: 0.008,
           radius: 0.009,
@@ -2441,7 +2438,7 @@ function buildSwitchesAndStabs(
           topMask: 0,
         },
         {
-          y: 0.048,
+          y: 0.038,
           insetX: 0.024,
           insetZ: 0.026,
           radius: 0.008,
@@ -2450,7 +2447,7 @@ function buildSwitchesAndStabs(
           topMask: 0.7,
         },
         {
-          y: 0.056,
+          y: 0.044,
           insetX: 0.028,
           insetZ: 0.03,
           radius: 0.007,
@@ -2475,10 +2472,10 @@ function buildSwitchesAndStabs(
     for (const sx of [-0.068, 0.068]) {
       opaqueBuilder.addBox(
         cx + sx * 0.96,
-        swBaseY + 0.04,
+        swBaseY + 0.038,
         cz,
         0.008,
-        0.028,
+        0.026,
         0.094,
         key.index,
         2,
@@ -2491,10 +2488,10 @@ function buildSwitchesAndStabs(
       for (const sz of [-0.038, 0.038]) {
         opaqueBuilder.addBox(
           cx + sx,
-          swBaseY + 0.037,
+          swBaseY + 0.035,
           cz + sz,
           0.012,
-          0.038,
+          0.036,
           0.018,
           key.index,
           2,
@@ -2509,10 +2506,10 @@ function buildSwitchesAndStabs(
 
     opaqueBuilder.addBox(
       cx,
-      swBaseY + 0.088,
+      swBaseY + 0.076,
       cz - 0.004,
       0.064,
-      0.008,
+      0.006,
       0.06,
       key.index,
       2,
@@ -2525,10 +2522,10 @@ function buildSwitchesAndStabs(
 
     opaqueBuilder.addBox(
       cx,
-      swBaseY + 0.091,
+      swBaseY + 0.079,
       cz - 0.036,
       0.076,
-      0.008,
+      0.006,
       0.008,
       key.index,
       2,
@@ -2540,10 +2537,10 @@ function buildSwitchesAndStabs(
     );
     opaqueBuilder.addBox(
       cx,
-      swBaseY + 0.091,
+      swBaseY + 0.079,
       cz + 0.028,
       0.076,
-      0.008,
+      0.006,
       0.008,
       key.index,
       2,
@@ -2555,10 +2552,10 @@ function buildSwitchesAndStabs(
     );
     opaqueBuilder.addBox(
       cx - 0.035,
-      swBaseY + 0.091,
+      swBaseY + 0.079,
       cz - 0.004,
       0.008,
-      0.008,
+      0.006,
       0.06,
       key.index,
       2,
@@ -2570,10 +2567,10 @@ function buildSwitchesAndStabs(
     );
     opaqueBuilder.addBox(
       cx + 0.035,
-      swBaseY + 0.091,
+      swBaseY + 0.079,
       cz - 0.004,
       0.008,
-      0.008,
+      0.006,
       0.06,
       key.index,
       2,
@@ -2587,7 +2584,7 @@ function buildSwitchesAndStabs(
     opaqueBuilder.addRoundedLoft({
       cx,
       cz: cz + 0.048,
-      baseY: swBaseY + 0.046,
+      baseY: swBaseY + 0.042,
       w: 0.068,
       d: 0.036,
       rings: [
@@ -2601,7 +2598,7 @@ function buildSwitchesAndStabs(
           topMask: 0,
         },
         {
-          y: 0.018,
+          y: 0.016,
           insetX: 0.003,
           insetZ: 0.004,
           radius: 0.005,
@@ -2610,7 +2607,7 @@ function buildSwitchesAndStabs(
           topMask: 0.5,
         },
         {
-          y: 0.026,
+          y: 0.022,
           insetX: 0.006,
           insetZ: 0.008,
           radius: 0.004,
@@ -2622,7 +2619,7 @@ function buildSwitchesAndStabs(
       cornerSteps: 2,
       edgeDivs: 1,
       dish: 0,
-      tilt: -0.26,
+      tilt: -0.24,
       keyIndex: key.index,
       layerId: 2,
       flag: 0,
@@ -2632,7 +2629,7 @@ function buildSwitchesAndStabs(
       capBottom: false,
     });
 
-    const stemBaseY = swBaseY + 0.088;
+    const stemBaseY = swBaseY + 0.076;
     const crossH = 0.036;
 
     opaqueBuilder.addBox(
@@ -3777,7 +3774,7 @@ export function getKeyboardMeshes(): KeyboardMeshes {
 
   const switchesBuilder = new MeshBuilder();
   const translucentBuilder = new MeshBuilder();
-  buildSwitchesAndStabs(switchesBuilder, translucentBuilder);
+  buildSwitchesAndStabs(switchesBuilder);
 
   const internalBuilder = new MeshBuilder();
   buildPcPlateAndGaskets(internalBuilder, translucentBuilder);

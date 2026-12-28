@@ -52,7 +52,7 @@ void main() {
   }
   vec4 wp = modelMatrix * vec4(localP, 1.0);
   vWorldPos = wp.xyz;
-  vLocalPos = localP;
+  vLocalPos = position;
   vWorldNormal = normalize(mat3(modelMatrix) * normal);
   vUv = uv;
   vMeta = meta;
@@ -66,9 +66,11 @@ precision highp float;
 uniform sampler2D uAlbedoTex;
 uniform float uUseTex;
 uniform float uRoughness;
+uniform float uGrain;
 uniform float uIsDark;
 uniform float uDarkKeyset;
 uniform float uExposure;
+uniform mat3 uNormalMat;
 uniform vec3 uCaseTop;
 uniform vec3 uCaseBottom;
 uniform vec3 uCaseAccent;
@@ -137,15 +139,23 @@ float brushedGrain(vec3 p) {
     valueNoise3(vec3(p.x * 110.0, p.y * 960.0, p.z * 960.0)) * 0.3;
 }
 
-vec3 perturbNormal3(vec3 N, vec3 lp, float bumpScale, bool isBrushed) {
+vec3 perturbNormal3(vec3 N, vec3 lp, float g0, float bumpScale, bool isBrushed) {
   if (bumpScale <= 0.00001) return N;
-  float eps = 0.0022;
-  float g0 = isBrushed ? brushedGrain(lp) : pbtGrain(lp);
-  float gx = (isBrushed ? brushedGrain(lp + vec3(eps, 0.0, 0.0)) : pbtGrain(lp + vec3(eps, 0.0, 0.0))) - g0;
-  float gy = (isBrushed ? brushedGrain(lp + vec3(0.0, eps, 0.0)) : pbtGrain(lp + vec3(0.0, eps, 0.0))) - g0;
-  float gz = (isBrushed ? brushedGrain(lp + vec3(0.0, 0.0, eps)) : pbtGrain(lp + vec3(0.0, 0.0, eps))) - g0;
-  vec3 grad = vec3(gx, gy, gz) / eps;
-  vec3 surfGrad = grad - N * dot(grad, N);
+  float eps = isBrushed ? 0.0009 : 0.0018;
+  float gx = 0.0;
+  float gy = 0.0;
+  float gz = 0.0;
+  if (isBrushed) {
+    gx = brushedGrain(lp + vec3(eps, 0.0, 0.0)) - g0;
+    gy = brushedGrain(lp + vec3(0.0, eps, 0.0)) - g0;
+    gz = brushedGrain(lp + vec3(0.0, 0.0, eps)) - g0;
+  } else {
+    gx = pbtGrain(lp + vec3(eps, 0.0, 0.0)) - g0;
+    gy = pbtGrain(lp + vec3(0.0, eps, 0.0)) - g0;
+    gz = pbtGrain(lp + vec3(0.0, 0.0, eps)) - g0;
+  }
+  vec3 gradWorld = uNormalMat * (vec3(gx, gy, gz) / eps);
+  vec3 surfGrad = gradWorld - N * dot(gradWorld, N);
   return normalize(N - surfGrad * bumpScale);
 }
 
@@ -166,23 +176,23 @@ void main() {
   vec3 albedo = uCaseTop;
   float rough = uRoughness;
   float met = 0.02;
-  float bumpScale = 0.00016;
+  float grainStrength = uGrain;
+  float bumpScale = 0.00055 * grainStrength;
   bool isBrushed = false;
 
   if (uUseTex > 0.5) {
     if (layerIdx == 8) {
-      if (shadeId == 9) { albedo = texCol; met = 0.56; rough = 0.28; bumpScale = 0.00018; isBrushed = true; }
-      else if (shadeId == 12) { albedo = texCol; rough = clamp(rough + 0.04, 0.22, 0.9); bumpScale = 0.00024; }
-      else if (shadeId == 8) { albedo = uCaseBottom; bumpScale = 0.00024; }
-      else if (shadeId == 3) { albedo = vec3(0.78, 0.80, 0.84); met = 0.90; rough = 0.22; bumpScale = 0.00024; isBrushed = true; }
+      if (shadeId == 9) { albedo = texCol; met = 0.56; rough = 0.28; grainStrength = 0.14; bumpScale = 0.00018; isBrushed = true; }
+      else if (shadeId == 12) { albedo = texCol; rough = clamp(rough + 0.04, 0.22, 0.9); bumpScale = 0.00078 * grainStrength; }
+      else if (shadeId == 8) { albedo = uCaseBottom; bumpScale = 0.00078 * grainStrength; }
+      else if (shadeId == 3) { albedo = vec3(0.78, 0.80, 0.84); met = 0.90; rough = 0.22; grainStrength = 0.16; bumpScale = 0.00024; isBrushed = true; }
       else { albedo = vec3(0.055, 0.062, 0.075); rough = 0.82; bumpScale = 0.00035; }
     } else if (layerIdx == 1) {
-      if (shadeId == 12) { albedo = texCol; bumpScale = 0.00014; }
-      else if (shadeId == 13) { albedo = mix(uCaseBottom * 0.84, vec3(0.36, 0.39, 0.43), 0.16); rough = 0.56; bumpScale = 0.00095; }
-      else if (shadeId == 8) { albedo = uCaseBottom; bumpScale = 0.00024; }
+      if (shadeId == 12) { albedo = texCol; bumpScale = 0.00042 * grainStrength; }
+      else if (shadeId == 13) { albedo = mix(uCaseBottom * 0.84, vec3(0.36, 0.39, 0.43), 0.16); rough = 0.56; bumpScale = 0.00095 * max(grainStrength, 0.15); }
       else if (shadeId == 2) { albedo = uCaseAccent; rough = 0.20; bumpScale = 0.0; }
       else if (shadeId == 5) { albedo = vec3(0.05, 0.055, 0.068); rough = 0.84; bumpScale = 0.00048; }
-      else { albedo = uCaseTop; bumpScale = 0.00024; }
+      else { albedo = uCaseTop; bumpScale = 0.00074 * grainStrength; }
     } else if (layerIdx == 3 || layerIdx == 4 || layerIdx == 5 || layerIdx == 7) {
       if (shadeId == 11) { albedo = texCol; rough = 0.72; bumpScale = 0.0004; }
       else if (shadeId == 6) { albedo = vec3(0.90, 0.91, 0.93); rough = 0.78; bumpScale = 0.0011; }
@@ -193,13 +203,13 @@ void main() {
       bumpScale = 0.0002;
     } else {
       albedo = texCol;
-      bumpScale = layerIdx == 0 ? 0.00019 : 0.00022;
+      bumpScale = layerIdx == 0 ? 0.00062 * grainStrength : 0.00025;
     }
   } else {
-    if (shadeId == 14) { albedo = vec3(0.88, 0.93, 0.92); rough = 0.18; bumpScale = 0.00012; }
-    else if (shadeId == 3) { albedo = uStemColor; rough = 0.32; bumpScale = 0.00016; }
-    else if (shadeId == 4) { albedo = uHousingColor; rough = 0.42; bumpScale = 0.00032; }
-    else if (shadeId == 5) { albedo = vec3(0.09, 0.10, 0.12); rough = 0.84; bumpScale = 0.0004; }
+    if (shadeId == 14) { albedo = vec3(0.88, 0.93, 0.92); rough = 0.18; grainStrength = 0.04; bumpScale = 0.00012; }
+    else if (shadeId == 3) { albedo = uStemColor; rough = 0.32; grainStrength = 0.06; bumpScale = 0.00016; }
+    else if (shadeId == 4) { albedo = uHousingColor; rough = 0.42; grainStrength = 0.16; bumpScale = 0.00032; }
+    else if (shadeId == 5) { albedo = vec3(0.09, 0.10, 0.12); rough = 0.84; grainStrength = 0.24; bumpScale = 0.0004; }
     else { albedo = vec3(0.88, 0.90, 0.92); rough = 0.68; bumpScale = 0.0003; }
   }
 
@@ -207,6 +217,7 @@ void main() {
     albedo = vec3(0.86, 0.71, 0.34);
     met = 0.94;
     rough = 0.20;
+    grainStrength = 0.06;
     bumpScale = 0.00014;
     isBrushed = true;
   }
@@ -225,11 +236,12 @@ void main() {
   }
 
   vec3 N = normalize(vWorldNormal);
-  if (bumpScale > 0.00001) {
+  if (grainStrength > 0.002 || bumpScale > 0.00001) {
     float n0 = isBrushed ? brushedGrain(vLocalPos) : pbtGrain(vLocalPos);
-    rough = clamp(rough + (n0 - 0.5) * 0.12, 0.14, 0.95);
-    albedo *= 1.0 + (n0 - 0.5) * (isBrushed ? 0.055 : 0.032);
-    N = perturbNormal3(N, vLocalPos, bumpScale, isBrushed);
+    float gAmt = max(grainStrength, bumpScale > 0.00001 ? 0.14 : 0.0);
+    rough = clamp(rough + (n0 - 0.5) * gAmt * 0.28, 0.14, 0.95);
+    albedo *= 1.0 + (n0 - 0.5) * (isBrushed ? 0.055 : 0.032 * min(1.0, gAmt * 3.0));
+    N = perturbNormal3(N, vLocalPos, n0, bumpScale, isBrushed);
   }
   vec3 V = normalize(cameraPosition - vWorldPos);
   float NdotV = max(dot(N, V), 0.001);
@@ -343,12 +355,6 @@ void main() {
   int kind = int(floor(vMeta.w + 0.5));
   float explode = uLayerStates[layerIdx].z;
   vec3 N = normalize(vWorldNormal);
-  if (bumpScale > 0.00001) {
-    float n0 = isBrushed ? brushedGrain(vLocalPos) : pbtGrain(vLocalPos);
-    rough = clamp(rough + (n0 - 0.5) * 0.12, 0.14, 0.95);
-    albedo *= 1.0 + (n0 - 0.5) * (isBrushed ? 0.055 : 0.032);
-    N = perturbNormal3(N, vLocalPos, bumpScale, isBrushed);
-  }
   vec3 V = normalize(cameraPosition - vWorldPos);
   float NdotV = max(abs(dot(N, V)), 0.001);
   float fresnel = 0.08 + 0.52 * pow(1.0 - NdotV, 3.2);
@@ -357,8 +363,7 @@ void main() {
 
   vec3 tint = vec3(0.84, 0.90, 0.94);
   float baseAlpha = 0.34;
-  if (kind == 1) { tint = vec3(0.86, 0.93, 0.85); baseAlpha = 0.44; }
-  else if (kind == 2) { tint = vec3(0.82, 0.89, 0.95); baseAlpha = 0.38; }
+  if (kind == 2) { tint = vec3(0.82, 0.89, 0.95); baseAlpha = 0.38; }
   else if (kind == 3) {
     float irid = 0.5 + 0.5 * sin(vWorldPos.x * 4.5 + vWorldPos.z * 5.0 + NdotV * 4.0);
     tint = mix(vec3(0.74, 0.88, 0.98), vec3(0.92, 0.82, 0.98), irid);
@@ -560,6 +565,9 @@ export function mountKeyboardWebGL({
 
   const keyVecs = toVec4Array(KEY_STATE_COUNT);
   const layerVecs = toVec4Array(LAYER_STATE_COUNT);
+  const boardNormalMat3 = new THREE.Matrix3().setFromMatrix4(
+    new THREE.Matrix4().makeRotationX(BOARD_DIMS.typingAngleRad),
+  );
 
   const makeOpaqueMat = (tex: THREE.Texture, useTex: number) =>
     new THREE.ShaderMaterial({
@@ -569,11 +577,13 @@ export function mountKeyboardWebGL({
         uAlbedoTex: { value: tex },
         uUseTex: { value: useTex },
         uRoughness: { value: curKnobs.roughness },
+        uGrain: { value: curKnobs.grain },
         uIsDark: { value: curIsDark ? 1 : 0 },
         uDarkKeyset: {
           value: COLORWAYS[curKnobs.colorway].sidePrinted ? 1 : 0,
         },
         uExposure: { value: curKnobs.exposure },
+        uNormalMat: { value: boardNormalMat3 },
         uTravel: {
           value: getKeycapWorldTravel(SWITCHES[curKnobs.switchType].travelMm),
         },
@@ -761,6 +771,7 @@ export function mountKeyboardWebGL({
 
     for (const mat of opaqueMats) {
       mat.uniforms.uRoughness.value = curKnobs.roughness;
+      mat.uniforms.uGrain.value = curKnobs.grain;
       mat.uniforms.uIsDark.value = darkFloat;
       mat.uniforms.uDarkKeyset.value = darkKeysetFloat;
       mat.uniforms.uExposure.value = curKnobs.exposure;

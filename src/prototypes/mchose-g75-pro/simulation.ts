@@ -368,6 +368,7 @@ export class KeyboardSimulation {
     dy: number,
     dz: number,
   ): KeyDef | null {
+    if (this.layerStates[1] < 0.05) return null;
     const keycapOffsetY = this.layerStates[0];
     let bestT = Infinity;
     let bestKey: KeyDef | null = null;

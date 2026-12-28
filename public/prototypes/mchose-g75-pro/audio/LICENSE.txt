@@ -8,6 +8,7 @@ MIT-licensed open-source repository:
 
 1. MechSim (nk-cream pack, originating from Mechvibes community packs)
    Source: https://github.com/cjlangan/MechSim
+   Upstream community ecosystem: https://github.com/hainguyents13/mechvibes
    Copyright (c) 2025 Connor Langan
 
 MIT License

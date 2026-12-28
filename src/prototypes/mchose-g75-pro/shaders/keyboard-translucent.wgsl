@@ -70,10 +70,7 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
 
   var tint = vec3<f32>(0.84, 0.90, 0.94);
   var baseAlpha = 0.34;
-  if (kind == 1) {
-    tint = vec3<f32>(0.86, 0.93, 0.85);
-    baseAlpha = 0.44;
-  } else if (kind == 2) {
+  if (kind == 2) {
     tint = vec3<f32>(0.82, 0.89, 0.95);
     baseAlpha = 0.38;
   } else if (kind == 3) {
