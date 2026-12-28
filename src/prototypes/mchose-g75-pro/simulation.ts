@@ -338,12 +338,17 @@ export class KeyboardSimulation {
 
     const hasIsolation =
       knobs.activeLayer >= 0 && knobs.activeLayer < ANATOMY_LAYERS.length;
+    const hideUpper = hasIsolation && this.explode > 0.05;
     for (let i = 0; i < ANATOMY_LAYERS.length; i++) {
       const layer = ANATOMY_LAYERS[i];
       const offsetY = layer.explodeUnits * this.explode * knobs.layerSpacing;
       let highlight = 1.0;
       if (hasIsolation) {
-        highlight = i === knobs.activeLayer ? 1.2 : 0.34;
+        if (hideUpper && i < knobs.activeLayer) {
+          highlight = 0.0;
+        } else {
+          highlight = i === knobs.activeLayer ? 1.2 : 0.48;
+        }
       } else if (this.hoverLayerIndex === i && this.explode > 0.15) {
         highlight = 1.12;
       }
@@ -419,6 +424,7 @@ export class KeyboardSimulation {
     const halfHs = [0.05, 0.045, 0.045, 0.02, 0.02, 0.018, 0.022, 0.024, 0.06];
 
     for (let i = 0; i < ANATOMY_LAYERS.length; i++) {
+      if (this.layerStates[i * 4 + 1] < 0.05) continue;
       const cy = baseYs[i] + this.layerStates[i * 4];
       const t = intersectAabb(
         ox,

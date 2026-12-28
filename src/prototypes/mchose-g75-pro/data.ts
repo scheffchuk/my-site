@@ -172,8 +172,8 @@ export const SWITCHES: Record<SwitchId, SwitchSpec> = {
     name: "Matcha Latte V2",
     feel: "Linear · 45gf · 3.6mm",
     travelMm: 3.6,
-    stemHex: "#ebf0df",
-    housingHex: "#b7dba9",
+    stemHex: "#f4f6ea",
+    housingHex: "#c4dfa9",
     swatchHex: "#9bc98d",
   },
   "cabbage-tofu-v2": {
@@ -181,9 +181,9 @@ export const SWITCHES: Record<SwitchId, SwitchSpec> = {
     name: "Cabbage Tofu V2",
     feel: "Linear · 45gf · 4.0mm",
     travelMm: 4.0,
-    stemHex: "#9ad6b0",
-    housingHex: "#87cca4",
-    swatchHex: "#7ec49c",
+    stemHex: "#e8edec",
+    housingHex: "#6ec99d",
+    swatchHex: "#6ec99d",
   },
 };
 
@@ -265,7 +265,7 @@ export const ANATOMY_LAYERS: readonly AnatomyLayerDef[] = [
     name: "Hot-Swap Switches & Stabs",
     shortName: "Switches",
     thicknessMm: "15.2 mm",
-    spec: "82 factory-lubed box-stem linear switches with light diffusers + 4 wire stabilizers.",
+    spec: "82 factory-lubed 5-pin linear switches with exposed [+] POM stems, glowing south light diffusers, and bent-wire stabs.",
     explodeUnits: 0.46,
     badgeColor: "#9bc98d",
   },

@@ -270,19 +270,16 @@ export function renderBatteryPackCanvas(
 
   ctx.fillStyle = palette.caseBottom;
   ctx.fillRect(0, 512, 512, 512);
-  const seamInk = isDarkCase
-    ? "rgba(6, 8, 10, 0.92)"
-    : "rgba(70, 78, 88, 0.34)";
-  const rearInk = isDarkCase ? "#e8edf2" : "#3a424d";
+  const rearInk = isDarkCase ? "#dde3ec" : "#444c57";
 
   ctx.fillStyle = rearInk;
   ctx.strokeStyle = rearInk;
   ctx.textBaseline = "middle";
 
   ctx.beginPath();
-  ctx.moveTo(114, 594);
-  ctx.lineTo(126, 594);
-  ctx.lineTo(120, 605);
+  ctx.moveTo(112, 592);
+  ctx.lineTo(128, 592);
+  ctx.lineTo(120, 604);
   ctx.closePath();
   ctx.fill();
 
@@ -297,10 +294,10 @@ export function renderBatteryPackCanvas(
   ctx.font = "700 17px ui-monospace, SFMono-Regular, monospace";
   ctx.fillText("2.4G", 120, 669);
 
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 2.8;
   ctx.beginPath();
-  ctx.moveTo(176, 588);
-  ctx.lineTo(176, 690);
+  ctx.moveTo(176, 586);
+  ctx.lineTo(176, 692);
   ctx.stroke();
 
   ctx.textAlign = "left";
@@ -309,13 +306,8 @@ export function renderBatteryPackCanvas(
 
   ctx.fillStyle = palette.caseTop;
   ctx.fillRect(512, 512, 512, 512);
-  ctx.strokeStyle = seamInk;
-  ctx.lineWidth = 10;
-  ctx.beginPath();
-  ctx.roundRect(528, 520, 480, 496, 16);
-  ctx.stroke();
 
-  const modeInk = isDarkCase ? "#f2f5f8" : "#303742";
+  const modeInk = isDarkCase ? "#eef2f7" : "#252c36";
   ctx.strokeStyle = modeInk;
   ctx.fillStyle = modeInk;
   ctx.lineCap = "round";
@@ -323,23 +315,23 @@ export function renderBatteryPackCanvas(
   const cx = 768;
 
   ctx.save();
-  ctx.translate(cx, 622);
-  ctx.scale(2.9, 0.52);
-  for (const r of [24, 46, 68]) {
-    ctx.lineWidth = 11;
+  ctx.translate(cx, 616);
+  ctx.scale(2.85, 0.5);
+  for (const r of [24, 48, 72]) {
+    ctx.lineWidth = 13;
     ctx.beginPath();
-    ctx.arc(0, 24, r, -Math.PI * 0.78, -Math.PI * 0.22);
+    ctx.arc(0, 26, r, -Math.PI * 0.78, -Math.PI * 0.22);
     ctx.stroke();
   }
   ctx.beginPath();
-  ctx.arc(0, 24, 10, 0, Math.PI * 2);
+  ctx.arc(0, 26, 12, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
   ctx.save();
-  ctx.translate(cx, 774);
-  ctx.scale(2.9, 0.52);
-  ctx.lineWidth = 10;
+  ctx.translate(cx, 768);
+  ctx.scale(2.85, 0.5);
+  ctx.lineWidth = 12;
   ctx.beginPath();
   ctx.moveTo(-48, -32);
   ctx.lineTo(36, -32);
@@ -349,22 +341,22 @@ export function renderBatteryPackCanvas(
   ctx.lineTo(48, 32);
   ctx.stroke();
   ctx.beginPath();
-  ctx.arc(-54, -32, 8, 0, Math.PI * 2);
-  ctx.arc(54, 32, 8, 0, Math.PI * 2);
+  ctx.arc(-54, -32, 10, 0, Math.PI * 2);
+  ctx.arc(54, 32, 10, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
   ctx.save();
-  ctx.translate(cx, 924);
-  ctx.scale(2.9, 0.52);
-  ctx.lineWidth = 9;
+  ctx.translate(cx, 922);
+  ctx.scale(2.85, 0.5);
+  ctx.lineWidth = 11;
   ctx.beginPath();
-  ctx.roundRect(-42, -42, 84, 84, 14);
+  ctx.roundRect(-44, -44, 88, 88, 16);
   ctx.stroke();
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = "800 58px system-ui, -apple-system, sans-serif";
-  ctx.fillText("B", 0, 2);
+  ctx.font = "800 60px system-ui, -apple-system, sans-serif";
+  ctx.fillText("B", 0, 3);
   ctx.restore();
 
   return canvas;

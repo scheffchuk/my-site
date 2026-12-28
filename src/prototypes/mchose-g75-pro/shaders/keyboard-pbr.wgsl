@@ -113,7 +113,43 @@ fn pbtGrain(p: vec3<f32>) -> f32 {
     p.x * 0.48 + p.y * 0.64 - p.z * 0.60,
     p.x * 0.36 + p.y * 0.48 + p.z * 0.80
   );
-  return valueNoise3(r1 * 210.0) * 0.65 + valueNoise3(r1 * 420.0) * 0.35;
+  return valueNoise3(r1 * 230.0) * 0.62 + valueNoise3(r1 * 480.0) * 0.38;
+}
+
+fn brushedGrain(p: vec3<f32>) -> f32 {
+  return valueNoise3(vec3<f32>(p.x * 55.0, p.y * 540.0, p.z * 540.0)) * 0.7 +
+    valueNoise3(vec3<f32>(p.x * 110.0, p.y * 960.0, p.z * 960.0)) * 0.3;
+}
+
+fn perturbNormal3(
+  N: vec3<f32>,
+  localPos: vec3<f32>,
+  bumpScale: f32,
+  isBrushed: bool
+) -> vec3<f32> {
+  if (bumpScale <= 0.00001) {
+    return N;
+  }
+  let eps = 0.0022;
+  var g0 = 0.0;
+  var gx = 0.0;
+  var gy = 0.0;
+  var gz = 0.0;
+  if (isBrushed) {
+    g0 = brushedGrain(localPos);
+    gx = brushedGrain(localPos + vec3<f32>(eps, 0.0, 0.0)) - g0;
+    gy = brushedGrain(localPos + vec3<f32>(0.0, eps, 0.0)) - g0;
+    gz = brushedGrain(localPos + vec3<f32>(0.0, 0.0, eps)) - g0;
+  } else {
+    g0 = pbtGrain(localPos);
+    gx = pbtGrain(localPos + vec3<f32>(eps, 0.0, 0.0)) - g0;
+    gy = pbtGrain(localPos + vec3<f32>(0.0, eps, 0.0)) - g0;
+    gz = pbtGrain(localPos + vec3<f32>(0.0, 0.0, eps)) - g0;
+  }
+  let gradLocal = vec3<f32>(gx, gy, gz) / eps;
+  let gradWorld = (board.normalMat * vec4<f32>(gradLocal, 0.0)).xyz;
+  let surfGrad = gradWorld - N * dot(gradWorld, N);
+  return normalize(N - surfGrad * bumpScale);
 }
 
 fn distributionGGX(NdotH: f32, roughness: f32) -> f32 {
@@ -209,6 +245,10 @@ fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
 fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
   let keyIdx = i32(round(input.partInfo.x));
   let layerIdx = clamp(i32(round(input.partInfo.y)), 0, 8);
+  let layerHighlight = layerStates[layerIdx].y;
+  if (layerHighlight < 0.05) {
+    discard;
+  }
   let flag = input.partInfo.z;
   let shadeId = i32(round(input.partInfo.w));
 
@@ -224,83 +264,125 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
   var metallic = board.material.y;
   var grainStrength = board.material.z;
   var clearcoat = board.material.w;
+  var bumpScale = 0.00055 * grainStrength;
+  var isBrushed = false;
 
   if (useTex) {
     if (layerIdx == 8) {
       if (shadeId == 9) {
         albedo = texSample;
-        metallic = 0.52;
+        metallic = 0.56;
         roughness = 0.28;
-        grainStrength = 0.04;
+        grainStrength = 0.14;
+        bumpScale = 0.00018;
+        isBrushed = true;
       } else if (shadeId == 12) {
         albedo = texSample;
+        roughness = clamp(roughness + 0.04, 0.22, 0.9);
+        bumpScale = 0.00078 * max(grainStrength, 0.26);
       } else if (shadeId == 8) {
         albedo = board.caseBottomColor.rgb;
+        bumpScale = 0.00078 * max(grainStrength, 0.26);
       } else if (shadeId == 3) {
-        albedo = vec3<f32>(0.76, 0.78, 0.82);
-        metallic = 0.88;
-        roughness = 0.24;
+        albedo = vec3<f32>(0.78, 0.80, 0.84);
+        metallic = 0.90;
+        roughness = 0.22;
+        grainStrength = 0.16;
+        bumpScale = 0.00024;
+        isBrushed = true;
       } else {
-        albedo = vec3<f32>(0.07, 0.08, 0.10);
-        roughness = 0.78;
+        albedo = vec3<f32>(0.055, 0.062, 0.075);
+        roughness = 0.82;
+        bumpScale = 0.00035;
       }
     } else if (layerIdx == 1) {
       if (shadeId == 12) {
         albedo = texSample;
+        bumpScale = 0.00042 * max(grainStrength, 0.2);
+      } else if (shadeId == 13) {
+        albedo = mix(board.caseBottomColor.rgb * 0.84, vec3<f32>(0.36, 0.39, 0.43), 0.16);
+        roughness = 0.56;
+        clearcoat = 0.06;
+        grainStrength = max(grainStrength, 0.34);
+        bumpScale = 0.00095;
       } else if (shadeId == 8) {
         albedo = board.caseBottomColor.rgb;
+        bumpScale = 0.00076 * max(grainStrength, 0.26);
       } else if (shadeId == 2) {
         albedo = board.caseAccentColor.rgb;
-        roughness = 0.24;
+        roughness = 0.20;
+        bumpScale = 0.0;
       } else if (shadeId == 5) {
-        albedo = board.caseBottomColor.rgb * 0.22;
-        roughness = 0.72;
+        albedo = vec3<f32>(0.05, 0.055, 0.068);
+        roughness = 0.84;
+        bumpScale = 0.00048;
       } else {
         albedo = board.caseTopColor.rgb;
+        bumpScale = 0.00074 * max(grainStrength, 0.26);
       }
     } else if (layerIdx == 3 || layerIdx == 4 || layerIdx == 5 || layerIdx == 7) {
       if (shadeId == 11) {
         albedo = texSample;
         roughness = 0.72;
+        bumpScale = 0.0004;
       } else if (shadeId == 6) {
         albedo = vec3<f32>(0.90, 0.91, 0.93);
-        roughness = 0.68;
-      } else if (shadeId == 5) {
-        albedo = vec3<f32>(0.12, 0.13, 0.16);
-        roughness = 0.86;
-      } else {
-        albedo = vec3<f32>(0.30, 0.33, 0.37);
         roughness = 0.78;
+        bumpScale = 0.0011;
+      } else if (shadeId == 5) {
+        albedo = vec3<f32>(0.11, 0.12, 0.15);
+        roughness = 0.88;
+        bumpScale = 0.0012;
+      } else {
+        albedo = vec3<f32>(0.28, 0.31, 0.35);
+        roughness = 0.80;
+        bumpScale = 0.0007;
       }
     } else if (layerIdx == 6 && shadeId == 5) {
       albedo = vec3<f32>(0.08, 0.09, 0.11);
       roughness = 0.65;
+      bumpScale = 0.0002;
     } else {
       albedo = texSample;
+      bumpScale = select(0.00025, 0.00062 * max(grainStrength, 0.22), layerIdx == 0);
     }
   } else {
-    if (shadeId == 3) {
+    if (shadeId == 14) {
+      albedo = vec3<f32>(0.88, 0.93, 0.92);
+      roughness = 0.18;
+      clearcoat = 0.85;
+      grainStrength = 0.04;
+      bumpScale = 0.00012;
+    } else if (shadeId == 3) {
       albedo = board.stemColor.rgb;
-      roughness = 0.34;
-      grainStrength = 0.05;
+      roughness = 0.32;
+      grainStrength = 0.06;
+      bumpScale = 0.00016;
     } else if (shadeId == 4) {
       albedo = board.housingColor.rgb;
-      roughness = 0.44;
+      roughness = 0.42;
+      clearcoat = 0.10;
+      grainStrength = 0.16;
+      bumpScale = 0.00032;
     } else if (shadeId == 5) {
-      albedo = vec3<f32>(0.12, 0.13, 0.16);
-      roughness = 0.86;
-      grainStrength = 0.32;
+      albedo = vec3<f32>(0.09, 0.10, 0.12);
+      roughness = 0.84;
+      grainStrength = 0.24;
+      bumpScale = 0.0004;
     } else {
       albedo = vec3<f32>(0.88, 0.90, 0.92);
-      roughness = 0.72;
+      roughness = 0.68;
+      bumpScale = 0.0003;
     }
   }
 
   if (flag > 2.5 && flag < 3.5 && shadeId != 9 && shadeId != 8) {
-    albedo = vec3<f32>(0.84, 0.69, 0.34);
-    metallic = 0.92;
-    roughness = 0.22;
-    grainStrength = 0.0;
+    albedo = vec3<f32>(0.86, 0.71, 0.34);
+    metallic = 0.94;
+    roughness = 0.20;
+    grainStrength = 0.06;
+    bumpScale = 0.00014;
+    isBrushed = true;
   }
 
   var keyGlow = vec3<f32>(0.0);
@@ -317,14 +399,15 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
     albedo = mix(albedo, albedo * 1.12 + vec3<f32>(0.025), 0.7);
   }
 
-  let layerHighlight = layerStates[layerIdx].y;
   let explode = layerStates[layerIdx].z;
   let isDark = camera.env.x;
 
-  let N = normalize(input.worldNormal);
-  if (grainStrength > 0.002) {
-    let n0 = pbtGrain(input.localPos);
-    roughness = clamp(roughness + (n0 - 0.5) * grainStrength * 0.22, 0.16, 0.95);
+  var N = normalize(input.worldNormal);
+  if (grainStrength > 0.002 || bumpScale > 0.00001) {
+    let n0 = select(pbtGrain(input.localPos), brushedGrain(input.localPos), isBrushed);
+    roughness = clamp(roughness + (n0 - 0.5) * max(grainStrength, 0.16) * 0.28, 0.14, 0.95);
+    albedo *= 1.0 + (n0 - 0.5) * select(0.032, 0.055, isBrushed);
+    N = perturbNormal3(N, input.localPos, bumpScale, isBrushed);
   }
 
   let V = normalize(camera.cameraPos.xyz - input.worldPos);
@@ -370,6 +453,11 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
   if (flag > 1.5 && flag < 2.5) {
     let ledPower = mix(1.4, 3.0, isDark);
     color = mix(vec3<f32>(0.85, 0.88, 0.90) * 0.3, keyGlow * ledPower, clamp(length(keyGlow) * 1.4, 0.0, 1.0));
+  } else if (shadeId == 14 && layerIdx == 2) {
+    let glowLen = clamp(length(keyGlow) * 1.45, 0.0, 1.0);
+    let diffPower = mix(1.35, 2.25, isDark);
+    let frostedCore = mix(color * 1.05, keyGlow * diffPower + vec3<f32>(0.06) * glowLen, glowLen * 0.90);
+    color = frostedCore + vec3<f32>(0.10) * pow(max(0.00001, 1.0 - NdotV), 2.4) * mix(1.0, 0.65, isDark);
   } else if (layerIdx == 0 && keyIdx >= 0 && keyIdx < 82) {
     let skirtMask = pow(max(0.00001, 1.0 - ao), 1.35);
     let wallMask = 1.0 - max(0.0, N.y);

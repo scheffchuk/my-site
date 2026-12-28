@@ -83,6 +83,8 @@ export function AnatomyPanel({
         <div className="mt-2.5 flex gap-1.5 overflow-x-auto pb-1 sm:flex-col sm:gap-1 sm:overflow-visible sm:pb-0">
           {ANATOMY_LAYERS.map((layer) => {
             const isSelected = activeLayer === layer.id;
+            const isPeeled =
+              activeLayer >= 0 && explode > 0.05 && layer.id < activeLayer;
             return (
               <button
                 key={layer.id}
@@ -92,7 +94,9 @@ export function AnatomyPanel({
                 className={`press-feedback flex min-h-11 shrink-0 items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors sm:min-h-0 sm:w-full sm:py-1.5 ${
                   isSelected
                     ? "bg-foreground text-background font-medium"
-                    : "hover:bg-muted text-foreground"
+                    : isPeeled
+                      ? "hover:bg-muted text-muted-foreground/60 line-through decoration-current/40"
+                      : "hover:bg-muted text-foreground"
                 }`}
               >
                 <span className="flex items-center gap-2 truncate">

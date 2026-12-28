@@ -34,6 +34,7 @@ uniform vec4 uKeyStates[${KEY_STATE_COUNT}];
 uniform vec4 uLayerStates[${LAYER_STATE_COUNT}];
 uniform float uTravel;
 varying vec3 vWorldPos;
+varying vec3 vLocalPos;
 varying vec3 vWorldNormal;
 varying vec2 vUv;
 varying vec4 vMeta;
@@ -51,6 +52,7 @@ void main() {
   }
   vec4 wp = modelMatrix * vec4(localP, 1.0);
   vWorldPos = wp.xyz;
+  vLocalPos = localP;
   vWorldNormal = normalize(mat3(modelMatrix) * normal);
   vUv = uv;
   vMeta = meta;
@@ -76,6 +78,7 @@ uniform vec4 uKeyStates[${KEY_STATE_COUNT}];
 uniform vec4 uLayerStates[${LAYER_STATE_COUNT}];
 
 varying vec3 vWorldPos;
+varying vec3 vLocalPos;
 varying vec3 vWorldNormal;
 varying vec2 vUv;
 varying vec4 vMeta;
@@ -95,9 +98,64 @@ float hash2(vec2 p) {
   return fract((q.x + q.y) * q.z);
 }
 
+float hash3(vec3 p) {
+  vec3 q = fract(p * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+
+float valueNoise3(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float n000 = hash3(i);
+  float n100 = hash3(i + vec3(1.0, 0.0, 0.0));
+  float n010 = hash3(i + vec3(0.0, 1.0, 0.0));
+  float n110 = hash3(i + vec3(1.0, 1.0, 0.0));
+  float n001 = hash3(i + vec3(0.0, 0.0, 1.0));
+  float n101 = hash3(i + vec3(1.0, 0.0, 1.0));
+  float n011 = hash3(i + vec3(0.0, 1.0, 1.0));
+  float n111 = hash3(i + vec3(1.0, 1.0, 1.0));
+  float nx00 = mix(n000, n100, u.x);
+  float nx10 = mix(n010, n110, u.x);
+  float nx01 = mix(n001, n101, u.x);
+  float nx11 = mix(n011, n111, u.x);
+  return mix(mix(nx00, nx10, u.y), mix(nx01, nx11, u.y), u.z);
+}
+
+float pbtGrain(vec3 p) {
+  vec3 r1 = vec3(
+    p.x * 0.80 - p.y * 0.60,
+    p.x * 0.48 + p.y * 0.64 - p.z * 0.60,
+    p.x * 0.36 + p.y * 0.48 + p.z * 0.80
+  );
+  return valueNoise3(r1 * 230.0) * 0.62 + valueNoise3(r1 * 480.0) * 0.38;
+}
+
+float brushedGrain(vec3 p) {
+  return valueNoise3(vec3(p.x * 55.0, p.y * 540.0, p.z * 540.0)) * 0.7 +
+    valueNoise3(vec3(p.x * 110.0, p.y * 960.0, p.z * 960.0)) * 0.3;
+}
+
+vec3 perturbNormal3(vec3 N, vec3 lp, float bumpScale, bool isBrushed) {
+  if (bumpScale <= 0.00001) return N;
+  float eps = 0.0022;
+  float g0 = isBrushed ? brushedGrain(lp) : pbtGrain(lp);
+  float gx = (isBrushed ? brushedGrain(lp + vec3(eps, 0.0, 0.0)) : pbtGrain(lp + vec3(eps, 0.0, 0.0))) - g0;
+  float gy = (isBrushed ? brushedGrain(lp + vec3(0.0, eps, 0.0)) : pbtGrain(lp + vec3(0.0, eps, 0.0))) - g0;
+  float gz = (isBrushed ? brushedGrain(lp + vec3(0.0, 0.0, eps)) : pbtGrain(lp + vec3(0.0, 0.0, eps))) - g0;
+  vec3 grad = vec3(gx, gy, gz) / eps;
+  vec3 surfGrad = grad - N * dot(grad, N);
+  return normalize(N - surfGrad * bumpScale);
+}
+
 void main() {
   int keyIdx = int(floor(vMeta.x + 0.5));
   int layerIdx = clamp(int(floor(vMeta.y + 0.5)), 0, 8);
+  float hl = uLayerStates[layerIdx].y;
+  if (hl < 0.05) {
+    discard;
+  }
   int shadeId = int(floor(vMeta.w + 0.5));
   float flag = vMeta.z;
   float ao = clamp(vSurface.x, 0.28, 1.0);
@@ -108,41 +166,49 @@ void main() {
   vec3 albedo = uCaseTop;
   float rough = uRoughness;
   float met = 0.02;
+  float bumpScale = 0.00016;
+  bool isBrushed = false;
 
   if (uUseTex > 0.5) {
     if (layerIdx == 8) {
-      if (shadeId == 9) { albedo = texCol; met = 0.52; rough = 0.30; }
-      else if (shadeId == 12) { albedo = texCol; }
-      else if (shadeId == 8) albedo = uCaseBottom;
-      else if (shadeId == 3) { albedo = vec3(0.75, 0.77, 0.82); met = 0.85; rough = 0.26; }
-      else { albedo = vec3(0.07, 0.08, 0.10); rough = 0.78; }
+      if (shadeId == 9) { albedo = texCol; met = 0.56; rough = 0.28; bumpScale = 0.00018; isBrushed = true; }
+      else if (shadeId == 12) { albedo = texCol; rough = clamp(rough + 0.04, 0.22, 0.9); bumpScale = 0.00024; }
+      else if (shadeId == 8) { albedo = uCaseBottom; bumpScale = 0.00024; }
+      else if (shadeId == 3) { albedo = vec3(0.78, 0.80, 0.84); met = 0.90; rough = 0.22; bumpScale = 0.00024; isBrushed = true; }
+      else { albedo = vec3(0.055, 0.062, 0.075); rough = 0.82; bumpScale = 0.00035; }
     } else if (layerIdx == 1) {
-      if (shadeId == 12) albedo = texCol;
-      else if (shadeId == 8) albedo = uCaseBottom;
-      else if (shadeId == 2) { albedo = uCaseAccent; rough = 0.24; }
-      else if (shadeId == 5) { albedo = uCaseBottom * 0.22; rough = 0.72; }
-      else albedo = uCaseTop;
+      if (shadeId == 12) { albedo = texCol; bumpScale = 0.00014; }
+      else if (shadeId == 13) { albedo = mix(uCaseBottom * 0.84, vec3(0.36, 0.39, 0.43), 0.16); rough = 0.56; bumpScale = 0.00095; }
+      else if (shadeId == 8) { albedo = uCaseBottom; bumpScale = 0.00024; }
+      else if (shadeId == 2) { albedo = uCaseAccent; rough = 0.20; bumpScale = 0.0; }
+      else if (shadeId == 5) { albedo = vec3(0.05, 0.055, 0.068); rough = 0.84; bumpScale = 0.00048; }
+      else { albedo = uCaseTop; bumpScale = 0.00024; }
     } else if (layerIdx == 3 || layerIdx == 4 || layerIdx == 5 || layerIdx == 7) {
-      if (shadeId == 11) { albedo = texCol; rough = 0.72; }
-      else if (shadeId == 6) { albedo = vec3(0.90, 0.91, 0.93); rough = 0.68; }
-      else if (shadeId == 5) { albedo = vec3(0.12, 0.13, 0.16); rough = 0.86; }
-      else { albedo = vec3(0.30, 0.33, 0.37); rough = 0.78; }
+      if (shadeId == 11) { albedo = texCol; rough = 0.72; bumpScale = 0.0004; }
+      else if (shadeId == 6) { albedo = vec3(0.90, 0.91, 0.93); rough = 0.78; bumpScale = 0.0011; }
+      else if (shadeId == 5) { albedo = vec3(0.11, 0.12, 0.15); rough = 0.88; bumpScale = 0.0012; }
+      else { albedo = vec3(0.28, 0.31, 0.35); rough = 0.80; bumpScale = 0.0007; }
     } else if (layerIdx == 6 && shadeId == 5) {
       albedo = vec3(0.08, 0.09, 0.11);
+      bumpScale = 0.0002;
     } else {
       albedo = texCol;
+      bumpScale = layerIdx == 0 ? 0.00019 : 0.00022;
     }
   } else {
-    if (shadeId == 3) { albedo = uStemColor; rough = 0.34; }
-    else if (shadeId == 4) albedo = uHousingColor;
-    else if (shadeId == 5) { albedo = vec3(0.12, 0.13, 0.16); rough = 0.86; }
-    else { albedo = vec3(0.88, 0.90, 0.92); rough = 0.72; }
+    if (shadeId == 14) { albedo = vec3(0.88, 0.93, 0.92); rough = 0.18; bumpScale = 0.00012; }
+    else if (shadeId == 3) { albedo = uStemColor; rough = 0.32; bumpScale = 0.00016; }
+    else if (shadeId == 4) { albedo = uHousingColor; rough = 0.42; bumpScale = 0.00032; }
+    else if (shadeId == 5) { albedo = vec3(0.09, 0.10, 0.12); rough = 0.84; bumpScale = 0.0004; }
+    else { albedo = vec3(0.88, 0.90, 0.92); rough = 0.68; bumpScale = 0.0003; }
   }
 
   if (flag > 2.5 && flag < 3.5 && shadeId != 9 && shadeId != 8) {
-    albedo = vec3(0.84, 0.69, 0.34);
-    met = 0.9;
-    rough = 0.24;
+    albedo = vec3(0.86, 0.71, 0.34);
+    met = 0.94;
+    rough = 0.20;
+    bumpScale = 0.00014;
+    isBrushed = true;
   }
 
   vec3 keyGlow = vec3(0.0);
@@ -159,6 +225,12 @@ void main() {
   }
 
   vec3 N = normalize(vWorldNormal);
+  if (bumpScale > 0.00001) {
+    float n0 = isBrushed ? brushedGrain(vLocalPos) : pbtGrain(vLocalPos);
+    rough = clamp(rough + (n0 - 0.5) * 0.12, 0.14, 0.95);
+    albedo *= 1.0 + (n0 - 0.5) * (isBrushed ? 0.055 : 0.032);
+    N = perturbNormal3(N, vLocalPos, bumpScale, isBrushed);
+  }
   vec3 V = normalize(cameraPosition - vWorldPos);
   float NdotV = max(dot(N, V), 0.001);
 
@@ -204,6 +276,11 @@ void main() {
   if (flag > 1.5 && flag < 2.5) {
     float ledPower = mix(1.4, 3.0, uIsDark);
     color = mix(vec3(0.28), keyGlow * ledPower, clamp(length(keyGlow) * 1.4, 0.0, 1.0));
+  } else if (shadeId == 14 && layerIdx == 2) {
+    float glowLen = clamp(length(keyGlow) * 1.45, 0.0, 1.0);
+    float diffPower = mix(1.35, 2.25, uIsDark);
+    color = mix(color * 1.05, keyGlow * diffPower + vec3(0.06) * glowLen, glowLen * 0.90);
+    color += vec3(0.10) * pow(max(0.00001, 1.0 - NdotV), 2.4) * mix(1.0, 0.65, uIsDark);
   } else if (layerIdx == 0 && keyIdx >= 0 && keyIdx < 82) {
     float skirtMask = pow(max(0.00001, 1.0 - ao), 1.35);
     float wallMask = 1.0 - max(0.0, N.y);
@@ -216,7 +293,6 @@ void main() {
 
   color += uIsDark * pow(max(0.00001, 1.0 - NdotV), 3.4) * 0.085 * ao * vec3(0.84, 0.90, 1.0);
 
-  float hl = uLayerStates[layerIdx].y;
   if (hl > 1.05) {
     color = color * 1.15 + vec3(0.18, 0.30, 0.42) * pow(max(0.00001, 1.0 - NdotV), 2.5) * 0.24;
   } else if (hl < 0.95) {
@@ -260,9 +336,19 @@ varying vec4 vMeta;
 
 void main() {
   int layerIdx = clamp(int(floor(vMeta.y + 0.5)), 0, 8);
+  float hl = uLayerStates[layerIdx].y;
+  if (hl < 0.05) {
+    discard;
+  }
   int kind = int(floor(vMeta.w + 0.5));
   float explode = uLayerStates[layerIdx].z;
   vec3 N = normalize(vWorldNormal);
+  if (bumpScale > 0.00001) {
+    float n0 = isBrushed ? brushedGrain(vLocalPos) : pbtGrain(vLocalPos);
+    rough = clamp(rough + (n0 - 0.5) * 0.12, 0.14, 0.95);
+    albedo *= 1.0 + (n0 - 0.5) * (isBrushed ? 0.055 : 0.032);
+    N = perturbNormal3(N, vLocalPos, bumpScale, isBrushed);
+  }
   vec3 V = normalize(cameraPosition - vWorldPos);
   float NdotV = max(abs(dot(N, V)), 0.001);
   float fresnel = 0.08 + 0.52 * pow(1.0 - NdotV, 3.2);
@@ -284,7 +370,6 @@ void main() {
 
   vec3 col = (tint * mix(0.92, 0.58, uIsDark) + vec3(spec)) * cavityDim + uDeskRgb * mix(0.06, 0.55, uIsDark);
   float alpha = clamp((baseAlpha + fresnel * 0.42 + spec * 0.32) * mix(0.18, 1.0, cavityReveal), 0.04, 0.78);
-  float hl = uLayerStates[layerIdx].y;
   if (hl > 1.05) { col *= 1.24; alpha = min(0.84, alpha + 0.14); }
   else if (hl < 0.95) { alpha *= max(0.28, hl); }
   gl_FragColor = vec4(col, alpha);

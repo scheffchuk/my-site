@@ -15,17 +15,18 @@ const BANK_URLS: Record<SwitchId, string> = {
 
 const BANK_GAIN: Record<SwitchId, number> = {
   "matcha-latte-v2": 0.94,
-  "cabbage-tofu-v2": 0.88,
+  "cabbage-tofu-v2": 0.92,
 };
 
-const SLOT_DURATION_SEC = 0.1;
-const PLAY_WINDOW_SEC = 0.095;
+const SLOT_DURATION_SEC = 0.18;
+const PLAY_WINDOW_SEC = 0.172;
 
 export class KeyboardAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
   private lowShelf: BiquadFilterNode | null = null;
+  private midPeak: BiquadFilterNode | null = null;
   private highCut: BiquadFilterNode | null = null;
   private rawBytes = new Map<SwitchId, Promise<ArrayBuffer>>();
   private decodedBuffers = new Map<SwitchId, AudioBuffer>();
@@ -103,12 +104,20 @@ export class KeyboardAudioEngine {
     const thock = Math.max(0, Math.min(1, this.config.thock));
     const isMatcha = this.config.switchType === "matcha-latte-v2";
     if (this.lowShelf) {
-      const shelfGain = (thock - 0.5) * 7.5 + (isMatcha ? 2.2 : -0.6);
+      const shelfGain = (thock - 0.5) * 6.0 + (isMatcha ? 2.4 : 0.6);
       this.lowShelf.gain.setTargetAtTime(shelfGain, now, 0.015);
     }
+    if (this.midPeak) {
+      const peakFreq = isMatcha ? 1050 : 1750;
+      const peakQ = isMatcha ? 1.15 : 1.35;
+      const peakGain = isMatcha ? 2.2 : 3.6;
+      this.midPeak.frequency.setTargetAtTime(peakFreq, now, 0.015);
+      this.midPeak.Q.setTargetAtTime(peakQ, now, 0.015);
+      this.midPeak.gain.setTargetAtTime(peakGain, now, 0.015);
+    }
     if (this.highCut) {
-      const minCut = isMatcha ? 2800 : 4200;
-      const maxCut = isMatcha ? 9500 : 14000;
+      const minCut = isMatcha ? 3400 : 6200;
+      const maxCut = isMatcha ? 10800 : 14800;
       const cutoff = maxCut - thock * (maxCut - minCut);
       this.highCut.frequency.setTargetAtTime(cutoff, now, 0.015);
     }
@@ -128,7 +137,13 @@ export class KeyboardAudioEngine {
 
       const lowShelf = ctx.createBiquadFilter();
       lowShelf.type = "lowshelf";
-      lowShelf.frequency.value = 340;
+      lowShelf.frequency.value = 320;
+
+      const midPeak = ctx.createBiquadFilter();
+      midPeak.type = "peaking";
+      midPeak.frequency.value = 1750;
+      midPeak.Q.value = 1.35;
+      midPeak.gain.value = 3.2;
 
       const highCut = ctx.createBiquadFilter();
       highCut.type = "lowpass";
@@ -145,7 +160,8 @@ export class KeyboardAudioEngine {
       analyser.smoothingTimeConstant = 0.48;
 
       master.connect(lowShelf);
-      lowShelf.connect(highCut);
+      lowShelf.connect(midPeak);
+      midPeak.connect(highCut);
       highCut.connect(compressor);
       compressor.connect(analyser);
       analyser.connect(ctx.destination);
@@ -153,6 +169,7 @@ export class KeyboardAudioEngine {
       this.ctx = ctx;
       this.masterGain = master;
       this.lowShelf = lowShelf;
+      this.midPeak = midPeak;
       this.highCut = highCut;
       this.analyser = analyser;
       this.syncToneFilters(ctx.currentTime);
@@ -190,11 +207,20 @@ export class KeyboardAudioEngine {
           : (hash + Math.floor(Math.random() * 3)) % 8;
 
     const sizePitch = isSpace ? 0.94 : isWide ? 0.97 : 1.0;
+    const rowPitch = (2.5 - key.row) * 0.008;
+    const releaseBoost = isRelease ? 1.09 : 1.0;
+    const switchPitch = switchId === "cabbage-tofu-v2" ? 1.04 : 0.98;
     const keySpread = ((hash % 19) - 9) * 0.0038;
-    const jitter = (Math.random() - 0.5) * 0.036;
+    const jitter = (Math.random() - 0.5) * 0.032;
     const rate = Math.max(
       0.6,
-      Math.min(1.5, (sizePitch + keySpread + jitter) * this.config.pitch),
+      Math.min(
+        1.5,
+        (sizePitch + rowPitch + keySpread + jitter) *
+          releaseBoost *
+          switchPitch *
+          this.config.pitch,
+      ),
     );
 
     const node = ctx.createBufferSource();
@@ -203,7 +229,7 @@ export class KeyboardAudioEngine {
 
     const gain = ctx.createGain();
     const baseAmp = BANK_GAIN[switchId];
-    const hitAmp = isRelease ? 0.42 : isSpace ? 1.08 : isWide ? 0.98 : 0.92;
+    const hitAmp = isRelease ? 0.38 : isSpace ? 1.08 : isWide ? 0.98 : 0.92;
     gain.gain.value = baseAmp * hitAmp * (0.94 + Math.random() * 0.11);
 
     const panner = ctx.createStereoPanner();
@@ -268,6 +294,7 @@ export class KeyboardAudioEngine {
       this.ctx = null;
       this.masterGain = null;
       this.lowShelf = null;
+      this.midPeak = null;
       this.highCut = null;
       this.analyser = null;
     }

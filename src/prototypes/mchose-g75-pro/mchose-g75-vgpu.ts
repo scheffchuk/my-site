@@ -283,7 +283,7 @@ export function mountKeyboardVgpu({
           mipmapFilter: "linear",
           addressModeU: "clamp-to-edge",
           addressModeV: "clamp-to-edge",
-          maxAnisotropy: 4,
+          maxAnisotropy: 8,
         });
 
         const raw = getKeyboardMeshes();

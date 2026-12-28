@@ -1,15 +1,12 @@
 Third-Party Audio Sample Licenses
 =================================
 
-The 32 kHz mono 16-slot WAV banks in this directory (`matcha-latte-v2.wav` and
-`cabbage-tofu-v2.wav`) are resampled stand-in linear mechanical switch packs
-compiled from the following MIT-licensed open-source repositories:
+The 32 kHz mono 16-slot (180 ms/slot) WAV banks in this directory
+(`matcha-latte-v2.wav` and `cabbage-tofu-v2.wav`) are resampled and
+EQ-voiced linear POM switch stand-in packs compiled from the following
+MIT-licensed open-source repository:
 
-1. button-sounds (leobog-reaper samples)
-   Source: https://github.com/joshwcomeau/button-sounds
-   Copyright (c) 2026-present Josh Comeau
-
-2. MechSim (creamy-generic pack, originating from Mechvibes community packs)
+1. MechSim (nk-cream pack, originating from Mechvibes community packs)
    Source: https://github.com/cjlangan/MechSim
    Copyright (c) 2025 Connor Langan
 

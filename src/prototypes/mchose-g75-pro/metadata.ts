@@ -5,7 +5,7 @@ export const metadata: PrototypeMetadata = {
   description: "3D mechanical keyboard & WebGPU anatomy",
   tags: ["3d", "webgpu", "vgpu"],
   createdAt: "2026-12-28",
-  updatedAt: "2026-12-28T12:45:00Z",
+  updatedAt: "2026-12-28T13:30:00Z",
   credits: [
     {
       name: "Keytone by 1weiho",
@@ -20,16 +20,10 @@ export const metadata: PrototypeMetadata = {
       note: "Dimensions (321.62 × 139.48 × 42.14 mm), 82-key 75% layout, 5-layer acoustic dampening stack, and Huano Matcha Latte V2 / KTT Cabbage Tofu V2 switch specs.",
     },
     {
-      name: "Josh Comeau (button-sounds)",
-      role: "MIT-licensed Leobog Reaper switch studio recordings",
-      url: "https://github.com/joshwcomeau/button-sounds",
-      note: "48 kHz studio key-down, key-up, modifier, and spacebar samples resampled into 32 kHz mono 16-slot WAV stand-in banks for Cabbage Tofu V2 and Matcha Latte V2 releases.",
-    },
-    {
       name: "MechSim (cjlangan / Mechvibes community)",
-      role: "MIT-licensed creamy linear switch sample pack",
+      role: "MIT-licensed POM linear switch sample recordings (nk-cream)",
       url: "https://github.com/cjlangan/MechSim",
-      note: "creamy-generic switch downstroke and spacebar samples resampled into 32 kHz mono 16-slot WAV stand-in banks for Matcha Latte V2.",
+      note: "Individual key-down, modifier, and spacebar POM linear switch samples resampled into 32 kHz mono 16-slot (180 ms/slot) WAV stand-in banks voiced for KTT Cabbage Tofu V2 (crisp marbly mahjong clack) and Huano Matcha Latte V2 (creamy muted thock).",
     },
   ],
 };

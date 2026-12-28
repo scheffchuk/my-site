@@ -54,6 +54,9 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
   let kind = i32(round(input.partInfo.w));
   let isDark = camera.env.x;
   let layerHighlight = layerStates[layerIdx].y;
+  if (layerHighlight < 0.05) {
+    discard;
+  }
   let explode = layerStates[layerIdx].z;
 
   let N = normalize(input.worldNormal);
