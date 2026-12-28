@@ -1,4 +1,4 @@
-import { BOARD_DIMS, SWITCHES } from "./data";
+import { BOARD_DIMS } from "./data";
 import type { KeyDef, SwitchId } from "./types";
 
 export interface AcousticConfig {
@@ -8,13 +8,31 @@ export interface AcousticConfig {
   pitch: number;
 }
 
+const BANK_URLS: Record<SwitchId, string> = {
+  "matcha-latte-v2": "/prototypes/mchose-g75-pro/audio/matcha-latte-v2.wav",
+  "cabbage-tofu-v2": "/prototypes/mchose-g75-pro/audio/cabbage-tofu-v2.wav",
+};
+
+const BANK_GAIN: Record<SwitchId, number> = {
+  "matcha-latte-v2": 0.94,
+  "cabbage-tofu-v2": 0.88,
+};
+
+const SLOT_DURATION_SEC = 0.1;
+const PLAY_WINDOW_SEC = 0.095;
+
 export class KeyboardAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
-  private noiseBuffer: AudioBuffer | null = null;
+  private lowShelf: BiquadFilterNode | null = null;
+  private highCut: BiquadFilterNode | null = null;
+  private rawBytes = new Map<SwitchId, Promise<ArrayBuffer>>();
+  private decodedBuffers = new Map<SwitchId, AudioBuffer>();
+  private decoding = new Map<SwitchId, Promise<AudioBuffer | null>>();
   private bins = new Uint8Array(128);
   private lastHitMs = 0;
+  private disposed = false;
   private config: AcousticConfig = {
     switchType: "matcha-latte-v2",
     volume: 0.76,
@@ -22,19 +40,81 @@ export class KeyboardAudioEngine {
     pitch: 1,
   };
 
+  constructor() {
+    if (typeof window !== "undefined") {
+      this.preload("matcha-latte-v2");
+      this.preload("cabbage-tofu-v2");
+    }
+  }
+
+  private preload(id: SwitchId): Promise<ArrayBuffer> {
+    const existing = this.rawBytes.get(id);
+    if (existing) return existing;
+    const req = fetch(BANK_URLS[id]).then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.arrayBuffer();
+    });
+    req.catch(() => {
+      this.rawBytes.delete(id);
+    });
+    this.rawBytes.set(id, req);
+    return req;
+  }
+
+  private ensureDecoded(
+    id: SwitchId,
+    ctx: AudioContext,
+  ): Promise<AudioBuffer | null> {
+    const ready = this.decodedBuffers.get(id);
+    if (ready) return Promise.resolve(ready);
+    const pending = this.decoding.get(id);
+    if (pending) return pending;
+
+    const job = this.preload(id)
+      .then((buf) => ctx.decodeAudioData(buf.slice(0)))
+      .then((decoded) => {
+        if (!this.disposed) {
+          this.decodedBuffers.set(id, decoded);
+        }
+        return decoded;
+      })
+      .catch(() => {
+        this.decoding.delete(id);
+        return null;
+      });
+    this.decoding.set(id, job);
+    return job;
+  }
+
   setConfig(next: AcousticConfig): void {
     this.config = next;
-    if (this.ctx && this.masterGain) {
-      this.masterGain.gain.setTargetAtTime(
-        next.volume,
-        this.ctx.currentTime,
-        0.01,
-      );
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      if (this.masterGain) {
+        this.masterGain.gain.setTargetAtTime(next.volume, now, 0.01);
+      }
+      this.syncToneFilters(now);
+      void this.ensureDecoded(next.switchType, this.ctx);
+    }
+  }
+
+  private syncToneFilters(now: number): void {
+    const thock = Math.max(0, Math.min(1, this.config.thock));
+    const isMatcha = this.config.switchType === "matcha-latte-v2";
+    if (this.lowShelf) {
+      const shelfGain = (thock - 0.5) * 7.5 + (isMatcha ? 2.2 : -0.6);
+      this.lowShelf.gain.setTargetAtTime(shelfGain, now, 0.015);
+    }
+    if (this.highCut) {
+      const minCut = isMatcha ? 2800 : 4200;
+      const maxCut = isMatcha ? 9500 : 14000;
+      const cutoff = maxCut - thock * (maxCut - minCut);
+      this.highCut.frequency.setTargetAtTime(cutoff, now, 0.015);
     }
   }
 
   private ensureContext(): AudioContext | null {
-    if (typeof window === "undefined") return null;
+    if (typeof window === "undefined" || this.disposed) return null;
     if (!this.ctx) {
       const AudioCtor =
         window.AudioContext ||
@@ -45,34 +125,38 @@ export class KeyboardAudioEngine {
       const master = ctx.createGain();
       master.gain.value = this.config.volume;
 
+      const lowShelf = ctx.createBiquadFilter();
+      lowShelf.type = "lowshelf";
+      lowShelf.frequency.value = 340;
+
+      const highCut = ctx.createBiquadFilter();
+      highCut.type = "lowpass";
+      highCut.Q.value = 0.65;
+
       const compressor = ctx.createDynamicsCompressor();
-      compressor.threshold.value = -10;
-      compressor.ratio.value = 5;
+      compressor.threshold.value = -9;
+      compressor.ratio.value = 5.5;
       compressor.attack.value = 0.002;
       compressor.release.value = 0.08;
 
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.52;
+      analyser.smoothingTimeConstant = 0.48;
 
-      master.connect(compressor);
+      master.connect(lowShelf);
+      lowShelf.connect(highCut);
+      highCut.connect(compressor);
       compressor.connect(analyser);
       analyser.connect(ctx.destination);
 
-      const len = Math.floor(ctx.sampleRate * 0.08);
-      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      let prev = 0;
-      for (let i = 0; i < len; i++) {
-        const white = Math.random() * 2 - 1;
-        prev = prev * 0.45 + white * 0.55;
-        data[i] = prev;
-      }
-
       this.ctx = ctx;
       this.masterGain = master;
+      this.lowShelf = lowShelf;
+      this.highCut = highCut;
       this.analyser = analyser;
-      this.noiseBuffer = buf;
+      this.syncToneFilters(ctx.currentTime);
+      void this.ensureDecoded("matcha-latte-v2", ctx);
+      void this.ensureDecoded("cabbage-tofu-v2", ctx);
     }
     if (this.ctx.state !== "running") {
       this.ctx.resume().catch(() => {});
@@ -80,123 +164,78 @@ export class KeyboardAudioEngine {
     return this.ctx;
   }
 
-  playKey(key: KeyDef, isRelease = false): void {
-    if (this.config.volume <= 0.005) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.masterGain || !this.noiseBuffer) return;
-
-    const now = ctx.currentTime;
-    const spec = SWITCHES[this.config.switchType];
-    const isSpace = key.code === "Space";
-    const isWide = key.widthU >= 1.75;
+  private triggerFromBuffer(
+    ctx: AudioContext,
+    buffer: AudioBuffer,
+    key: KeyDef,
+    isRelease: boolean,
+    switchId: SwitchId,
+  ): void {
+    if (!this.masterGain || this.disposed) return;
 
     let hash = 0;
     for (let i = 0; i < key.code.length; i++) {
       hash = (hash * 31 + key.code.charCodeAt(i)) >>> 0;
     }
-    const keySpread = ((hash % 17) - 8) * 0.006;
-    const jitter = (Math.random() - 0.5) * 0.032;
-    const sizePitch = isSpace ? 0.74 : isWide ? 0.88 : 1.0;
-    const pitchMul = sizePitch * (1 + keySpread + jitter) * this.config.pitch;
+
+    const isSpace = key.code === "Space";
+    const isWide = key.widthU >= 1.75;
+    const slot = isRelease
+      ? 8 + ((hash + Math.floor(Math.random() * 4)) % 4)
+      : isSpace
+        ? 14 + Math.floor(Math.random() * 2)
+        : isWide
+          ? 12 + (hash % 2)
+          : (hash + Math.floor(Math.random() * 3)) % 8;
+
+    const sizePitch = isSpace ? 0.94 : isWide ? 0.97 : 1.0;
+    const keySpread = ((hash % 19) - 9) * 0.0038;
+    const jitter = (Math.random() - 0.5) * 0.036;
+    const rate = Math.max(
+      0.6,
+      Math.min(1.5, (sizePitch + keySpread + jitter) * this.config.pitch),
+    );
+
+    const node = ctx.createBufferSource();
+    node.buffer = buffer;
+    node.playbackRate.value = rate;
+
+    const gain = ctx.createGain();
+    const baseAmp = BANK_GAIN[switchId];
+    const hitAmp = isRelease ? 0.42 : isSpace ? 1.08 : isWide ? 0.98 : 0.92;
+    gain.gain.value = baseAmp * hitAmp * (0.94 + Math.random() * 0.11);
 
     const panner = ctx.createStereoPanner();
     panner.pan.value = Math.max(
-      -0.72,
-      Math.min(0.72, (key.worldX / (BOARD_DIMS.widthWorld * 0.5)) * 0.65),
+      -0.75,
+      Math.min(0.75, (key.worldX / (BOARD_DIMS.widthWorld * 0.5)) * 0.68),
     );
+
+    node.connect(gain);
+    gain.connect(panner);
     panner.connect(this.masterGain);
 
-    const thockBias = 0.65 + this.config.thock * 0.7;
+    node.start(0, slot * SLOT_DURATION_SEC, PLAY_WINDOW_SEC);
+    this.lastHitMs = performance.now();
+  }
 
-    if (!isRelease) {
-      const bodyOsc = ctx.createOscillator();
-      const bodyGain = ctx.createGain();
-      bodyOsc.type = "triangle";
-      const baseHz =
-        spec.bodyFreqHz * pitchMul * (1.15 - this.config.thock * 0.3);
-      bodyOsc.frequency.setValueAtTime(baseHz * 1.85, now);
-      bodyOsc.frequency.exponentialRampToValueAtTime(
-        Math.max(65, baseHz * 0.62),
-        now + 0.042,
-      );
-      const bodyAmp = (isSpace ? 0.52 : isWide ? 0.42 : 0.34) * thockBias;
-      bodyGain.gain.setValueAtTime(0.0001, now);
-      bodyGain.gain.linearRampToValueAtTime(bodyAmp, now + 0.0025);
-      bodyGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.056);
-      bodyOsc.connect(bodyGain).connect(panner);
-      bodyOsc.start(now);
-      bodyOsc.stop(now + 0.06);
+  playKey(key: KeyDef, isRelease = false): void {
+    if (this.config.volume <= 0.005 || this.disposed) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
 
-      const marbleOsc = ctx.createOscillator();
-      const marbleGain = ctx.createGain();
-      marbleOsc.type = "sine";
-      const marbleHz =
-        (spec.warmth > 0.7 ? 740 : 1080) *
-        pitchMul *
-        (1.12 - this.config.thock * 0.22);
-      marbleOsc.frequency.setValueAtTime(marbleHz * 1.35, now);
-      marbleOsc.frequency.exponentialRampToValueAtTime(
-        marbleHz * 0.78,
-        now + 0.022,
-      );
-      marbleGain.gain.setValueAtTime(0.0001, now);
-      marbleGain.gain.linearRampToValueAtTime(
-        isSpace ? 0.22 : 0.18,
-        now + 0.0018,
-      );
-      marbleGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.028);
-      marbleOsc.connect(marbleGain).connect(panner);
-      marbleOsc.start(now);
-      marbleOsc.stop(now + 0.032);
-
-      const noise = ctx.createBufferSource();
-      noise.buffer = this.noiseBuffer;
-      const filter = ctx.createBiquadFilter();
-      filter.type = "bandpass";
-      filter.frequency.value =
-        spec.clickFreqHz * pitchMul * (1.18 - this.config.thock * 0.35);
-      filter.Q.value = spec.warmth > 0.7 ? 1.8 : 2.6;
-      const noiseGain = ctx.createGain();
-      const clickAmp = (isSpace ? 0.44 : 0.34) * (1.22 - spec.warmth * 0.25);
-      noiseGain.gain.setValueAtTime(0.0001, now);
-      noiseGain.gain.linearRampToValueAtTime(clickAmp, now + 0.0012);
-      noiseGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.024);
-      noise.connect(filter).connect(noiseGain).connect(panner);
-      noise.start(now);
-      noise.stop(now + 0.03);
-
-      if (key.stabilized) {
-        const stabNoise = ctx.createBufferSource();
-        stabNoise.buffer = this.noiseBuffer;
-        const stabFilter = ctx.createBiquadFilter();
-        stabFilter.type = "bandpass";
-        stabFilter.frequency.value = 3400 * pitchMul;
-        stabFilter.Q.value = 3.2;
-        const stabGain = ctx.createGain();
-        stabGain.gain.setValueAtTime(0.0001, now + 0.003);
-        stabGain.gain.linearRampToValueAtTime(0.075, now + 0.005);
-        stabGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.018);
-        stabNoise.connect(stabFilter).connect(stabGain).connect(panner);
-        stabNoise.start(now + 0.003);
-        stabNoise.stop(now + 0.022);
-      }
-    } else {
-      const noise = ctx.createBufferSource();
-      noise.buffer = this.noiseBuffer;
-      const filter = ctx.createBiquadFilter();
-      filter.type = "bandpass";
-      filter.frequency.value = spec.releaseFreqHz * pitchMul;
-      filter.Q.value = 2.4;
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(isSpace ? 0.14 : 0.1, now + 0.0015);
-      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.018);
-      noise.connect(filter).connect(gain).connect(panner);
-      noise.start(now);
-      noise.stop(now + 0.024);
+    const switchId = this.config.switchType;
+    const ready = this.decodedBuffers.get(switchId);
+    if (ready) {
+      this.triggerFromBuffer(ctx, ready, key, isRelease, switchId);
+      return;
     }
 
-    this.lastHitMs = performance.now();
+    void this.ensureDecoded(switchId, ctx).then((buf) => {
+      if (buf && !this.disposed && this.ctx === ctx) {
+        this.triggerFromBuffer(ctx, buf, key, isRelease, switchId);
+      }
+    });
   }
 
   sampleSpectrum(
@@ -204,7 +243,7 @@ export class KeyboardAudioEngine {
     baseWeights: readonly number[],
   ): boolean {
     const age = performance.now() - this.lastHitMs;
-    if (!this.analyser || age > 340) {
+    if (!this.analyser || age > 320) {
       for (let i = 0; i < outHeights.length; i++) {
         outHeights[i] = 4;
       }
@@ -215,18 +254,22 @@ export class KeyboardAudioEngine {
     for (let i = 0; i < outHeights.length; i++) {
       const binVal = this.bins[1 + i * 2] ?? 0;
       const weight = baseWeights[i] ?? 8;
-      outHeights[i] = Math.min(34, 4 + (binVal * 0.12 + weight * 0.36) * decay);
+      outHeights[i] = Math.min(34, 4 + (binVal * 0.15 + weight * 0.36) * decay);
     }
     return true;
   }
 
   dispose(): void {
+    this.disposed = true;
+    this.decodedBuffers.clear();
+    this.decoding.clear();
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;
       this.masterGain = null;
+      this.lowShelf = null;
+      this.highCut = null;
       this.analyser = null;
-      this.noiseBuffer = null;
     }
   }
 }

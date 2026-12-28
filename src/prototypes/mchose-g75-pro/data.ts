@@ -28,6 +28,30 @@ export const ATLAS_COLS = 16;
 export const ATLAS_ROWS = 8;
 
 export const COLORWAYS: Record<ColorwayId, ColorwayPalette> = {
+  "black-green": {
+    id: "black-green",
+    label: "Black Green",
+    swatch: "#89bb4d",
+    caseTop: "#1b1d20",
+    caseBottom: "#141619",
+    caseAccent: "#9fd04f",
+    sidePrinted: true,
+    gradientRows: true,
+    alphaRows: [
+      "#3a4a41",
+      "#4f6d4f",
+      "#6ea34e",
+      "#84bc52",
+      "#94cc52",
+      "#a0d454",
+    ],
+    mod: "#465c44",
+    accent: "#89bb4d",
+    space: "#b4e05a",
+    legendAlpha: "#e4f0dc",
+    legendMod: "#e4f0dc",
+    legendAccent: "#f0f7eb",
+  },
   "glacier-blue": {
     id: "glacier-blue",
     label: "Glacier Blue",
@@ -151,10 +175,6 @@ export const SWITCHES: Record<SwitchId, SwitchSpec> = {
     stemHex: "#ebf0df",
     housingHex: "#b7dba9",
     swatchHex: "#9bc98d",
-    bodyFreqHz: 295,
-    clickFreqHz: 1750,
-    releaseFreqHz: 2250,
-    warmth: 0.84,
   },
   "cabbage-tofu-v2": {
     id: "cabbage-tofu-v2",
@@ -164,10 +184,6 @@ export const SWITCHES: Record<SwitchId, SwitchSpec> = {
     stemHex: "#9ad6b0",
     housingHex: "#87cca4",
     swatchHex: "#7ec49c",
-    bodyFreqHz: 410,
-    clickFreqHz: 2450,
-    releaseFreqHz: 2950,
-    warmth: 0.52,
   },
 };
 
@@ -230,7 +246,7 @@ export const ANATOMY_LAYERS: readonly AnatomyLayerDef[] = [
     shortName: "Keycaps",
     thicknessMm: "1.5 mm PBT",
     spec: "82 Cherry-profile sculpted PBT double-shot caps with rounded shoulders and cylindrical R1–R4 dish.",
-    explodeUnits: 0.96,
+    explodeUnits: 1.22,
     badgeColor: "#6088c2",
   },
   {
@@ -240,7 +256,7 @@ export const ANATOMY_LAYERS: readonly AnatomyLayerDef[] = [
     shortName: "Top Frame",
     thicknessMm: "3.2 mm ABS",
     spec: "Unibody 75% upper frame with F-row cluster bridges, arrow blocker, and left tri-mode slider.",
-    explodeUnits: 0.69,
+    explodeUnits: 0.84,
     badgeColor: "#dfe3e8",
   },
   {
@@ -250,7 +266,7 @@ export const ANATOMY_LAYERS: readonly AnatomyLayerDef[] = [
     shortName: "Switches",
     thicknessMm: "15.2 mm",
     spec: "82 factory-lubed box-stem linear switches with light diffusers + 4 wire stabilizers.",
-    explodeUnits: 0.45,
+    explodeUnits: 0.46,
     badgeColor: "#9bc98d",
   },
   {
@@ -259,8 +275,8 @@ export const ANATOMY_LAYERS: readonly AnatomyLayerDef[] = [
     name: "PC Flex-Cut Plate",
     shortName: "PC Plate",
     thicknessMm: "1.5 mm PC",
-    spec: "Frosted polycarbonate plate with horizontal flex-cuts and 8 silicone leaf-spring gasket tabs.",
-    explodeUnits: 0.24,
+    spec: "Frosted polycarbonate plate with 82 switch cutouts and 8 silicone leaf-spring gasket socks.",
+    explodeUnits: 0.16,
     badgeColor: "#c9dceb",
   },
   {
@@ -270,7 +286,7 @@ export const ANATOMY_LAYERS: readonly AnatomyLayerDef[] = [
     shortName: "Plate Foam",
     thicknessMm: "3.5 mm Poron",
     spec: "Die-cut micro-cellular sandwich foam between plate and PCB absorbing switch ping.",
-    explodeUnits: 0.06,
+    explodeUnits: -0.06,
     badgeColor: "#eef0f3",
   },
   {
@@ -280,7 +296,7 @@ export const ANATOMY_LAYERS: readonly AnatomyLayerDef[] = [
     shortName: "IXPE + PET",
     thicknessMm: "0.8 mm dual",
     spec: "IXPE switch pad paired with translucent PET acoustic membrane for creamy HiFi resonance.",
-    explodeUnits: -0.1,
+    explodeUnits: -0.24,
     badgeColor: "#d9e3ec",
   },
   {
@@ -290,7 +306,7 @@ export const ANATOMY_LAYERS: readonly AnatomyLayerDef[] = [
     shortName: "Flex-Cut PCB",
     thicknessMm: "1.2 mm FR-4",
     spec: "White per-key flex-cut hot-swap PCB with 82 south-facing RGB SMD LEDs and 3/5-pin sockets.",
-    explodeUnits: -0.29,
+    explodeUnits: -0.44,
     badgeColor: "#e5e9ee",
   },
   {
@@ -300,7 +316,7 @@ export const ANATOMY_LAYERS: readonly AnatomyLayerDef[] = [
     shortName: "Case Dampening",
     thicknessMm: "4.0 mm dual",
     spec: "Poron case foam over a molded bottom silicone dampening pad to eliminate hollowness.",
-    explodeUnits: -0.5,
+    explodeUnits: -0.66,
     badgeColor: "#4f555e",
   },
   {
@@ -309,8 +325,8 @@ export const ANATOMY_LAYERS: readonly AnatomyLayerDef[] = [
     name: "Lower Shell & 8000mAh Cells",
     shortName: "Shell & Battery",
     thicknessMm: "8000 mAh",
-    spec: "6° rounded unibody lower case with dual 4000mAh Li-Po packs, rear USB-C, magnetic 2.4GHz bay, and flip feet.",
-    explodeUnits: -0.76,
+    spec: "6.2° sculpted wedge lower shell with dual 4000mAh Li-Po packs, recessed rear USB-C, and magnetic 2.4GHz bay.",
+    explodeUnits: -0.94,
     badgeColor: "#9ca5b2",
   },
 ];
@@ -352,9 +368,9 @@ export const VIEW_PRESETS: Record<
   },
   anatomy: {
     yaw: -0.44,
-    pitch: 0.5,
-    distance: 7.55,
-    targetY: 0.04,
+    pitch: 0.56,
+    distance: 7.65,
+    targetY: 0.1,
     targetExplode: 1,
     label: "Anatomy",
   },
@@ -1210,6 +1226,7 @@ export function getKeyLegendHex(key: KeyDef, palette: ColorwayPalette): string {
 
 export function parseColorwayId(value: unknown): ColorwayId {
   if (
+    value === "black-green" ||
     value === "glacier-blue" ||
     value === "white-yellow" ||
     value === "white-pink" ||

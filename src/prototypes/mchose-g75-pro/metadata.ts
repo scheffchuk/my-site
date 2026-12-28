@@ -5,7 +5,7 @@ export const metadata: PrototypeMetadata = {
   description: "3D mechanical keyboard & WebGPU anatomy",
   tags: ["3d", "webgpu", "vgpu"],
   createdAt: "2026-12-28",
-  updatedAt: "2026-12-28T11:40:00Z",
+  updatedAt: "2026-12-28T12:30:00Z",
   credits: [
     {
       name: "Keytone by 1weiho",
@@ -17,7 +17,13 @@ export const metadata: PrototypeMetadata = {
       name: "MCHOSE",
       role: "G75 Pro 75% leaf-spring gasket hardware reference",
       url: "https://www.mchose.store",
-      note: "Dimensions (321.62 × 139.48 × 42.14 mm), 82-key 75% layout, 5-layer acoustic dampening stack, and Matcha Latte V2 / Cabbage Tofu V2 switch specs.",
+      note: "Dimensions (321.62 × 139.48 × 42.14 mm), 82-key 75% layout, 5-layer acoustic dampening stack, and Huano Matcha Latte V2 / KTT Cabbage Tofu V2 switch specs.",
+    },
+    {
+      name: "Josh Comeau (button-sounds) & MechSim",
+      role: "MIT-licensed studio mechanical switch recordings",
+      url: "https://github.com/cjlangan/MechSim",
+      note: "48kHz studio-recorded gasket-mounted linear switch press, release, modifier, and spacebar samples packaged into low-latency 16-slot WAV banks.",
     },
   ],
 };

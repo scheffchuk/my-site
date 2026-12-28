@@ -1,4 +1,5 @@
 export type ColorwayId =
+  | "black-green"
   | "glacier-blue"
   | "white-yellow"
   | "white-pink"
@@ -78,10 +79,6 @@ export interface SwitchSpec {
   readonly stemHex: string;
   readonly housingHex: string;
   readonly swatchHex: string;
-  readonly bodyFreqHz: number;
-  readonly clickFreqHz: number;
-  readonly releaseFreqHz: number;
-  readonly warmth: number;
 }
 
 export interface KeyboardKnobs {

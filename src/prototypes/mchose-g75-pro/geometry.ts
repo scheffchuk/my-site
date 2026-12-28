@@ -33,6 +33,19 @@ export const KEYCAP_ROW_HEIGHTS = [
 ] as const;
 const KEYCAP_ROW_TILTS = [0.11, 0.1, 0.042, -0.03, -0.092, -0.1] as const;
 
+const TAN_TYPING_ANGLE = Math.tan(BOARD_DIMS.typingAngleRad);
+const DESK_WORLD_Y = -0.042;
+const DESK_LOCAL_OFFSET = DESK_WORLD_Y / Math.cos(BOARD_DIMS.typingAngleRad);
+
+function deskLocalY(z: number): number {
+  return DESK_LOCAL_OFFSET + z * TAN_TYPING_ANGLE;
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
 interface LoftRing {
   readonly y: number;
   readonly insetX: number;
@@ -41,6 +54,42 @@ interface LoftRing {
   readonly ao: number;
   readonly dishWeight: number;
   readonly topMask: number;
+}
+
+function sampleRoundedRectPoints(
+  rx: number,
+  rz: number,
+  rad: number,
+  cornerSteps: number,
+  edgeDivs: number,
+): [number, number][] {
+  const r = Math.max(0.001, Math.min(rx - 0.0005, rz - 0.0005, rad));
+  const pts: [number, number][] = [];
+  const cornerCenters: readonly [number, number, number][] = [
+    [rx - r, -(rz - r), -Math.PI * 0.5],
+    [rx - r, rz - r, 0],
+    [-(rx - r), rz - r, Math.PI * 0.5],
+    [-(rx - r), -(rz - r), Math.PI],
+  ];
+
+  for (let c = 0; c < 4; c++) {
+    const [ccx, ccz, startAng] = cornerCenters[c];
+    for (let s = 0; s <= cornerSteps; s++) {
+      const ang = startAng + (s / cornerSteps) * (Math.PI * 0.5);
+      pts.push([ccx + Math.cos(ang) * r, ccz + Math.sin(ang) * r]);
+    }
+    const [ncx, ncz, nStart] = cornerCenters[(c + 1) % 4];
+    const endAng = startAng + Math.PI * 0.5;
+    const ax = ccx + Math.cos(endAng) * r;
+    const az = ccz + Math.sin(endAng) * r;
+    const bx = ncx + Math.cos(nStart) * r;
+    const bz = ncz + Math.sin(nStart) * r;
+    for (let e = 1; e < edgeDivs; e++) {
+      const t = e / edgeDivs;
+      pts.push([ax + (bx - ax) * t, az + (bz - az) * t]);
+    }
+  }
+  return pts;
 }
 
 class MeshBuilder {
@@ -381,40 +430,6 @@ class MeshBuilder {
     const hd = d * 0.5;
     const ringVerts: number[][] = [];
 
-    const sampleRingPoints = (
-      rx: number,
-      rz: number,
-      rad: number,
-    ): [number, number][] => {
-      const r = Math.max(0.001, Math.min(rx - 0.0005, rz - 0.0005, rad));
-      const pts: [number, number][] = [];
-      const cornerCenters: readonly [number, number, number][] = [
-        [rx - r, -(rz - r), -Math.PI * 0.5],
-        [rx - r, rz - r, 0],
-        [-(rx - r), rz - r, Math.PI * 0.5],
-        [-(rx - r), -(rz - r), Math.PI],
-      ];
-
-      for (let c = 0; c < 4; c++) {
-        const [ccx, ccz, startAng] = cornerCenters[c];
-        for (let s = 0; s <= cornerSteps; s++) {
-          const ang = startAng + (s / cornerSteps) * (Math.PI * 0.5);
-          pts.push([ccx + Math.cos(ang) * r, ccz + Math.sin(ang) * r]);
-        }
-        const [ncx, ncz, nStart] = cornerCenters[(c + 1) % 4];
-        const endAng = startAng + Math.PI * 0.5;
-        const ax = ccx + Math.cos(endAng) * r;
-        const az = ccz + Math.sin(endAng) * r;
-        const bx = ncx + Math.cos(nStart) * r;
-        const bz = ncz + Math.sin(nStart) * r;
-        for (let e = 1; e < edgeDivs; e++) {
-          const t = e / edgeDivs;
-          pts.push([ax + (bx - ax) * t, az + (bz - az) * t]);
-        }
-      }
-      return pts;
-    };
-
     const startVertId = this.verts.length / VERTEX_FLOATS;
     const startIdxLen = this.idx.length;
 
@@ -422,7 +437,13 @@ class MeshBuilder {
       const ring = rings[rIdx];
       const rx = Math.max(0.004, hw - ring.insetX);
       const rz = Math.max(0.004, hd - ring.insetZ);
-      const pts = sampleRingPoints(rx, rz, ring.radius);
+      const pts = sampleRoundedRectPoints(
+        rx,
+        rz,
+        ring.radius,
+        cornerSteps,
+        edgeDivs,
+      );
       const ids: number[] = [];
 
       for (let i = 0; i < pts.length; i++) {
@@ -608,48 +629,288 @@ class MeshBuilder {
     }
   }
 
-  private computeSmoothNormals(startVertId: number, startIdxLen: number): void {
-    const endVertId = this.verts.length / VERTEX_FLOATS;
-    const count = endVertId - startVertId;
-    const accum = new Float32Array(count * 3);
+  addSculptedWedgeShell(params: {
+    outerW: number;
+    outerD: number;
+    innerW: number;
+    innerD: number;
+    cavityFloorY: number;
+    cavityTopY: number;
+    outerRadius: number;
+    layerId: number;
+    shadeId: number;
+  }): void {
+    const {
+      outerW,
+      outerD,
+      innerW,
+      innerD,
+      cavityFloorY,
+      cavityTopY,
+      outerRadius,
+      layerId,
+      shadeId,
+    } = params;
 
-    for (let t = startIdxLen; t < this.idx.length; t += 3) {
-      const ia = this.idx[t];
-      const ib = this.idx[t + 1];
-      const ic = this.idx[t + 2];
-      const oa = ia * VERTEX_FLOATS;
-      const ob = ib * VERTEX_FLOATS;
-      const oc = ic * VERTEX_FLOATS;
-      const ax = this.verts[oa];
-      const ay = this.verts[oa + 1];
-      const az = this.verts[oa + 2];
-      const ux = this.verts[ob] - ax;
-      const uy = this.verts[ob + 1] - ay;
-      const uz = this.verts[ob + 2] - az;
-      const vx = this.verts[oc] - ax;
-      const vy = this.verts[oc + 1] - ay;
-      const vz = this.verts[oc + 2] - az;
-      const nx = uy * vz - uz * vy;
-      const ny = uz * vx - ux * vz;
-      const nz = ux * vy - uy * vx;
+    const steps = 4;
+    const edgeDivs = 6;
+    const hw = outerW * 0.5;
+    const hd = outerD * 0.5;
+    const ihw = innerW * 0.5;
+    const ihd = innerD * 0.5;
 
-      for (const vid of [ia, ib, ic]) {
-        const local = (vid - startVertId) * 3;
-        accum[local] += nx;
-        accum[local + 1] += ny;
-        accum[local + 2] += nz;
+    const ringSpecs: {
+      inset: number;
+      rad: number;
+      yFn: (z: number) => number;
+      ao: number;
+    }[] = [
+      {
+        inset: 0.036,
+        rad: outerRadius - 0.014,
+        yFn: (z) => deskLocalY(z),
+        ao: 0.54,
+      },
+      {
+        inset: 0.022,
+        rad: outerRadius - 0.008,
+        yFn: (z) => deskLocalY(z) + 0.014,
+        ao: 0.72,
+      },
+      {
+        inset: 0.018,
+        rad: outerRadius - 0.006,
+        yFn: (z) => {
+          const step = smoothstep(-0.28, -0.14, z);
+          return deskLocalY(z) + 0.018 + step * 0.026;
+        },
+        ao: 0.78,
+      },
+      {
+        inset: 0,
+        rad: outerRadius,
+        yFn: (z) => {
+          const step = smoothstep(-0.28, -0.14, z);
+          return deskLocalY(z) + 0.026 + step * 0.03;
+        },
+        ao: 0.88,
+      },
+      {
+        inset: 0,
+        rad: outerRadius,
+        yFn: () => cavityTopY - 0.004,
+        ao: 0.96,
+      },
+      {
+        inset: 0.004,
+        rad: outerRadius - 0.003,
+        yFn: () => cavityTopY,
+        ao: 0.99,
+      },
+    ];
+
+    const startVertId = this.verts.length / VERTEX_FLOATS;
+    const startIdxLen = this.idx.length;
+    const outerRings: number[][] = [];
+
+    for (const spec of ringSpecs) {
+      const pts = sampleRoundedRectPoints(
+        hw - spec.inset,
+        hd - spec.inset,
+        spec.rad,
+        steps,
+        edgeDivs,
+      );
+      const ids: number[] = [];
+      for (const [px, pz] of pts) {
+        ids.push(
+          this.addVertex(
+            px,
+            spec.yFn(pz),
+            pz,
+            0,
+            1,
+            0,
+            px / outerW + 0.5,
+            pz / outerD + 0.5,
+            -1,
+            layerId,
+            0,
+            shadeId,
+            spec.ao,
+            0,
+            0,
+          ),
+        );
+      }
+      outerRings.push(ids);
+    }
+
+    const n = outerRings[0].length;
+    for (let r = 0; r < outerRings.length - 1; r++) {
+      const a = outerRings[r];
+      const b = outerRings[r + 1];
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        this.addQuad(a[i], b[i], b[j], a[j]);
       }
     }
 
-    for (let i = 0; i < count; i++) {
-      const nx = accum[i * 3];
-      const ny = accum[i * 3 + 1];
-      const nz = accum[i * 3 + 2];
-      const len = Math.hypot(nx, ny, nz) || 1;
-      const off = (startVertId + i) * VERTEX_FLOATS;
-      this.verts[off + 3] = nx / len;
-      this.verts[off + 4] = ny / len;
-      this.verts[off + 5] = nz / len;
+    const innerTopPts = sampleRoundedRectPoints(
+      ihw,
+      ihd,
+      0.02,
+      steps,
+      edgeDivs,
+    );
+    const innerTopRing: number[] = [];
+    const innerBotRing: number[] = [];
+    for (const [px, pz] of innerTopPts) {
+      innerTopRing.push(
+        this.addVertex(
+          px,
+          cavityTopY,
+          pz,
+          0,
+          1,
+          0,
+          px / outerW + 0.5,
+          pz / outerD + 0.5,
+          -1,
+          layerId,
+          0,
+          shadeId,
+          0.95,
+          1,
+          0,
+        ),
+      );
+      innerBotRing.push(
+        this.addVertex(
+          px,
+          cavityFloorY,
+          pz,
+          0,
+          1,
+          0,
+          px / outerW + 0.5,
+          pz / outerD + 0.5,
+          -1,
+          layerId,
+          0,
+          shadeId,
+          0.62,
+          0,
+          0,
+        ),
+      );
+    }
+
+    const topRim = outerRings[outerRings.length - 1];
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      this.addQuad(topRim[i], innerTopRing[i], innerTopRing[j], topRim[j]);
+      this.addQuad(
+        innerTopRing[i],
+        innerBotRing[i],
+        innerBotRing[j],
+        innerTopRing[j],
+      );
+    }
+
+    this.computeSmoothNormals(startVertId, startIdxLen);
+
+    const floorIds: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const off = innerBotRing[i] * VERTEX_FLOATS;
+      floorIds.push(
+        this.addVertex(
+          this.verts[off],
+          cavityFloorY,
+          this.verts[off + 2],
+          0,
+          1,
+          0,
+          this.verts[off + 6],
+          this.verts[off + 7],
+          -1,
+          layerId,
+          0,
+          shadeId,
+          0.68,
+          1,
+          0,
+        ),
+      );
+    }
+    const floorCenter = this.addVertex(
+      0,
+      cavityFloorY,
+      0,
+      0,
+      1,
+      0,
+      0.5,
+      0.5,
+      -1,
+      layerId,
+      0,
+      shadeId,
+      0.72,
+      1,
+      0,
+    );
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      this.addTri(floorIds[j], floorIds[i], floorCenter);
+    }
+
+    const botSrc = outerRings[0];
+    const deskNormalY = -Math.cos(BOARD_DIMS.typingAngleRad);
+    const deskNormalZ = Math.sin(BOARD_DIMS.typingAngleRad);
+    const botIds: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const off = botSrc[i] * VERTEX_FLOATS;
+      botIds.push(
+        this.addVertex(
+          this.verts[off],
+          this.verts[off + 1],
+          this.verts[off + 2],
+          0,
+          deskNormalY,
+          deskNormalZ,
+          this.verts[off + 6],
+          this.verts[off + 7],
+          -1,
+          layerId,
+          0,
+          shadeId,
+          0.48,
+          0,
+          0,
+        ),
+      );
+    }
+    const botCenter = this.addVertex(
+      0,
+      deskLocalY(0),
+      0,
+      0,
+      deskNormalY,
+      deskNormalZ,
+      0.5,
+      0.5,
+      -1,
+      layerId,
+      0,
+      shadeId,
+      0.48,
+      0,
+      0,
+    );
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      this.addTri(botIds[i], botIds[j], botCenter);
     }
   }
 
@@ -681,50 +942,23 @@ class MeshBuilder {
     } = params;
 
     const steps = 6;
-    const outerPts = (inset: number, rad: number): [number, number][] => {
-      const rx = outerW * 0.5 - inset;
-      const rz = outerD * 0.5 - inset;
-      const r = Math.max(0.005, Math.min(rx - 0.002, rz - 0.002, rad));
-      const pts: [number, number][] = [];
-      const corners: readonly [number, number, number][] = [
-        [rx - r, -(rz - r), -Math.PI * 0.5],
-        [rx - r, rz - r, 0],
-        [-(rx - r), rz - r, Math.PI * 0.5],
-        [-(rx - r), -(rz - r), Math.PI],
-      ];
-      for (let c = 0; c < 4; c++) {
-        const [ccx, ccz, start] = corners[c];
-        for (let s = 0; s <= steps; s++) {
-          const ang = start + (s / steps) * (Math.PI * 0.5);
-          pts.push([ccx + Math.cos(ang) * r, ccz + Math.sin(ang) * r]);
-        }
-      }
-      return pts;
-    };
+    const outerPts = (inset: number, rad: number): [number, number][] =>
+      sampleRoundedRectPoints(
+        outerW * 0.5 - inset,
+        outerD * 0.5 - inset,
+        rad,
+        steps,
+        1,
+      );
 
-    const innerPts = (inset: number, rad: number): [number, number][] => {
-      const rx = innerW * 0.5 + inset;
-      const rz = innerD * 0.5 + inset;
-      const r = Math.max(0.004, Math.min(rx - 0.002, rz - 0.002, rad));
-      const pts: [number, number][] = [];
-      const corners: readonly [number, number, number][] = [
-        [rx - r, -(rz - r), -Math.PI * 0.5],
-        [rx - r, rz - r, 0],
-        [-(rx - r), rz - r, Math.PI * 0.5],
-        [-(rx - r), -(rz - r), Math.PI],
-      ];
-      for (let c = 0; c < 4; c++) {
-        const [ccx, ccz, start] = corners[c];
-        for (let s = 0; s <= steps; s++) {
-          const ang = start + (s / steps) * (Math.PI * 0.5);
-          pts.push([
-            innerOffsetX + ccx + Math.cos(ang) * r,
-            ccz + Math.sin(ang) * r,
-          ]);
-        }
-      }
-      return pts;
-    };
+    const innerPts = (inset: number, rad: number): [number, number][] =>
+      sampleRoundedRectPoints(
+        innerW * 0.5 + inset,
+        innerD * 0.5 + inset,
+        rad,
+        steps,
+        1,
+      ).map(([x, z]) => [x + innerOffsetX, z]);
 
     const profile: {
       pts: [number, number][];
@@ -732,9 +966,9 @@ class MeshBuilder {
       ao: number;
       topMask: number;
     }[] = [
-      { pts: innerPts(0, 0.018), y: yBot, ao: 0.42, topMask: 0 },
-      { pts: innerPts(0, 0.018), y: yTop - bevel * 0.8, ao: 0.72, topMask: 0 },
-      { pts: innerPts(bevel * 0.7, 0.022), y: yTop, ao: 0.96, topMask: 1 },
+      { pts: innerPts(0, 0.016), y: yBot, ao: 0.42, topMask: 0 },
+      { pts: innerPts(0, 0.016), y: yTop - bevel * 0.75, ao: 0.72, topMask: 0 },
+      { pts: innerPts(bevel * 0.65, 0.02), y: yTop, ao: 0.96, topMask: 1 },
       {
         pts: outerPts(bevel, outerRadius - bevel * 0.5),
         y: yTop,
@@ -749,20 +983,20 @@ class MeshBuilder {
       },
       {
         pts: outerPts(0, outerRadius),
-        y: yTop - bevel * 1.1,
+        y: yTop - bevel * 1.05,
         ao: 0.94,
         topMask: 0,
       },
       {
         pts: outerPts(0, outerRadius),
-        y: yBot + bevel * 0.3,
-        ao: 0.84,
+        y: yBot + bevel * 0.2,
+        ao: 0.9,
         topMask: 0,
       },
       {
-        pts: outerPts(bevel * 0.4, outerRadius - bevel * 0.2),
+        pts: outerPts(bevel * 0.3, outerRadius - bevel * 0.15),
         y: yBot,
-        ao: 0.76,
+        ao: 0.82,
         topMask: 0,
       },
     ];
@@ -816,6 +1050,51 @@ class MeshBuilder {
     }
 
     this.computeSmoothNormals(startVertId, startIdxLen);
+  }
+
+  private computeSmoothNormals(startVertId: number, startIdxLen: number): void {
+    const endVertId = this.verts.length / VERTEX_FLOATS;
+    const count = endVertId - startVertId;
+    const accum = new Float32Array(count * 3);
+
+    for (let t = startIdxLen; t < this.idx.length; t += 3) {
+      const ia = this.idx[t];
+      const ib = this.idx[t + 1];
+      const ic = this.idx[t + 2];
+      const oa = ia * VERTEX_FLOATS;
+      const ob = ib * VERTEX_FLOATS;
+      const oc = ic * VERTEX_FLOATS;
+      const ax = this.verts[oa];
+      const ay = this.verts[oa + 1];
+      const az = this.verts[oa + 2];
+      const ux = this.verts[ob] - ax;
+      const uy = this.verts[ob + 1] - ay;
+      const uz = this.verts[ob + 2] - az;
+      const vx = this.verts[oc] - ax;
+      const vy = this.verts[oc + 1] - ay;
+      const vz = this.verts[oc + 2] - az;
+      const nx = uy * vz - uz * vy;
+      const ny = uz * vx - ux * vz;
+      const nz = ux * vy - uy * vx;
+
+      for (const vid of [ia, ib, ic]) {
+        const local = (vid - startVertId) * 3;
+        accum[local] += nx;
+        accum[local + 1] += ny;
+        accum[local + 2] += nz;
+      }
+    }
+
+    for (let i = 0; i < count; i++) {
+      const nx = accum[i * 3];
+      const ny = accum[i * 3 + 1];
+      const nz = accum[i * 3 + 2];
+      const len = Math.hypot(nx, ny, nz) || 1;
+      const off = (startVertId + i) * VERTEX_FLOATS;
+      this.verts[off + 3] = nx / len;
+      this.verts[off + 4] = ny / len;
+      this.verts[off + 5] = nz / len;
+    }
   }
 
   build(): RawMesh {
@@ -952,8 +1231,8 @@ function buildTopFrame(builder: MeshBuilder): void {
     innerOffsetX: 0.018,
     yBot,
     yTop,
-    outerRadius: 0.044,
-    bevel: 0.011,
+    outerRadius: 0.036,
+    bevel: 0.009,
     layerId: 1,
     shadeId: 0,
   });
@@ -964,8 +1243,8 @@ function buildTopFrame(builder: MeshBuilder): void {
   const divH = yTop - yBot - 0.005;
 
   const addBeveledBridge = (cx: number, cz: number, w: number, d: number) => {
-    const b = 0.006;
-    const rad = Math.min(0.008, w * 0.3, d * 0.3);
+    const b = 0.005;
+    const rad = Math.min(0.007, w * 0.3, d * 0.3);
     builder.addRoundedLoft({
       cx,
       cz,
@@ -1044,39 +1323,101 @@ function buildTopFrame(builder: MeshBuilder): void {
   );
 
   const leftEdgeX = -outerW * 0.5;
+  const sliderCenterZ = gridTop + 1.38 * UNIT_WORLD;
+  const sliderLenZ = 0.295;
+
   builder.addBox(
-    leftEdgeX - 0.004,
+    leftEdgeX + 0.005,
     yTop - 0.036,
-    gridTop + 1.65 * UNIT_WORLD,
-    0.018,
-    0.022,
-    0.072,
+    sliderCenterZ,
+    0.016,
+    0.058,
+    sliderLenZ,
+    -1,
+    1,
+    0,
+    5,
+    [0, 0, 1, 1],
+    0.36,
+    0.58,
+  );
+
+  builder.addFlatQuad(
+    [leftEdgeX + 0.006, yTop + 0.0022, sliderCenterZ - sliderLenZ * 0.5],
+    [leftEdgeX + 0.006, yTop + 0.0022, sliderCenterZ + sliderLenZ * 0.5],
+    [leftEdgeX + 0.048, yTop + 0.0022, sliderCenterZ + sliderLenZ * 0.5],
+    [leftEdgeX + 0.048, yTop + 0.0022, sliderCenterZ - sliderLenZ * 0.5],
+    [0.515, 0.515],
+    [0.515, 0.985],
+    [0.985, 0.985],
+    [0.985, 0.515],
+    -1,
+    1,
+    0,
+    12,
+    0.98,
+    0.98,
+    0.98,
+    0.98,
+    1,
+  );
+
+  const thumbZ = sliderCenterZ - 0.01;
+  builder.addBox(
+    leftEdgeX + 0.001,
+    yTop - 0.036,
+    thumbZ,
+    0.014,
+    0.048,
+    0.115,
     -1,
     1,
     4,
-    5,
+    8,
+    [0, 0, 1, 1],
+    0.58,
+    0.88,
   );
-  for (const pipZ of [1.28, 1.65, 2.02]) {
+  for (let r = -3; r <= 3; r++) {
     builder.addBox(
-      leftEdgeX + 0.034,
-      yTop + 0.0005,
-      gridTop + pipZ * UNIT_WORLD,
-      0.016,
-      0.002,
-      0.007,
+      leftEdgeX - 0.0065,
+      yTop - 0.036,
+      thumbZ + r * 0.013,
+      0.0035,
+      0.044,
+      0.0045,
       -1,
       1,
-      0,
-      7,
+      4,
+      8,
+      [0, 0, 1, 1],
+      0.52,
+      0.92,
     );
   }
+
   builder.addBox(
-    leftEdgeX + 0.034,
-    yTop + 0.0008,
+    leftEdgeX + 0.036,
+    yTop + 0.0005,
     gridTop + 3.45 * UNIT_WORLD,
-    0.009,
+    0.014,
     0.0025,
-    0.042,
+    0.038,
+    -1,
+    1,
+    0,
+    5,
+    [0, 0, 1, 1],
+    0.48,
+    0.72,
+  );
+  builder.addBox(
+    leftEdgeX + 0.036,
+    yTop + 0.0014,
+    gridTop + 3.45 * UNIT_WORLD,
+    0.007,
+    0.002,
+    0.026,
     -1,
     1,
     0,
@@ -1089,110 +1430,340 @@ function buildSwitchesAndStabs(
   translucentBuilder: MeshBuilder,
 ): void {
   const swBaseY = 0.128;
+
   for (const key of KEYS_82) {
     const cx = key.worldX;
     const cz = key.worldZ;
 
+    opaqueBuilder.addRoundedLoft({
+      cx,
+      cz,
+      baseY: swBaseY - 0.004,
+      w: 0.138,
+      d: 0.138,
+      rings: [
+        {
+          y: 0,
+          insetX: 0.008,
+          insetZ: 0.008,
+          radius: 0.012,
+          ao: 0.52,
+          dishWeight: 0,
+          topMask: 0,
+        },
+        {
+          y: 0.022,
+          insetX: 0.005,
+          insetZ: 0.005,
+          radius: 0.011,
+          ao: 0.72,
+          dishWeight: 0,
+          topMask: 0,
+        },
+        {
+          y: 0.026,
+          insetX: 0,
+          insetZ: 0,
+          radius: 0.01,
+          ao: 0.88,
+          dishWeight: 0,
+          topMask: 0.5,
+        },
+        {
+          y: 0.038,
+          insetX: 0.001,
+          insetZ: 0.001,
+          radius: 0.01,
+          ao: 0.94,
+          dishWeight: 0,
+          topMask: 1,
+        },
+      ],
+      cornerSteps: 1,
+      edgeDivs: 1,
+      dish: 0,
+      tilt: 0,
+      keyIndex: key.index,
+      layerId: 2,
+      flag: 0,
+      shadeId: 4,
+      uvRect: [0, 0, 1, 1],
+      capTop: true,
+      capBottom: true,
+    });
+
     opaqueBuilder.addBox(
       cx,
-      swBaseY + 0.018,
+      swBaseY - 0.016,
       cz,
-      0.128,
-      0.036,
-      0.128,
+      0.032,
+      0.026,
+      0.032,
       key.index,
       2,
       0,
       4,
       [0, 0, 1, 1],
       0.55,
-      0.92,
+      0.78,
     );
     opaqueBuilder.addBox(
-      cx - 0.032,
-      swBaseY - 0.014,
-      cz - 0.02,
-      0.011,
-      0.028,
-      0.008,
+      cx - 0.044,
+      swBaseY - 0.013,
+      cz,
+      0.012,
+      0.02,
+      0.012,
+      key.index,
+      2,
+      0,
+      4,
+      [0, 0, 1, 1],
+      0.55,
+      0.78,
+    );
+    opaqueBuilder.addBox(
+      cx + 0.044,
+      swBaseY - 0.013,
+      cz,
+      0.012,
+      0.02,
+      0.012,
+      key.index,
+      2,
+      0,
+      4,
+      [0, 0, 1, 1],
+      0.55,
+      0.78,
+    );
+
+    opaqueBuilder.addBox(
+      cx - 0.028,
+      swBaseY - 0.018,
+      cz - 0.026,
+      0.009,
+      0.03,
+      0.006,
       key.index,
       2,
       3,
       3,
     );
     opaqueBuilder.addBox(
-      cx + 0.03,
-      swBaseY - 0.014,
-      cz + 0.018,
-      0.011,
-      0.028,
-      0.008,
+      cx + 0.028,
+      swBaseY - 0.018,
+      cz - 0.014,
+      0.009,
+      0.03,
+      0.006,
       key.index,
       2,
       3,
       3,
     );
 
-    translucentBuilder.addBox(
+    translucentBuilder.addRoundedLoft({
       cx,
-      swBaseY + 0.052,
       cz,
-      0.118,
-      0.036,
-      0.118,
-      key.index,
-      2,
-      0,
-      1,
-    );
+      baseY: swBaseY + 0.034,
+      w: 0.136,
+      d: 0.136,
+      rings: [
+        {
+          y: 0,
+          insetX: 0,
+          insetZ: 0,
+          radius: 0.01,
+          ao: 0.78,
+          dishWeight: 0,
+          topMask: 0,
+        },
+        {
+          y: 0.01,
+          insetX: 0.005,
+          insetZ: 0.005,
+          radius: 0.01,
+          ao: 0.86,
+          dishWeight: 0,
+          topMask: 0,
+        },
+        {
+          y: 0.038,
+          insetX: 0.021,
+          insetZ: 0.026,
+          radius: 0.009,
+          ao: 0.96,
+          dishWeight: 0,
+          topMask: 0.6,
+        },
+        {
+          y: 0.044,
+          insetX: 0.025,
+          insetZ: 0.029,
+          radius: 0.008,
+          ao: 1.0,
+          dishWeight: 0,
+          topMask: 1,
+        },
+      ],
+      cornerSteps: 1,
+      edgeDivs: 1,
+      dish: 0,
+      tilt: 0,
+      keyIndex: key.index,
+      layerId: 2,
+      flag: 0,
+      shadeId: 1,
+      uvRect: [0, 0, 1, 1],
+      capTop: true,
+      capBottom: false,
+    });
+
+    for (const sx of [-0.064, 0.064]) {
+      for (const sz of [-0.036, 0.036]) {
+        opaqueBuilder.addBox(
+          cx + sx,
+          swBaseY + 0.032,
+          cz + sz,
+          0.01,
+          0.032,
+          0.016,
+          key.index,
+          2,
+          0,
+          4,
+          [0, 0, 1, 1],
+          0.62,
+          0.9,
+        );
+      }
+    }
+
     translucentBuilder.addBox(
       cx,
-      swBaseY + 0.048,
-      cz + 0.048,
-      0.046,
-      0.028,
-      0.024,
+      swBaseY + 0.056,
+      cz + 0.047,
+      0.048,
+      0.026,
+      0.022,
       key.index,
       2,
       0,
       3,
     );
 
+    const stemBaseY = swBaseY + 0.078;
+    const boxHalf = 0.025;
+    const boxWall = 0.007;
+    const boxH = 0.034;
+
     opaqueBuilder.addBox(
       cx,
-      swBaseY + 0.084,
-      cz,
-      0.048,
-      0.038,
-      0.048,
+      stemBaseY + boxH * 0.5,
+      cz - boxHalf,
+      boxHalf * 2 + boxWall,
+      boxH,
+      boxWall,
       key.index,
       2,
       1,
       3,
+      [0, 0, 1, 1],
+      0.78,
+      1.0,
     );
     opaqueBuilder.addBox(
       cx,
-      swBaseY + 0.106,
-      cz,
-      0.044,
-      0.018,
-      0.012,
+      stemBaseY + boxH * 0.5,
+      cz + boxHalf,
+      boxHalf * 2 + boxWall,
+      boxH,
+      boxWall,
       key.index,
       2,
       1,
       3,
+      [0, 0, 1, 1],
+      0.78,
+      1.0,
+    );
+    opaqueBuilder.addBox(
+      cx - boxHalf,
+      stemBaseY + boxH * 0.5,
+      cz,
+      boxWall,
+      boxH,
+      boxHalf * 2 - boxWall,
+      key.index,
+      2,
+      1,
+      3,
+      [0, 0, 1, 1],
+      0.78,
+      1.0,
+    );
+    opaqueBuilder.addBox(
+      cx + boxHalf,
+      stemBaseY + boxH * 0.5,
+      cz,
+      boxWall,
+      boxH,
+      boxHalf * 2 - boxWall,
+      key.index,
+      2,
+      1,
+      3,
+      [0, 0, 1, 1],
+      0.78,
+      1.0,
+    );
+
+    opaqueBuilder.addBox(
+      cx,
+      stemBaseY + boxH * 0.24,
+      cz,
+      boxHalf * 1.85,
+      boxH * 0.45,
+      boxHalf * 1.85,
+      key.index,
+      2,
+      1,
+      5,
+      [0, 0, 1, 1],
+      0.38,
+      0.52,
+    );
+
+    opaqueBuilder.addBox(
+      cx,
+      stemBaseY + boxH * 0.56,
+      cz,
+      0.04,
+      boxH * 1.06,
+      0.0105,
+      key.index,
+      2,
+      1,
+      3,
+      [0, 0, 1, 1],
+      0.84,
+      1.0,
     );
     opaqueBuilder.addBox(
       cx,
-      swBaseY + 0.106,
+      stemBaseY + boxH * 0.56,
       cz,
-      0.012,
-      0.018,
-      0.044,
+      0.0105,
+      boxH * 1.06,
+      0.04,
       key.index,
       2,
       1,
       3,
+      [0, 0, 1, 1],
+      0.84,
+      1.0,
     );
 
     if (key.stabilized) {
@@ -1201,40 +1772,227 @@ function buildSwitchesAndStabs(
         const sx = cx + side * span;
         opaqueBuilder.addBox(
           sx,
-          swBaseY + 0.034,
+          swBaseY + 0.022,
           cz,
-          0.048,
-          0.068,
-          0.105,
+          0.056,
+          0.044,
+          0.118,
+          key.index,
+          2,
+          0,
+          6,
+          [0, 0, 1, 1],
+          0.62,
+          0.92,
+        );
+        opaqueBuilder.addBox(
+          sx,
+          swBaseY + 0.056,
+          cz + 0.004,
+          0.042,
+          0.032,
+          0.072,
+          key.index,
+          2,
+          0,
+          6,
+          [0, 0, 1, 1],
+          0.72,
+          0.96,
+        );
+        opaqueBuilder.addBox(
+          sx,
+          swBaseY + 0.074,
+          cz + 0.004,
+          0.028,
+          0.012,
+          0.044,
           key.index,
           2,
           0,
           5,
+          [0, 0, 1, 1],
+          0.42,
+          0.6,
         );
         opaqueBuilder.addBox(
           sx,
-          swBaseY + 0.082,
-          cz,
-          0.024,
-          0.036,
-          0.024,
+          stemBaseY + 0.016,
+          cz + 0.004,
+          0.034,
+          0.03,
+          0.01,
           key.index,
           2,
           1,
           3,
         );
+        opaqueBuilder.addBox(
+          sx,
+          stemBaseY + 0.016,
+          cz + 0.004,
+          0.01,
+          0.03,
+          0.034,
+          key.index,
+          2,
+          1,
+          3,
+        );
+        opaqueBuilder.addBox(
+          sx,
+          swBaseY + 0.022,
+          cz - 0.042,
+          0.012,
+          0.012,
+          0.06,
+          key.index,
+          2,
+          3,
+          3,
+        );
       }
       opaqueBuilder.addBox(
         cx,
-        swBaseY + 0.028,
-        cz - 0.046,
-        span * 2,
+        swBaseY + 0.022,
+        cz - 0.068,
+        span * 2 + 0.014,
         0.012,
         0.012,
         key.index,
         2,
         3,
         3,
+      );
+    }
+  }
+}
+
+function addPunchedPlateGrid(
+  builder: MeshBuilder,
+  y: number,
+  thickness: number,
+  plateW: number,
+  plateD: number,
+  layerId: number,
+  shadeId: number,
+): void {
+  const left = 0.012 - plateW * 0.5;
+  const right = 0.012 + plateW * 0.5;
+  const top = -plateD * 0.5;
+  const bottom = plateD * 0.5;
+
+  builder.addBox(
+    0.012,
+    y,
+    top + 0.022,
+    plateW,
+    thickness,
+    0.044,
+    -1,
+    layerId,
+    0,
+    shadeId,
+  );
+  builder.addBox(
+    0.012,
+    y,
+    bottom - 0.022,
+    plateW,
+    thickness,
+    0.044,
+    -1,
+    layerId,
+    0,
+    shadeId,
+  );
+  builder.addBox(
+    left + 0.024,
+    y,
+    0,
+    0.048,
+    thickness,
+    plateD - 0.088,
+    -1,
+    layerId,
+    0,
+    shadeId,
+  );
+  builder.addBox(
+    right - 0.024,
+    y,
+    0,
+    0.048,
+    thickness,
+    plateD - 0.088,
+    -1,
+    layerId,
+    0,
+    shadeId,
+  );
+
+  const gridTop = -BOARD_DIMS.gridDepthU * 0.5 * UNIT_WORLD;
+  const rowCenterYs = [0.5, 1.72, 2.72, 3.72, 4.72, 5.72].map(
+    (u) => gridTop + u * UNIT_WORLD,
+  );
+  const holeHalf = 0.072;
+
+  for (let r = 0; r < rowCenterYs.length - 1; r++) {
+    const z0 = rowCenterYs[r] + holeHalf;
+    const z1 = rowCenterYs[r + 1] - holeHalf;
+    if (z1 - z0 > 0.008) {
+      builder.addBox(
+        0.012,
+        y,
+        (z0 + z1) * 0.5,
+        plateW - 0.09,
+        thickness,
+        z1 - z0,
+        -1,
+        layerId,
+        0,
+        shadeId,
+      );
+    }
+  }
+
+  for (let r = 0; r < 6; r++) {
+    const rowKeys = KEYS_82.filter((k) => k.row === r).sort(
+      (a, b) => a.worldX - b.worldX,
+    );
+    const cz = rowCenterYs[r];
+    let cursorX = left + 0.048;
+    for (const key of rowKeys) {
+      const holeLeft = key.worldX - holeHalf;
+      const holeRight = key.worldX + holeHalf;
+      if (holeLeft - cursorX > 0.008) {
+        builder.addBox(
+          (cursorX + holeLeft) * 0.5,
+          y,
+          cz,
+          holeLeft - cursorX,
+          thickness,
+          holeHalf * 2,
+          -1,
+          layerId,
+          0,
+          shadeId,
+        );
+      }
+      cursorX = Math.max(cursorX, holeRight);
+    }
+    if (right - 0.048 - cursorX > 0.008) {
+      builder.addBox(
+        (cursorX + right - 0.048) * 0.5,
+        y,
+        cz,
+        right - 0.048 - cursorX,
+        thickness,
+        holeHalf * 2,
+        -1,
+        layerId,
+        0,
+        shadeId,
       );
     }
   }
@@ -1247,76 +2005,69 @@ function buildPcPlateAndGaskets(
   const plateW = BOARD_DIMS.widthWorld - 0.14;
   const plateD = BOARD_DIMS.depthWorld - 0.14;
   const plateY = 0.128;
-  const thickness = 0.014;
 
-  const stripCount = 6;
-  const stripDepth = (plateD - 0.048) / stripCount;
-  for (let i = 0; i < stripCount; i++) {
-    const z = -plateD * 0.5 + stripDepth * (i + 0.5) + i * 0.0085;
-    translucentBuilder.addBox(
-      0.012,
-      plateY,
-      z,
-      plateW,
-      thickness,
-      stripDepth - 0.004,
-      -1,
-      3,
-      0,
-      2,
-    );
-  }
-  translucentBuilder.addBox(
-    -plateW * 0.5 + 0.045,
-    plateY,
-    0,
-    0.07,
-    thickness,
-    plateD,
-    -1,
-    3,
-    0,
-    2,
-  );
-  translucentBuilder.addBox(
-    plateW * 0.5 - 0.02,
-    plateY,
-    0,
-    0.07,
-    thickness,
-    plateD,
-    -1,
-    3,
-    0,
-    2,
-  );
+  addPunchedPlateGrid(translucentBuilder, plateY, 0.014, plateW, plateD, 3, 2);
 
   const gasketXs = [-1.14, -0.38, 0.38, 1.14];
   for (const gx of gasketXs) {
-    opaqueBuilder.addBox(
-      gx,
-      plateY,
-      -plateD * 0.5 - 0.024,
-      0.16,
-      0.024,
-      0.052,
-      -1,
-      3,
-      4,
-      6,
-    );
-    opaqueBuilder.addBox(
-      gx,
-      plateY,
-      plateD * 0.5 + 0.024,
-      0.16,
-      0.024,
-      0.052,
-      -1,
-      3,
-      4,
-      6,
-    );
+    for (const gz of [-plateD * 0.5 - 0.024, plateD * 0.5 + 0.024]) {
+      opaqueBuilder.addRoundedLoft({
+        cx: gx,
+        cz: gz,
+        baseY: plateY - 0.013,
+        w: 0.168,
+        d: 0.056,
+        rings: [
+          {
+            y: 0,
+            insetX: 0.006,
+            insetZ: 0.005,
+            radius: 0.012,
+            ao: 0.72,
+            dishWeight: 0,
+            topMask: 0,
+          },
+          {
+            y: 0.007,
+            insetX: 0,
+            insetZ: 0,
+            radius: 0.014,
+            ao: 0.88,
+            dishWeight: 0,
+            topMask: 0,
+          },
+          {
+            y: 0.02,
+            insetX: 0,
+            insetZ: 0,
+            radius: 0.014,
+            ao: 0.96,
+            dishWeight: 0,
+            topMask: 0.5,
+          },
+          {
+            y: 0.026,
+            insetX: 0.006,
+            insetZ: 0.005,
+            radius: 0.012,
+            ao: 1.0,
+            dishWeight: 0,
+            topMask: 1,
+          },
+        ],
+        cornerSteps: 2,
+        edgeDivs: 1,
+        dish: 0,
+        tilt: 0,
+        keyIndex: -1,
+        layerId: 3,
+        flag: 4,
+        shadeId: 6,
+        uvRect: [0, 0, 1, 1],
+        capTop: true,
+        capBottom: true,
+      });
+    }
   }
 }
 
@@ -1324,14 +2075,14 @@ function buildAcousticFoams(
   opaqueBuilder: MeshBuilder,
   translucentBuilder: MeshBuilder,
 ): void {
-  const innerW = BOARD_DIMS.widthWorld - 0.15;
-  const innerD = BOARD_DIMS.depthWorld - 0.15;
+  const innerW = BOARD_DIMS.widthWorld - 0.16;
+  const innerD = BOARD_DIMS.depthWorld - 0.16;
 
-  opaqueBuilder.addBox(0.012, 0.112, 0, innerW, 0.02, innerD, -1, 4, 0, 10);
+  addPunchedPlateGrid(opaqueBuilder, 0.11, 0.02, innerW, innerD, 4, 6);
 
   opaqueBuilder.addBox(
     0.012,
-    0.094,
+    0.092,
     0,
     innerW - 0.02,
     0.007,
@@ -1339,11 +2090,12 @@ function buildAcousticFoams(
     -1,
     5,
     0,
-    6,
+    11,
+    [0, 0, 1, 1],
   );
   translucentBuilder.addBox(
     0.012,
-    0.086,
+    0.084,
     0,
     innerW - 0.01,
     0.005,
@@ -1383,8 +2135,8 @@ function buildAcousticFoams(
       i * 0.25,
       0.048,
       0,
-      0.034,
-      0.007,
+      0.032,
+      0.008,
       innerD - 0.12,
       -1,
       7,
@@ -1395,9 +2147,9 @@ function buildAcousticFoams(
 }
 
 function buildPcbAndLeds(pcbBuilder: MeshBuilder): void {
-  const pcbW = BOARD_DIMS.widthWorld - 0.15;
-  const pcbD = BOARD_DIMS.depthWorld - 0.15;
-  const pcbY = 0.074;
+  const pcbW = BOARD_DIMS.widthWorld - 0.16;
+  const pcbD = BOARD_DIMS.depthWorld - 0.16;
+  const pcbY = 0.072;
   const pcbThickness = 0.013;
 
   pcbBuilder.addBox(
@@ -1418,11 +2170,11 @@ function buildPcbAndLeds(pcbBuilder: MeshBuilder): void {
     const ledZ = key.worldZ + 0.046;
     pcbBuilder.addBox(
       key.worldX,
-      pcbY + pcbThickness * 0.5 + 0.006,
+      pcbY + pcbThickness * 0.5 + 0.005,
       ledZ,
-      0.036,
-      0.012,
-      0.024,
+      0.034,
+      0.01,
+      0.022,
       key.index,
       6,
       2,
@@ -1430,10 +2182,10 @@ function buildPcbAndLeds(pcbBuilder: MeshBuilder): void {
     );
     pcbBuilder.addBox(
       key.worldX,
-      pcbY - pcbThickness * 0.5 - 0.006,
-      key.worldZ - 0.012,
-      0.072,
-      0.012,
+      pcbY - pcbThickness * 0.5 - 0.007,
+      key.worldZ - 0.014,
+      0.076,
+      0.014,
       0.036,
       key.index,
       6,
@@ -1446,76 +2198,25 @@ function buildPcbAndLeds(pcbBuilder: MeshBuilder): void {
 function buildBottomShellAndBattery(builder: MeshBuilder): void {
   const outerW = BOARD_DIMS.widthWorld;
   const outerD = BOARD_DIMS.depthWorld;
-  const baseY = 0.0;
-  const floorH = 0.032;
+  const cavityFloorY = 0.032;
   const cavityTopY = 0.132;
 
-  builder.addRoundedLoft({
-    cx: 0,
-    cz: 0,
-    baseY,
-    w: outerW,
-    d: outerD,
-    rings: [
-      {
-        y: 0,
-        insetX: 0.032,
-        insetZ: 0.032,
-        radius: 0.03,
-        ao: 0.56,
-        dishWeight: 0,
-        topMask: 0,
-      },
-      {
-        y: 0.012,
-        insetX: 0.01,
-        insetZ: 0.01,
-        radius: 0.04,
-        ao: 0.76,
-        dishWeight: 0,
-        topMask: 0,
-      },
-      {
-        y: floorH,
-        insetX: 0,
-        insetZ: 0,
-        radius: 0.044,
-        ao: 0.9,
-        dishWeight: 0,
-        topMask: 1,
-      },
-    ],
-    cornerSteps: 5,
-    edgeDivs: 2,
-    dish: 0,
-    tilt: 0,
-    keyIndex: -1,
-    layerId: 8,
-    flag: 0,
-    shadeId: 8,
-    uvRect: [0, 0, 1, 1],
-    capTop: true,
-    capBottom: true,
-  });
-
-  builder.addRoundedFrameBand({
+  builder.addSculptedWedgeShell({
     outerW,
     outerD,
     innerW: outerW - 0.14,
     innerD: outerD - 0.14,
-    innerOffsetX: 0,
-    yBot: floorH,
-    yTop: cavityTopY,
-    outerRadius: 0.044,
-    bevel: 0.004,
+    cavityFloorY,
+    cavityTopY,
+    outerRadius: 0.036,
     layerId: 8,
     shadeId: 8,
   });
 
-  const cellW = 1.2;
-  const cellD = 0.68;
-  const cellH = 0.048;
-  const cellY = baseY + floorH + cellH * 0.5 + 0.004;
+  const cellW = 1.22;
+  const cellD = 0.72;
+  const cellH = 0.046;
+  const cellY = cavityFloorY + cellH * 0.5 + 0.004;
   builder.addBox(
     -0.68,
     cellY,
@@ -1527,7 +2228,7 @@ function buildBottomShellAndBattery(builder: MeshBuilder): void {
     8,
     3,
     9,
-    [0.05, 0.1, 0.48, 0.9],
+    [0.02, 0.04, 0.48, 0.48],
   );
   builder.addBox(
     0.68,
@@ -1540,71 +2241,141 @@ function buildBottomShellAndBattery(builder: MeshBuilder): void {
     8,
     3,
     9,
-    [0.52, 0.1, 0.95, 0.9],
+    [0.52, 0.04, 0.98, 0.48],
   );
 
-  builder.addBox(
-    0.0,
-    cavityTopY - 0.035,
-    -outerD * 0.5 - 0.004,
-    0.11,
-    0.036,
-    0.02,
+  builder.addBox(0, cellY + 0.006, -0.14, 0.18, 0.012, 0.014, -1, 8, 0, 5);
+
+  const rearZ = -outerD * 0.5;
+  const rearBotY = deskLocalY(rearZ);
+  const rearMidY = (rearBotY + cavityTopY) * 0.5 + 0.014;
+
+  const badgeX = 1.24;
+  const badgeW = 0.36;
+  const badgeH = 0.148;
+  builder.addFlatQuad(
+    [badgeX + badgeW * 0.5, rearMidY - badgeH * 0.5, rearZ - 0.003],
+    [badgeX - badgeW * 0.5, rearMidY - badgeH * 0.5, rearZ - 0.003],
+    [badgeX - badgeW * 0.5, rearMidY + badgeH * 0.5, rearZ - 0.003],
+    [badgeX + badgeW * 0.5, rearMidY + badgeH * 0.5, rearZ - 0.003],
+    [0.015, 0.74],
+    [0.488, 0.74],
+    [0.488, 0.515],
+    [0.015, 0.515],
     -1,
     8,
-    3,
-    3,
-  );
-  builder.addBox(
-    1.05,
-    cavityTopY - 0.034,
-    -outerD * 0.5 - 0.004,
-    0.24,
-    0.042,
-    0.022,
-    -1,
-    8,
-    3,
-    8,
+    0,
+    12,
+    0.96,
+    0.96,
+    0.96,
+    0.96,
+    0,
   );
 
-  for (const fx of [-1.26, 1.26]) {
-    builder.addBox(
-      fx,
-      baseY - 0.012,
-      -outerD * 0.5 + 0.22,
-      0.26,
-      0.024,
-      0.12,
+  const addRearPill = (
+    cx: number,
+    cy: number,
+    zFace: number,
+    depth: number,
+    w: number,
+    h: number,
+    radius: number,
+    shadeId: number,
+    ao: number,
+  ) => {
+    const pts = sampleRoundedRectPoints(
+      w * 0.5,
+      h * 0.5,
+      Math.min(radius, w * 0.48, h * 0.48),
+      4,
+      1,
+    );
+    const n = pts.length;
+    const frontIds: number[] = [];
+    const backIds: number[] = [];
+    for (const [px, py] of pts) {
+      frontIds.push(
+        builder.addVertex(
+          cx + px,
+          cy + py,
+          zFace,
+          0,
+          0,
+          -1,
+          0.5,
+          0.5,
+          -1,
+          8,
+          0,
+          shadeId,
+          ao,
+          0,
+          0,
+        ),
+      );
+      backIds.push(
+        builder.addVertex(
+          cx + px,
+          cy + py,
+          zFace + depth,
+          0,
+          0,
+          -1,
+          0.5,
+          0.5,
+          -1,
+          8,
+          0,
+          shadeId,
+          ao * 0.85,
+          0,
+          0,
+        ),
+      );
+    }
+    const centerFront = builder.addVertex(
+      cx,
+      cy,
+      zFace,
+      0,
+      0,
+      -1,
+      0.5,
+      0.5,
       -1,
       8,
-      4,
-      5,
+      0,
+      shadeId,
+      ao,
+      0,
+      0,
     );
-    builder.addBox(
-      fx,
-      baseY - 0.008,
-      outerD * 0.5 - 0.16,
-      0.22,
-      0.016,
-      0.09,
-      -1,
-      8,
-      4,
-      5,
-    );
-  }
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      builder.addTri(centerFront, frontIds[j], frontIds[i]);
+      builder.addQuad(frontIds[i], frontIds[j], backIds[j], backIds[i]);
+    }
+  };
+
+  const usbX = 0.28;
+  const usbY = rearMidY - 0.018;
+  addRearPill(usbX, usbY, rearZ - 0.0022, 0.012, 0.148, 0.064, 0.022, 5, 0.42);
+  addRearPill(usbX, usbY, rearZ - 0.0038, 0.008, 0.102, 0.036, 0.016, 3, 0.88);
+  addRearPill(usbX, usbY, rearZ - 0.0052, 0.006, 0.088, 0.024, 0.011, 5, 0.25);
+  addRearPill(usbX, usbY, rearZ - 0.0062, 0.004, 0.064, 0.007, 0.003, 3, 0.65);
 }
 
 function buildShadowPlane(builder: MeshBuilder): void {
-  const halfW = BOARD_DIMS.widthWorld * 0.95;
-  const halfD = BOARD_DIMS.depthWorld * 1.22;
-  const y = -0.02;
+  const halfW = BOARD_DIMS.widthWorld * 0.96;
+  const halfD = BOARD_DIMS.depthWorld * 1.24;
+  const yBack = deskLocalY(-halfD) - 0.004;
+  const yFront = deskLocalY(halfD) - 0.004;
   builder.addFlatQuad(
-    [-halfW, y, -halfD],
-    [-halfW, y, halfD],
-    [halfW, y, halfD],
-    [halfW, y, -halfD],
+    [-halfW, yBack, -halfD],
+    [-halfW, yFront, halfD],
+    [halfW, yFront, halfD],
+    [halfW, yBack, -halfD],
     [0, 0],
     [0, 1],
     [1, 1],

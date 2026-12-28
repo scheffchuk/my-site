@@ -110,16 +110,28 @@ void main() {
   float met = 0.02;
 
   if (uUseTex > 0.5) {
-    if (layerIdx == 8 && shadeId != 9) {
-      if (shadeId == 8) albedo = uCaseBottom;
+    if (layerIdx == 8) {
+      if (shadeId == 9) { albedo = texCol; met = 0.52; rough = 0.30; }
+      else if (shadeId == 12) { albedo = texCol; }
+      else if (shadeId == 8) albedo = uCaseBottom;
       else if (shadeId == 2) albedo = uCaseAccent;
       else if (shadeId == 3) { albedo = vec3(0.75, 0.77, 0.82); met = 0.85; rough = 0.26; }
-      else { albedo = vec3(0.12, 0.13, 0.15); rough = 0.82; }
+      else { albedo = vec3(0.07, 0.08, 0.10); rough = 0.78; }
+    } else if (layerIdx == 1) {
+      if (shadeId == 12) albedo = texCol;
+      else if (shadeId == 8) albedo = uCaseBottom;
+      else if (shadeId == 2) { albedo = uCaseAccent; rough = 0.24; }
+      else if (shadeId == 5) { albedo = uCaseBottom * 0.22; rough = 0.72; }
+      else albedo = uCaseTop;
+    } else if (layerIdx == 3 || layerIdx == 4 || layerIdx == 5 || layerIdx == 7) {
+      if (shadeId == 11) { albedo = texCol; rough = 0.72; }
+      else if (shadeId == 6) { albedo = vec3(0.90, 0.91, 0.93); rough = 0.68; }
+      else if (shadeId == 5) { albedo = vec3(0.12, 0.13, 0.16); rough = 0.86; }
+      else { albedo = vec3(0.30, 0.33, 0.37); rough = 0.78; }
     } else if (layerIdx == 6 && shadeId == 5) {
       albedo = vec3(0.08, 0.09, 0.11);
     } else {
       albedo = texCol;
-      if (layerIdx == 8 && shadeId == 9) { met = 0.52; rough = 0.30; }
     }
   } else {
     if (shadeId == 0) albedo = uCaseTop;
@@ -130,7 +142,6 @@ void main() {
     else if (shadeId == 6) { albedo = vec3(0.88, 0.90, 0.92); rough = 0.72; }
     else if (shadeId == 7) { albedo = vec3(0.34, 0.37, 0.41); rough = 0.78; }
     else if (shadeId == 8) albedo = uCaseBottom;
-    else if (shadeId == 10) { albedo = vec3(0.90, 0.91, 0.93); rough = 0.86; }
   }
 
   if (flag > 2.5 && flag < 3.5 && shadeId != 9 && shadeId != 8) {
@@ -202,10 +213,10 @@ void main() {
     float skirtMask = pow(max(0.00001, 1.0 - ao), 1.35);
     float wallMask = 1.0 - max(0.0, N.y);
     float southBias = clamp(dot(N, vec3(0.0, -0.25, 0.92)) * 0.55 + 0.45, 0.0, 1.0);
-    float lightModeGlow = mix(0.08, 1.65, uDarkKeyset);
+    float lightModeGlow = mix(0.08, 0.48, uDarkKeyset);
     float glowBoost = mix(lightModeGlow, 1.95, uIsDark);
     vec3 halo = keyGlow * (skirtMask * 0.88 + wallMask * 0.12) * (0.45 + southBias * 0.55) * glowBoost;
-    color += mix(halo, halo + vec3(0.08) * length(halo), max(uIsDark, uDarkKeyset) * 0.4);
+    color += mix(halo, halo + vec3(0.08) * length(halo), uIsDark * 0.4);
   }
 
   color += uIsDark * pow(max(0.00001, 1.0 - NdotV), 3.4) * 0.085 * ao * vec3(0.84, 0.90, 1.0);
@@ -459,7 +470,7 @@ export function mountKeyboardWebGL({
 
   const keycapCanvas = renderKeycapAtlasCanvas(curKnobs.colorway);
   const pcbCanvas = renderPcbTextureCanvas();
-  const batteryCanvas = renderBatteryPackCanvas();
+  const batteryCanvas = renderBatteryPackCanvas(curKnobs.colorway);
   const foamCanvas = renderFoamTextureCanvas();
 
   const keycapTex = makeCanvasTexture(keycapCanvas);
@@ -508,10 +519,10 @@ export function mountKeyboardWebGL({
 
   const opaqueMats = [
     makeOpaqueMat(batteryTex, 1),
-    makeOpaqueMat(foamTex, 0),
+    makeOpaqueMat(foamTex, 1),
     makeOpaqueMat(pcbTex, 1),
     makeOpaqueMat(foamTex, 0),
-    makeOpaqueMat(foamTex, 0),
+    makeOpaqueMat(batteryTex, 1),
     makeOpaqueMat(keycapTex, 1),
   ];
 
@@ -734,6 +745,8 @@ export function mountKeyboardWebGL({
       if (colorwayChanged) {
         renderKeycapAtlasCanvas(next.colorway, keycapCanvas);
         keycapTex.needsUpdate = true;
+        renderBatteryPackCanvas(next.colorway, batteryCanvas);
+        batteryTex.needsUpdate = true;
       }
     },
     setAppearance(dark) {

@@ -35,6 +35,7 @@ export default function MchoseG75ProPrototype() {
       colorway: {
         type: "select",
         options: [
+          { value: "black-green", label: "Black Green" },
           { value: "glacier-blue", label: "Glacier Blue" },
           { value: "white-yellow", label: "White Yellow" },
           { value: "white-pink", label: "White Pink" },

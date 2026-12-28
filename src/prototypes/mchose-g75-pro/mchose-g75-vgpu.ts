@@ -300,7 +300,7 @@ export function mountKeyboardVgpu({
 
         const keycapAtlasCanvas = renderKeycapAtlasCanvas(knobs.colorway);
         const pcbCanvas = renderPcbTextureCanvas();
-        const batteryCanvas = renderBatteryPackCanvas();
+        const batteryCanvas = renderBatteryPackCanvas(knobs.colorway);
         const foamCanvas = renderFoamTextureCanvas();
 
         const keycapAtlasTex = uploadMipmappedCanvas(
@@ -324,6 +324,13 @@ export function mountKeyboardVgpu({
             keycapAtlasCanvas,
             "g75-tex-keycaps",
             keycapAtlasTex,
+          );
+          renderBatteryPackCanvas(knobs.colorway, batteryCanvas);
+          uploadMipmappedCanvas(
+            gpu,
+            batteryCanvas,
+            "g75-tex-battery",
+            batteryTex,
           );
         };
 
@@ -397,10 +404,10 @@ export function mountKeyboardVgpu({
           });
 
         const keycapUniforms = makeBoardUniforms(1, 0.0, 0.08);
-        const frameUniforms = makeBoardUniforms(0, 0.02, 0.16);
+        const frameUniforms = makeBoardUniforms(1, 0.02, 0.16);
         const switchUniforms = makeBoardUniforms(0, 0.04, 0.12);
         const pcbUniforms = makeBoardUniforms(1, 0.12, 0.24);
-        const foamUniforms = makeBoardUniforms(0, 0.0, 0.0);
+        const foamUniforms = makeBoardUniforms(1, 0.0, 0.0);
         const bottomUniforms = makeBoardUniforms(1, 0.04, 0.12);
 
         const translucentUniforms = uniforms(gpu, {
@@ -453,7 +460,7 @@ export function mountKeyboardVgpu({
           makeOpaqueDraw(
             geos.topFrame,
             frameUniforms,
-            foamTex,
+            batteryTex,
             "draw-top-frame",
           ),
           makeOpaqueDraw(
@@ -599,7 +606,7 @@ export function mountKeyboardVgpu({
             },
             {
               u: frameUniforms,
-              useTex: 0,
+              useTex: 1,
               met: 0.02,
               coat: 0.16,
               rough: knobs.roughness * 0.94,
@@ -623,7 +630,7 @@ export function mountKeyboardVgpu({
             },
             {
               u: foamUniforms,
-              useTex: 0,
+              useTex: 1,
               met: 0.0,
               coat: 0.0,
               rough: 0.85,

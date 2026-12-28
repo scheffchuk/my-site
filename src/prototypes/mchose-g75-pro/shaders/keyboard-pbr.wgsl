@@ -226,8 +226,15 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
   var clearcoat = board.material.w;
 
   if (useTex) {
-    if (layerIdx == 8 && shadeId != 9) {
-      if (shadeId == 8) {
+    if (layerIdx == 8) {
+      if (shadeId == 9) {
+        albedo = texSample;
+        metallic = 0.52;
+        roughness = 0.28;
+        grainStrength = 0.04;
+      } else if (shadeId == 12) {
+        albedo = texSample;
+      } else if (shadeId == 8) {
         albedo = board.caseBottomColor.rgb;
       } else if (shadeId == 2) {
         albedo = board.caseAccentColor.rgb;
@@ -236,19 +243,42 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
         metallic = 0.88;
         roughness = 0.24;
       } else {
-        albedo = vec3<f32>(0.12, 0.13, 0.15);
-        roughness = 0.82;
+        albedo = vec3<f32>(0.07, 0.08, 0.10);
+        roughness = 0.78;
+      }
+    } else if (layerIdx == 1) {
+      if (shadeId == 12) {
+        albedo = texSample;
+      } else if (shadeId == 8) {
+        albedo = board.caseBottomColor.rgb;
+      } else if (shadeId == 2) {
+        albedo = board.caseAccentColor.rgb;
+        roughness = 0.24;
+      } else if (shadeId == 5) {
+        albedo = board.caseBottomColor.rgb * 0.22;
+        roughness = 0.72;
+      } else {
+        albedo = board.caseTopColor.rgb;
+      }
+    } else if (layerIdx == 3 || layerIdx == 4 || layerIdx == 5 || layerIdx == 7) {
+      if (shadeId == 11) {
+        albedo = texSample;
+        roughness = 0.72;
+      } else if (shadeId == 6) {
+        albedo = vec3<f32>(0.90, 0.91, 0.93);
+        roughness = 0.68;
+      } else if (shadeId == 5) {
+        albedo = vec3<f32>(0.12, 0.13, 0.16);
+        roughness = 0.86;
+      } else {
+        albedo = vec3<f32>(0.30, 0.33, 0.37);
+        roughness = 0.78;
       }
     } else if (layerIdx == 6 && shadeId == 5) {
       albedo = vec3<f32>(0.08, 0.09, 0.11);
       roughness = 0.65;
     } else {
       albedo = texSample;
-      if (layerIdx == 8 && shadeId == 9) {
-        metallic = 0.52;
-        roughness = 0.28;
-        grainStrength = 0.04;
-      }
     }
   } else {
     if (shadeId == 0) {
@@ -275,10 +305,6 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
       roughness = 0.78;
     } else if (shadeId == 8) {
       albedo = board.caseBottomColor.rgb;
-    } else if (shadeId == 10) {
-      albedo = vec3<f32>(0.90, 0.91, 0.93);
-      roughness = 0.86;
-      grainStrength = 0.24;
     }
   }
 
@@ -361,10 +387,10 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
     let wallMask = 1.0 - max(0.0, N.y);
     let southBias = clamp(dot(N, vec3<f32>(0.0, -0.25, 0.92)) * 0.55 + 0.45, 0.0, 1.0);
     let darkKeyset = board.extra.z;
-    let lightModeGlow = mix(0.08, 1.65, darkKeyset);
+    let lightModeGlow = mix(0.08, 0.48, darkKeyset);
     let glowBoost = mix(lightModeGlow, 1.95, isDark);
     let halo = keyGlow * (skirtMask * 0.88 + wallMask * 0.12) * (0.45 + southBias * 0.55) * glowBoost;
-    color += mix(halo, halo + vec3<f32>(0.08) * length(halo), max(isDark, darkKeyset) * 0.4);
+    color += mix(halo, halo + vec3<f32>(0.08) * length(halo), isDark * 0.4);
   }
 
   let darkRim = isDark * pow(max(0.00001, 1.0 - NdotV), 3.4) * 0.085 * ao * vec3<f32>(0.84, 0.90, 1.0);
