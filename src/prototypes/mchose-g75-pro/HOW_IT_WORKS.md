@@ -12,8 +12,8 @@ Keyboard / Pointer / Demo Typist ──▶ 6-Substep Key Spring Physics & RGB En
 Sampled Web Audio (Matcha / Tofu)    vgpu Render Pass (4× MSAA + Depth)
        │                                  ├──▶ 1. Contact shadow & RGB desk wash
        ▼                                  ├──▶ 2. Sculpted wedge shell + 8000mAh cells
-  23-Bar Live                             ├──▶ 3. Case foam, silicone pad & flex-cut PCB
-  Acoustic Meter                          ├──▶ 4. Punched Poron foam, IXPE/PET & PC plate
+  Dynamics Limiter &                      ├──▶ 3. Case foam, silicone pad & flex-cut PCB
+  Stereo Panner                           ├──▶ 4. Punched Poron foam, IXPE/PET & PC plate
                                           └──▶ 5. 82 MX switches + Cherry PBT keycaps
 ```
 
@@ -28,7 +28,7 @@ Sampled Web Audio (Matcha / Tofu)    vgpu Render Pass (4× MSAA + Depth)
 
 - Type on your physical keyboard or click/tap any 3D keycap to play
 - Drag to orbit · Scroll or two-finger pinch to zoom · Double-click canvas to reset camera
-- Bottom dock — Switch views (`3D`, `Top`, `Low`, `Anatomy`), swap Matcha Latte V2 / Cabbage Tofu V2 switches, cycle 7 south-facing RGB effects, adjust audio, type custom text, or run the auto-typist demo
+- Floating dock — Play/stop the auto-typist demo, type custom text, swap Matcha Latte V2 / Cabbage Tofu V2 switches or mute audio, pick colorways and 7 south-facing RGB effects, or switch views (`3D`, `Top`, `Low`, `Anatomy`) and reset the camera
 - DialKit (bottom-right) — Tune colorway, anatomy explode ratio & spacing, lighting, acoustics, and PBR materials
 
 ## Stack

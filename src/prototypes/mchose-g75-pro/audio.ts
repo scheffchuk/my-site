@@ -8,8 +8,6 @@ export interface AcousticConfig {
   pitch: number;
 }
 
-export const METER_RESTING_HEIGHT_PX = 3;
-
 interface BankConfig {
   readonly url: string;
   readonly gain: number;
@@ -32,14 +30,11 @@ const PLAY_WINDOW_SEC = 0.136;
 export class KeyboardAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
-  private analyser: AnalyserNode | null = null;
   private lowShelf: BiquadFilterNode | null = null;
   private highCut: BiquadFilterNode | null = null;
   private rawBytes = new Map<SwitchId, Promise<ArrayBuffer>>();
   private decodedBuffers = new Map<SwitchId, AudioBuffer>();
   private decoding = new Map<SwitchId, Promise<AudioBuffer | null>>();
-  private bins = new Uint8Array(128);
-  private lastHitMs = -Infinity;
   private lastAlphaSlot = -1;
   private config: AcousticConfig = {
     switchType: DEFAULT_KEYBOARD_KNOBS.switchType,
@@ -154,21 +149,15 @@ export class KeyboardAudioEngine {
       compressor.attack.value = 0.002;
       compressor.release.value = 0.08;
 
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.48;
-
       master.connect(lowShelf);
       lowShelf.connect(highCut);
       highCut.connect(compressor);
-      compressor.connect(analyser);
-      analyser.connect(ctx.destination);
+      compressor.connect(ctx.destination);
 
       this.ctx = ctx;
       this.masterGain = master;
       this.lowShelf = lowShelf;
       this.highCut = highCut;
-      this.analyser = analyser;
       this.syncToneFilters(ctx.currentTime);
       void this.ensureDecoded("matcha-latte-v2", ctx);
       void this.ensureDecoded("cabbage-tofu-v2", ctx);
@@ -229,10 +218,7 @@ export class KeyboardAudioEngine {
 
     const rowPitch = (2 - key.row) * 0.008;
     const baseRate =
-      1 +
-      rowPitch +
-      ((hash % 13) - 6) * 0.003 +
-      (Math.random() - 0.5) * 0.034;
+      1 + rowPitch + ((hash % 13) - 6) * 0.003 + (Math.random() - 0.5) * 0.034;
     const rate = Math.max(0.6, Math.min(1.5, baseRate * this.config.pitch));
 
     const node = ctx.createBufferSource();
@@ -253,7 +239,6 @@ export class KeyboardAudioEngine {
     panner.connect(this.masterGain);
 
     node.start(0, slot * SLOT_DURATION_SEC, PLAY_WINDOW_SEC / rate);
-    this.lastHitMs = performance.now();
   }
 
   playKey(key: KeyDef, isRelease = false): void {
@@ -275,30 +260,6 @@ export class KeyboardAudioEngine {
     });
   }
 
-  sampleSpectrum(
-    outHeights: Float32Array,
-    baseWeights: readonly number[],
-  ): boolean {
-    const age = performance.now() - this.lastHitMs;
-    if (!this.analyser || age > 310) {
-      for (let i = 0; i < outHeights.length; i++) {
-        outHeights[i] = METER_RESTING_HEIGHT_PX;
-      }
-      return false;
-    }
-    this.analyser.getByteFrequencyData(this.bins);
-    const decay = Math.max(0, 1 - age / 420);
-    for (let i = 0; i < outHeights.length; i++) {
-      const binVal = this.bins[1 + i * 2] ?? 0;
-      const weight = baseWeights[i] ?? 8;
-      outHeights[i] = Math.min(
-        34,
-        METER_RESTING_HEIGHT_PX + (binVal * 0.15 + weight * 0.38) * decay,
-      );
-    }
-    return true;
-  }
-
   dispose(): void {
     this.decodedBuffers.clear();
     this.decoding.clear();
@@ -308,7 +269,6 @@ export class KeyboardAudioEngine {
       this.masterGain = null;
       this.lowShelf = null;
       this.highCut = null;
-      this.analyser = null;
     }
   }
 }

@@ -141,6 +141,7 @@ export function KeyboardStage({
         explode: nextView === "anatomy" ? 1 : 0,
         activeLayer: nextView === "anatomy" ? knobs.activeLayer : -1,
       });
+      rendererRef.current?.setView(nextView);
     },
     [knobs.activeLayer, onPatchKnobs],
   );
@@ -281,7 +282,6 @@ export function KeyboardStage({
       <KeyboardDock
         knobs={knobs}
         playing={playing}
-        audio={audio}
         onViewChange={handleViewChange}
         onSwitchChange={handleSwitchChange}
         onColorwayChange={handleColorwayChange}

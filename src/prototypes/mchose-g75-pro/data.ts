@@ -191,50 +191,42 @@ export const LIGHTING_EFFECTS: readonly {
   readonly id: LightingEffectId;
   readonly label: string;
   readonly swatch: string;
-  readonly description: string;
 }[] = [
   {
     id: "rainbow-wave",
     label: "Rainbow Wave",
     swatch:
       "conic-gradient(#ff4d6d, #ffbe0b, #38b000, #00bbf9, #8338ec, #ff4d6d)",
-    description: "Continuous diagonal south-facing RGB spectrum sweep.",
   },
   {
     id: "keystroke-ripple",
     label: "Keystroke Ripple",
     swatch: "conic-gradient(#00c2ff, #60efff, #1f6feb, #00c2ff)",
-    description: "Expanding luminous ring radiating from each typed key.",
   },
   {
     id: "matcha-breathe",
     label: "Matcha Breathe",
     swatch: "conic-gradient(#88c980, #d8f3dc, #52b788, #88c980)",
-    description: "Calm botanical emerald and mint breathing pulse.",
   },
   {
     id: "glacier-frost",
     label: "Glacier Frost",
     swatch: "conic-gradient(#7dd3fc, #e0f2fe, #3b82f6, #7dd3fc)",
-    description: "Crisp arctic ice-blue shimmer across rows.",
   },
   {
     id: "reactive-glow",
     label: "Reactive Glow",
     swatch: "conic-gradient(#f472b6, #a855f7, #38bdf8, #f472b6)",
-    description: "Typed keys ignite on actuation and decay softly.",
   },
   {
     id: "heatmap",
     label: "Typing Heatmap",
     swatch: "conic-gradient(#38bdf8, #facc15, #f97316, #ef4444, #38bdf8)",
-    description: "Keys warm from cool cyan to amber as typing intensity rises.",
   },
   {
     id: "off",
     label: "Backlight Off",
     swatch: "#8b9198",
-    description: "Unlit south-facing SMD LEDs for pure studio lighting.",
   },
 ];
 

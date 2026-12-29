@@ -189,7 +189,7 @@ void main() {
       else { albedo = vec3(0.055, 0.062, 0.075); rough = 0.82; bumpScale = 0.00035; }
     } else if (layerIdx == 1) {
       if (shadeId == 12) { albedo = texCol; bumpScale = 0.00042 * grainStrength; }
-      else if (shadeId == 13) { albedo = mix(uCaseBottom * 0.84, vec3(0.36, 0.39, 0.43), 0.16); rough = 0.56; bumpScale = 0.00095 * max(grainStrength, 0.15); }
+      else if (shadeId == 13) { albedo = mix(uCaseTop, uCaseBottom, 0.45); rough = 0.54; bumpScale = 0.00085 * max(grainStrength, 0.15); }
       else if (shadeId == 2) { albedo = uCaseAccent; rough = 0.20; bumpScale = 0.0; }
       else if (shadeId == 5) { albedo = vec3(0.05, 0.055, 0.068); rough = 0.84; bumpScale = 0.00048; }
       else { albedo = uCaseTop; bumpScale = 0.00074 * grainStrength; }
