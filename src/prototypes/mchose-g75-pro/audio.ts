@@ -10,18 +10,24 @@ export interface AcousticConfig {
 
 export const METER_RESTING_HEIGHT_PX = 3;
 
-const BANK_URLS: Record<SwitchId, string> = {
-  "matcha-latte-v2": "/prototypes/mchose-g75-pro/audio/matcha-latte-v2.wav",
-  "cabbage-tofu-v2": "/prototypes/mchose-g75-pro/audio/cabbage-tofu-v2.wav",
+interface BankConfig {
+  readonly url: string;
+  readonly gain: number;
+}
+
+const BANK_CONFIGS: Record<SwitchId, BankConfig> = {
+  "matcha-latte-v2": {
+    url: "/prototypes/mchose-g75-pro/audio/matcha-latte-v2.wav",
+    gain: 0.96,
+  },
+  "cabbage-tofu-v2": {
+    url: "/prototypes/mchose-g75-pro/audio/cabbage-tofu-v2.wav",
+    gain: 0.855,
+  },
 };
 
-const BANK_GAIN: Record<SwitchId, number> = {
-  "matcha-latte-v2": 0.86,
-  "cabbage-tofu-v2": 0.84,
-};
-
-const SLOT_DURATION_SEC = 0.1;
-const PLAY_WINDOW_SEC = 0.096;
+const SLOT_DURATION_SEC = 0.14;
+const PLAY_WINDOW_SEC = 0.136;
 
 export class KeyboardAudioEngine {
   private ctx: AudioContext | null = null;
@@ -34,6 +40,7 @@ export class KeyboardAudioEngine {
   private decoding = new Map<SwitchId, Promise<AudioBuffer | null>>();
   private bins = new Uint8Array(128);
   private lastHitMs = -Infinity;
+  private lastAlphaSlot = -1;
   private config: AcousticConfig = {
     switchType: DEFAULT_KEYBOARD_KNOBS.switchType,
     volume: DEFAULT_KEYBOARD_KNOBS.volume,
@@ -51,7 +58,7 @@ export class KeyboardAudioEngine {
   private preload(id: SwitchId): Promise<ArrayBuffer> {
     const existing = this.rawBytes.get(id);
     if (existing) return existing;
-    const req = fetch(BANK_URLS[id]).then((res) => {
+    const req = fetch(BANK_CONFIGS[id].url).then((res) => {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return res.arrayBuffer();
     });
@@ -181,6 +188,7 @@ export class KeyboardAudioEngine {
   ): void {
     if (!this.masterGain || this.ctx !== ctx) return;
 
+    const bank = BANK_CONFIGS[switchId];
     let hash = 0;
     for (let i = 0; i < key.code.length; i++) {
       hash = (hash * 31 + key.code.charCodeAt(i)) >>> 0;
@@ -188,19 +196,43 @@ export class KeyboardAudioEngine {
 
     const isSpace = key.code === "Space";
     const isWide = key.widthU >= 1.75;
-    const slot = isRelease
-      ? 8 + ((hash + Math.floor(Math.random() * 4)) % 4)
-      : isSpace
-        ? 14 + Math.floor(Math.random() * 2)
-        : isWide
-          ? 12 + Math.floor(Math.random() * 2)
-          : (hash + Math.floor(Math.random() * 3)) % 8;
 
+    let slot: number;
+    let hitAmp: number;
+    if (isRelease) {
+      slot = isSpace
+        ? 20 + Math.floor(Math.random() * 2)
+        : isWide
+          ? 22 + Math.floor(Math.random() * 2)
+          : 8 + ((hash + Math.floor(Math.random() * 4)) % 4);
+      hitAmp = isSpace ? 0.24 : isWide ? 0.28 : 0.3;
+    } else if (isSpace) {
+      slot = 16 + Math.floor(Math.random() * 4);
+      hitAmp = 1.06;
+    } else if (isWide) {
+      slot =
+        key.code === "Backspace"
+          ? 12
+          : key.code === "Enter"
+            ? 13 + Math.floor(Math.random() * 2)
+            : 15;
+      hitAmp = 0.96;
+    } else {
+      let candidate = (hash + Math.floor(Math.random() * 5)) % 8;
+      if (candidate === this.lastAlphaSlot) {
+        candidate = (candidate + 1 + Math.floor(Math.random() * 3)) % 8;
+      }
+      this.lastAlphaSlot = candidate;
+      slot = candidate;
+      hitAmp = 0.92;
+    }
+
+    const rowPitch = (2 - key.row) * 0.008;
     const baseRate =
-      (isSpace ? 0.9 : isWide ? 0.952 : 1) +
-      ((hash % 19) - 9) * 0.004 +
-      (Math.random() - 0.5) * 0.044 +
-      (isRelease ? 0.065 : 0);
+      1 +
+      rowPitch +
+      ((hash % 13) - 6) * 0.003 +
+      (Math.random() - 0.5) * 0.034;
     const rate = Math.max(0.6, Math.min(1.5, baseRate * this.config.pitch));
 
     const node = ctx.createBufferSource();
@@ -208,9 +240,7 @@ export class KeyboardAudioEngine {
     node.playbackRate.value = rate;
 
     const gain = ctx.createGain();
-    const baseAmp = BANK_GAIN[switchId];
-    const hitAmp = isRelease ? 0.32 : isSpace ? 1.06 : 0.9;
-    gain.gain.value = baseAmp * hitAmp * (0.94 + Math.random() * 0.11);
+    gain.gain.value = bank.gain * hitAmp * (0.93 + Math.random() * 0.13);
 
     const panner = ctx.createStereoPanner();
     panner.pan.value = Math.max(
@@ -222,7 +252,7 @@ export class KeyboardAudioEngine {
     gain.connect(panner);
     panner.connect(this.masterGain);
 
-    node.start(0, slot * SLOT_DURATION_SEC, PLAY_WINDOW_SEC);
+    node.start(0, slot * SLOT_DURATION_SEC, PLAY_WINDOW_SEC / rate);
     this.lastHitMs = performance.now();
   }
 

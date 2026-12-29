@@ -1,18 +1,19 @@
 Audio Recording Credits & Usage
 ===============================
 
-The 44.1 kHz mono 16-slot (100 ms/slot, 1.6 s) WAV banks in this directory
+The 44.1 kHz mono 24-slot (140 ms/slot, 3.36 s) WAV banks in this directory
 (`matcha-latte-v2.wav` and `cabbage-tofu-v2.wav`) are sliced into isolated
-downstroke, upstroke, modifier, and spacebar transients from real MCHOSE G75
-Pro typing sound test recordings, following the Keytone bank format:
+alpha, stabilized modifier, and spacebar downstrokes and upstrokes from real
+MCHOSE G75 Pro typing recordings:
 
-1. MCHOSE G75 PRO - Matcha Latte | Typing Sound Test (PERFECT_PC)
-   Source: https://www.youtube.com/watch?v=91iFzZBWPDo
-   Bank: matcha-latte-v2.wav (Huano Matcha Latte V2)
+1. Stephanie Stanton — MCHOSE G75 PRO + MATCHA LATTE V2 SWITCHES | Keyboard ASMR
+   Source: https://www.youtube.com/watch?v=orjjS6FfXkQ
+   Bank: matcha-latte-v2.wav (Huano Matcha Latte V2, 24-slot × 140 ms)
 
-2. MCHOSE G75 PRO - Tofu Axis V2 | Typing Sound Test (PERFECT_PC)
-   Source: https://www.youtube.com/watch?v=TXaz2xazMOQ
-   Bank: cabbage-tofu-v2.wav (KTT Cabbage Tofu V2)
+2. MCHOSE G75 Pro (Black Green) — KTT Cabbage Tofu V2 First-Party Recording
+   Source: Direct real-board recording by the site author, spectrally
+   cross-referenced against community MCHOSE G75 Pro Cabbage Tofu sound tests.
+   Bank: cabbage-tofu-v2.wav (KTT Cabbage Tofu V2, 24-slot × 140 ms)
 
-All rights to the original recordings belong to their respective creators.
+All rights to third-party recordings belong to their respective creators.
 Check the rights to these assets before redistribution or commercial use.
