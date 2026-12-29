@@ -1,4 +1,11 @@
 import {
+  closePlaybackAudioContext,
+  createPlaybackAudioContext,
+  setPlaybackAudioAudible,
+  touchPlaybackAudio,
+  unlockPlaybackAudio,
+} from "@/lib/audio-session.client";
+import {
   DEFAULT_CAMERA_AZ,
   DEFAULT_CAMERA_EL,
   DEFAULT_RECORD_ID,
@@ -559,13 +566,18 @@ export class TurntableStageController {
     if (!decoded) {
       let tempCtx: AudioContext | null = null;
       try {
-        const ctx = this.audioCtx ?? (tempCtx = new AudioContext());
+        const ctx =
+          this.audioCtx ??
+          (tempCtx = createPlaybackAudioContext(undefined, {
+            isAudible: () => false,
+          }));
+        if (!ctx) throw new Error("Web Audio is unavailable");
         decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
       } catch (err) {
         lastError = err;
       } finally {
         if (tempCtx) {
-          void tempCtx.close().catch(() => {});
+          closePlaybackAudioContext(tempCtx);
         }
       }
     }
@@ -590,8 +602,7 @@ export class TurntableStageController {
         src.connect(resampler.destination);
         src.start(0);
         finalBuffer = await resampler.startRendering();
-      } catch {
-      }
+      } catch {}
     }
 
     const L = finalBuffer.getChannelData(0).slice();
@@ -622,8 +633,8 @@ export class TurntableStageController {
     if (fromUserGesture) {
       if (!this.powered) {
         void this.powerOn();
-      } else if (this.audioCtx && this.audioCtx.state !== "running") {
-        void this.audioCtx.resume().catch(() => {});
+      } else if (this.audioCtx) {
+        unlockPlaybackAudio(this.audioCtx, true);
       }
     }
 
@@ -754,8 +765,8 @@ export class TurntableStageController {
 
     if (!this.powered) {
       void this.powerOn();
-    } else if (this.audioCtx && this.audioCtx.state !== "running") {
-      void this.audioCtx.resume().catch(() => {});
+    } else if (this.audioCtx) {
+      unlockPlaybackAudio(this.audioCtx, true);
     }
 
     const myPick = ++this.pickId;
@@ -784,8 +795,7 @@ export class TurntableStageController {
           R,
           title: file.name.replace(/\.[^.]+$/, "") || "Custom Track",
         });
-      } catch {
-      }
+      } catch {}
     }
 
     if (this.disposed || myPick !== this.pickId) return;
@@ -841,7 +851,19 @@ export class TurntableStageController {
     if (this.audioInitPromise) return this.audioInitPromise;
     this.audioInitPromise = (async () => {
       const ctx =
-        this.audioCtx ?? new AudioContext({ latencyHint: "interactive" });
+        this.audioCtx ??
+        createPlaybackAudioContext(
+          { latencyHint: "interactive" },
+          {
+            isAudible: () => this.powered && !this.disposed,
+            onResume: () => {
+              if (!this.disposed) this.tryBeginPlayback();
+            },
+          },
+        );
+      if (!ctx) {
+        throw new Error("Web Audio is unavailable");
+      }
       this.audioCtx = ctx;
       ctx.onstatechange = () => {
         if (!this.disposed && ctx.state === "running") {
@@ -850,7 +872,7 @@ export class TurntableStageController {
       };
       await addTurntableWorkletModule(ctx);
       if (this.disposed) {
-        void ctx.close().catch(() => {});
+        closePlaybackAudioContext(ctx);
         return;
       }
       const node = new AudioWorkletNode(ctx, "vinyl-turntable", {
@@ -901,9 +923,7 @@ export class TurntableStageController {
       node.connect(ctx.destination);
     })().catch((err) => {
       this.audioInitPromise = null;
-      if (this.audioCtx) {
-        void this.audioCtx.close().catch(() => {});
-      }
+      closePlaybackAudioContext(this.audioCtx);
       this.audioCtx = null;
       this.workletNode = null;
       this.audioReady = false;
@@ -916,8 +936,9 @@ export class TurntableStageController {
     if (this.disposed) return;
     this.ensureDefaultPresetLoading();
     if (this.powered) {
-      if (this.audioCtx && this.audioCtx.state !== "running") {
-        void this.audioCtx.resume().catch(() => {});
+      if (this.audioCtx) {
+        setPlaybackAudioAudible(this.audioCtx, true);
+        unlockPlaybackAudio(this.audioCtx, true);
       }
       this.tryBeginPlayback();
       return;
@@ -926,9 +947,22 @@ export class TurntableStageController {
     this.cb.onPowerState("busy");
     try {
       if (!this.audioCtx) {
-        this.audioCtx = new AudioContext({ latencyHint: "interactive" });
+        this.audioCtx = createPlaybackAudioContext(
+          { latencyHint: "interactive" },
+          {
+            isAudible: () => this.powered && !this.disposed,
+            onResume: () => {
+              if (!this.disposed) this.tryBeginPlayback();
+            },
+          },
+        );
       }
       const ctx = this.audioCtx;
+      if (!ctx) {
+        throw new Error("Web Audio is unavailable");
+      }
+      setPlaybackAudioAudible(ctx, true);
+      unlockPlaybackAudio(ctx, true);
       const resumePromise =
         ctx.state !== "running" ? ctx.resume() : Promise.resolve();
 
@@ -962,8 +996,9 @@ export class TurntableStageController {
       void this.powerOn();
       return;
     }
-    if (this.audioCtx && this.audioCtx.state !== "running") {
-      void this.audioCtx.resume().catch(() => {});
+    if (this.audioCtx) {
+      unlockPlaybackAudio(this.audioCtx, true);
+      touchPlaybackAudio();
     }
     if (!this.started) {
       this.tryBeginPlayback();
@@ -985,8 +1020,9 @@ export class TurntableStageController {
       void this.powerOn();
       return;
     }
-    if (this.audioCtx && this.audioCtx.state !== "running") {
-      void this.audioCtx.resume().catch(() => {});
+    if (this.audioCtx) {
+      unlockPlaybackAudio(this.audioCtx, true);
+      touchPlaybackAudio();
     }
     if (!this.started) {
       this.tryBeginPlayback();
@@ -1164,8 +1200,7 @@ export class TurntableStageController {
         }
         try {
           canvas.setPointerCapture(ev.pointerId);
-        } catch {
-        }
+        } catch {}
         touches.set(ev.pointerId, [ev.clientX, ev.clientY]);
         if (touches.size === 2) {
           if (drag) drag.tap = false;
@@ -1507,6 +1542,7 @@ export class TurntableStageController {
         const elapsed = formatTime((t.theta - track.theta0) / OMEGA_33);
         const total = formatTime((track.theta1 - track.theta0) / OMEGA_33);
         const spinning = (Math.abs(t.wp) * 60) / TAU > 5;
+        if (spinning) touchPlaybackAudio();
         this.emitNowPlaying({
           title: track.title,
           time: `${elapsed} / ${total}`,
@@ -1572,10 +1608,8 @@ export class TurntableStageController {
     this.worker = null;
     this.workletNode?.disconnect();
     this.workletNode = null;
-    if (this.audioCtx) {
-      void this.audioCtx.close().catch(() => {});
-      this.audioCtx = null;
-    }
+    closePlaybackAudioContext(this.audioCtx);
+    this.audioCtx = null;
     this.audioInitPromise = null;
     this.renderer?.dispose();
   }

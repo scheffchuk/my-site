@@ -129,7 +129,10 @@ const noHotPathAllocationsRule = {
       },
       SpreadElement(node) {
         const parentType = node.parent?.type;
-        if (parentType === "ArrayExpression" || parentType === "ObjectExpression") {
+        if (
+          parentType === "ArrayExpression" ||
+          parentType === "ObjectExpression"
+        ) {
           return;
         }
         reportIfHot(node, "spread allocation");
@@ -232,6 +235,72 @@ const noRawUseEffectRule = {
   },
 };
 
+const noRawAudioContextRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Forbid direct AudioContext/webkitAudioContext construction outside src/lib/audio-session.client.ts so iOS silent-mode playback and recovery are always applied.",
+    },
+    messages: {
+      noRawAudioContext:
+        "Do not construct or access AudioContext directly. Use createPlaybackAudioContext from '@/lib/audio-session.client' so iOS silent-mode playback (navigator.audioSession + WKWebView fallback) and interruption recovery are enforced.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const isGlobalHost = (node) =>
+      node.type === "Identifier" &&
+      (node.name === "window" ||
+        node.name === "globalThis" ||
+        node.name === "self");
+
+    return {
+      NewExpression(node) {
+        const callee = node.callee;
+        const isDirect =
+          callee.type === "Identifier" &&
+          (callee.name === "AudioContext" ||
+            callee.name === "webkitAudioContext");
+        const isMember =
+          callee.type === "MemberExpression" &&
+          (isStaticPropertyName(callee, "AudioContext") ||
+            isStaticPropertyName(callee, "webkitAudioContext"));
+        if (isDirect || isMember) {
+          context.report({
+            node,
+            messageId: "noRawAudioContext",
+          });
+        }
+      },
+      MemberExpression(node) {
+        if (
+          node.parent?.type === "NewExpression" &&
+          node.parent.callee === node
+        ) {
+          return;
+        }
+        if (isStaticPropertyName(node, "webkitAudioContext")) {
+          context.report({
+            node,
+            messageId: "noRawAudioContext",
+          });
+          return;
+        }
+        if (
+          isStaticPropertyName(node, "AudioContext") &&
+          isGlobalHost(node.object)
+        ) {
+          context.report({
+            node,
+            messageId: "noRawAudioContext",
+          });
+        }
+      },
+    };
+  },
+};
+
 const guardrailsPlugin = {
   meta: {
     name: "guardrails",
@@ -241,6 +310,7 @@ const guardrailsPlugin = {
     "no-hot-path-allocations": noHotPathAllocationsRule,
     "no-direct-process-env": noDirectProcessEnvRule,
     "no-raw-use-effect": noRawUseEffectRule,
+    "no-raw-audio-context": noRawAudioContextRule,
   },
 };
 

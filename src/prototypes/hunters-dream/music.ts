@@ -79,6 +79,8 @@ export function createScore(
         const track = new window.Audio();
         track.preload = "none";
         track.loop = true;
+        track.setAttribute("playsinline", "");
+        track.setAttribute("webkit-playsinline", "");
         const level = ctx.createGain();
         level.gain.value = 0;
         ctx.createMediaElementSource(track).connect(level).connect(master);

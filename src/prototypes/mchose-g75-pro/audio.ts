@@ -1,3 +1,10 @@
+import {
+  closePlaybackAudioContext,
+  createPlaybackAudioContext,
+  setPlaybackAudioAudible,
+  touchPlaybackAudio,
+  unlockPlaybackAudio,
+} from "@/lib/audio-session.client";
 import { BOARD_DIMS, DEFAULT_KEYBOARD_KNOBS } from "./data";
 import type { KeyDef, SwitchId } from "./types";
 
@@ -26,6 +33,7 @@ const BANK_CONFIGS: Record<SwitchId, BankConfig> = {
 
 const SLOT_DURATION_SEC = 0.14;
 const PLAY_WINDOW_SEC = 0.136;
+const RESUME_STALE_MS = 180;
 
 export class KeyboardAudioEngine {
   private ctx: AudioContext | null = null;
@@ -36,6 +44,7 @@ export class KeyboardAudioEngine {
   private decodedBuffers = new Map<SwitchId, AudioBuffer>();
   private decoding = new Map<SwitchId, Promise<AudioBuffer | null>>();
   private lastAlphaSlot = -1;
+  private disposed = false;
   private config: AcousticConfig = {
     switchType: DEFAULT_KEYBOARD_KNOBS.switchType,
     volume: DEFAULT_KEYBOARD_KNOBS.volume,
@@ -93,12 +102,17 @@ export class KeyboardAudioEngine {
   }
 
   start(): void {
-    this.ensureContext();
+    const ctx = this.ensureContext(true);
+    if (ctx) {
+      unlockPlaybackAudio(ctx, true);
+    }
   }
 
   setConfig(next: AcousticConfig): void {
     this.config = next;
+    const audible = next.volume > 0.005;
     if (this.ctx) {
+      setPlaybackAudioAudible(this.ctx, audible);
       const now = this.ctx.currentTime;
       if (this.masterGain) {
         this.masterGain.gain.setTargetAtTime(next.volume, now, 0.008);
@@ -122,15 +136,15 @@ export class KeyboardAudioEngine {
     }
   }
 
-  private ensureContext(): AudioContext | null {
-    if (typeof window === "undefined") return null;
+  private ensureContext(fromUserGesture = false): AudioContext | null {
+    if (typeof window === "undefined" || this.disposed) return null;
     if (!this.ctx) {
-      const AudioCtor =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext })
-          .webkitAudioContext;
-      if (!AudioCtor) return null;
-      const ctx = new AudioCtor({ latencyHint: "interactive" });
+      const ctx = createPlaybackAudioContext(
+        { latencyHint: "interactive" },
+        { isAudible: () => !this.disposed && this.config.volume > 0.005 },
+      );
+      if (!ctx) return null;
+
       const master = ctx.createGain();
       master.gain.value = this.config.volume;
 
@@ -162,8 +176,8 @@ export class KeyboardAudioEngine {
       void this.ensureDecoded("matcha-latte-v2", ctx);
       void this.ensureDecoded("cabbage-tofu-v2", ctx);
     }
-    if (this.ctx.state !== "running") {
-      this.ctx.resume().catch(() => {});
+    if (fromUserGesture) {
+      unlockPlaybackAudio(this.ctx, true);
     }
     return this.ctx;
   }
@@ -175,7 +189,9 @@ export class KeyboardAudioEngine {
     isRelease: boolean,
     switchId: SwitchId,
   ): void {
-    if (!this.masterGain || this.ctx !== ctx) return;
+    if (!this.masterGain || this.ctx !== ctx || this.disposed) return;
+
+    touchPlaybackAudio();
 
     const bank = BANK_CONFIGS[switchId];
     let hash = 0;
@@ -228,47 +244,70 @@ export class KeyboardAudioEngine {
     const gain = ctx.createGain();
     gain.gain.value = bank.gain * hitAmp * (0.93 + Math.random() * 0.13);
 
-    const panner = ctx.createStereoPanner();
-    panner.pan.value = Math.max(
-      -0.5,
-      Math.min(0.5, (key.worldX / BOARD_DIMS.widthWorld) * 0.8),
-    );
-
     node.connect(gain);
-    gain.connect(panner);
-    panner.connect(this.masterGain);
+    if (typeof ctx.createStereoPanner === "function") {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = Math.max(
+        -0.5,
+        Math.min(0.5, (key.worldX / BOARD_DIMS.widthWorld) * 0.8),
+      );
+      gain.connect(panner);
+      panner.connect(this.masterGain);
+    } else {
+      gain.connect(this.masterGain);
+    }
 
     node.start(0, slot * SLOT_DURATION_SEC, PLAY_WINDOW_SEC / rate);
   }
 
   playKey(key: KeyDef, isRelease = false): void {
     if (this.config.volume <= 0.005) return;
-    const ctx = this.ensureContext();
+    const ctx = this.ensureContext(!isRelease);
     if (!ctx) return;
 
     const switchId = this.config.switchType;
     const ready = this.decodedBuffers.get(switchId);
+
+    const schedule = (buf: AudioBuffer) => {
+      if (this.ctx !== ctx || this.disposed) return;
+      if (ctx.state === "running") {
+        this.triggerFromBuffer(ctx, buf, key, isRelease, switchId);
+        return;
+      }
+      const requestedAt = performance.now();
+      ctx
+        .resume()
+        .then(() => {
+          if (
+            this.ctx === ctx &&
+            !this.disposed &&
+            ctx.state === "running" &&
+            performance.now() - requestedAt <= RESUME_STALE_MS
+          ) {
+            this.triggerFromBuffer(ctx, buf, key, isRelease, switchId);
+          }
+        })
+        .catch(() => {});
+    };
+
     if (ready) {
-      this.triggerFromBuffer(ctx, ready, key, isRelease, switchId);
+      schedule(ready);
       return;
     }
 
     void this.ensureDecoded(switchId, ctx).then((buf) => {
-      if (buf && this.ctx === ctx) {
-        this.triggerFromBuffer(ctx, buf, key, isRelease, switchId);
-      }
+      if (buf) schedule(buf);
     });
   }
 
   dispose(): void {
+    this.disposed = true;
     this.decodedBuffers.clear();
     this.decoding.clear();
-    if (this.ctx) {
-      this.ctx.close().catch(() => {});
-      this.ctx = null;
-      this.masterGain = null;
-      this.lowShelf = null;
-      this.highCut = null;
-    }
+    closePlaybackAudioContext(this.ctx);
+    this.ctx = null;
+    this.masterGain = null;
+    this.lowShelf = null;
+    this.highCut = null;
   }
 }

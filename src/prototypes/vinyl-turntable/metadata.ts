@@ -5,7 +5,7 @@ export const metadata: PrototypeMetadata = {
   description: "Groove-up physical record player in Three.js",
   tags: ["3d", "threejs", "web-audio"],
   createdAt: "2026-12-18",
-  updatedAt: "2026-12-26T14:20:00Z",
+  updatedAt: "2026-12-29T13:35:00Z",
   credits: [
     {
       name: "Guillermo Rauch (@rauchg) — Vinyl",

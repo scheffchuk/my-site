@@ -30,7 +30,8 @@
     ],
     "typescript/no-explicit-any": "error",
     "guardrails/no-prose-comments": "error",
-    "guardrails/no-direct-process-env": "error"
+    "guardrails/no-direct-process-env": "error",
+    "guardrails/no-raw-audio-context": "error"
   },
   "overrides": [
     {
@@ -126,6 +127,14 @@
     },
     {
       "files": [
+        "src/lib/audio-session.client.ts"
+      ],
+      "rules": {
+        "guardrails/no-raw-audio-context": "off"
+      }
+    },
+    {
+      "files": [
         "tests/**",
         "**/*.test.{ts,tsx}",
         "**/*.spec.{ts,tsx}"
@@ -133,7 +142,8 @@
       "rules": {
         "eslint/no-restricted-imports": "off",
         "guardrails/no-direct-process-env": "off",
-        "guardrails/no-raw-use-effect": "off"
+        "guardrails/no-raw-use-effect": "off",
+        "guardrails/no-raw-audio-context": "off"
       }
     }
   ],
