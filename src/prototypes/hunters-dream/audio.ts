@@ -1,3 +1,10 @@
+import {
+  closePlaybackAudioContext,
+  createPlaybackAudioContext,
+  setPlaybackAudioAudible,
+  touchPlaybackAudio,
+  unlockPlaybackAudio,
+} from "@/lib/audio-session.client";
 import type { createAmbience, ListenerPose } from "./ambience";
 import type { createScore } from "./music";
 import type { createDoll } from "./doll";
@@ -147,13 +154,15 @@ export function createDreamAudio(
 
   function syncVolume() {
     if (!ctx || !master) return;
-    if (!enabled || !active) {
+    const audible = enabled && active;
+    setPlaybackAudioAudible(ctx, audible);
+    if (!audible) {
       score?.pause();
       ambience?.stopGate();
     }
     const now = ctx.currentTime;
     master.gain.cancelScheduledValues(now);
-    master.gain.setTargetAtTime(enabled && active ? 0.65 : 0, now, 0.06);
+    master.gain.setTargetAtTime(audible ? 0.65 : 0, now, 0.06);
   }
 
   async function startAmbience() {
@@ -176,17 +185,14 @@ export function createDreamAudio(
   function unlock() {
     if (disposed || !enabled) return;
     if (typeof window === "undefined") return;
-    const AudioCtor =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtor) return;
     if (!ctx) {
-      try {
-        ctx = new AudioCtor();
-      } catch {
-        return;
-      }
+      ctx = createPlaybackAudioContext(undefined, {
+        isAudible: () => !disposed && enabled && active,
+        onResume: () => {
+          void startAmbience();
+        },
+      });
+      if (!ctx) return;
       void decode(ctx);
       master = ctx.createGain();
       master.gain.value = 0;
@@ -205,6 +211,8 @@ export function createDreamAudio(
       music.connect(master);
       doll?.connect(ctx, master, garden, music);
     }
+    setPlaybackAudioAudible(ctx, enabled && active);
+    unlockPlaybackAudio(ctx, true);
     if (ctx.state !== "running" && ctx.state !== "closed") {
       void ctx
         .resume()
@@ -240,6 +248,7 @@ export function createDreamAudio(
       syncVolume();
     } else if (crossed && enabled && ctx && music) score?.play(ctx, music);
     if (!enabled || !active || ctx?.state !== "running") return;
+    touchPlaybackAudio();
     if (listener) ambience?.update(inside, listener);
   }
 
@@ -252,6 +261,7 @@ export function createDreamAudio(
     options: { lowpass?: number; delay?: number } = {},
   ) {
     if (!ctx || !bank || !master) return;
+    touchPlaybackAudio();
     const source = ctx.createBufferSource();
     source.buffer = bank;
     source.playbackRate.value = rate;
@@ -342,10 +352,8 @@ export function createDreamAudio(
     doll?.dispose();
     score?.dispose();
     ambience?.dispose();
-    if (ctx) {
-      void ctx.close().catch(() => {});
-      ctx = null;
-    }
+    closePlaybackAudioContext(ctx);
+    ctx = null;
     music = master = null;
     garden = workshop = null;
     voices.clear();

@@ -5,7 +5,7 @@ export const metadata: PrototypeMetadata = {
   description: "3D outdoor frost monitor in WebGPU",
   tags: ["3d", "webgpu", "vgpu"],
   createdAt: "2026-12-26",
-  updatedAt: "2026-12-26T03:03:00Z",
+  updatedAt: "2026-12-29T13:35:00Z",
   credits: [
     {
       name: "UI SDK — Frost Alarm",

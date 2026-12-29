@@ -1,29 +1,23 @@
+import {
+  createPlaybackAudioContext,
+  touchPlaybackAudio,
+  unlockPlaybackAudio,
+} from "@/lib/audio-session.client";
+
 let sharedCtx: AudioContext | null = null;
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
-  const Ctor =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext })
-      .webkitAudioContext;
-  if (!Ctor) return null;
-  if (!sharedCtx) {
-    try {
-      sharedCtx = new Ctor();
-    } catch {
-      return null;
-    }
+  if (!sharedCtx || sharedCtx.state === "closed") {
+    sharedCtx = createPlaybackAudioContext({ latencyHint: "interactive" });
   }
-  if (sharedCtx.state === "suspended") {
-    sharedCtx.resume().catch(() => {});
-  }
+  if (!sharedCtx) return null;
+  unlockPlaybackAudio(sharedCtx, true);
   return sharedCtx;
 }
 
-export function playSwitchClick(armed: boolean) {
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
+function triggerSwitchClick(ctx: AudioContext, armed: boolean) {
+  touchPlaybackAudio();
   const now = ctx.currentTime;
 
   const length = Math.floor(ctx.sampleRate * 0.022);
@@ -63,4 +57,23 @@ export function playSwitchClick(armed: boolean) {
   thumpGain.connect(ctx.destination);
   osc.start(now);
   osc.stop(now + 0.03);
+}
+
+export function playSwitchClick(armed: boolean) {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  if (ctx.state === "running") {
+    triggerSwitchClick(ctx, armed);
+    return;
+  }
+
+  ctx
+    .resume()
+    .then(() => {
+      if (ctx.state === "running") {
+        triggerSwitchClick(ctx, armed);
+      }
+    })
+    .catch(() => {});
 }

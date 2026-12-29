@@ -1,3 +1,4 @@
+import { transliterateForQwerty } from "./typing-planner";
 import type {
   AnatomyLayerDef,
   ColorwayId,
@@ -1148,11 +1149,7 @@ buildCharMap();
 
 export function planTypingStrokes(text: string): TypingStroke[] {
   const strokes: TypingStroke[] = [];
-  const normalized = text
-    .replace(/\r\n?/g, "\n")
-    .replace(/[‘’]/g, "'")
-    .replace(/[“”]/g, '"')
-    .replace(/[–—]/g, "-");
+  const normalized = transliterateForQwerty(text);
 
   const mapped: { code: string; shift: boolean }[] = [];
   for (const ch of normalized) {
