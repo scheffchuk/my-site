@@ -90,7 +90,7 @@ export function attachKeyboardPointerControls({
 
     if (activePointers.size === 2) {
       if (pressedKeyCode) {
-        sim.releaseKey(pressedKeyCode, false);
+        sim.releaseKey(pressedKeyCode, performance.now(), false);
         pressedKeyCode = null;
       }
       movedBeyondClick = true;
@@ -155,7 +155,7 @@ export function attachKeyboardPointerControls({
       if (!movedBeyondClick && dist >= DRAG_THRESHOLD_PX) {
         movedBeyondClick = true;
         if (pressedKeyCode) {
-          sim.releaseKey(pressedKeyCode, false);
+          sim.releaseKey(pressedKeyCode, performance.now(), false);
           pressedKeyCode = null;
         }
         sim.camMode = "drag";
@@ -222,7 +222,7 @@ export function attachKeyboardPointerControls({
     primaryPointerId = null;
 
     if (pressedKeyCode) {
-      sim.releaseKey(pressedKeyCode, !cancelled);
+      sim.releaseKey(pressedKeyCode, performance.now(), !cancelled);
       pressedKeyCode = null;
     }
 

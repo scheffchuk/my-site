@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnatomyPanel } from "./anatomy-panel";
 import { KeyboardAudioEngine } from "./audio";
-import { KEY_BY_CODE } from "./data";
+import { DEFAULT_KEYBOARD_KNOBS, KEY_BY_CODE } from "./data";
 import { KeyboardDock } from "./keyboard-dock";
 import { KeyboardStaticFallback } from "./mchose-g75-static-fallback";
 import { mountKeyboardVgpu } from "./mchose-g75-vgpu";
@@ -43,22 +43,19 @@ export function KeyboardStage({
   const rendererRef = useRef<KeyboardRendererHandle | null>(null);
   const initialKnobsRef = useRef(knobs);
   const initialIsDarkRef = useRef(isDark);
-  const prevVolumeRef = useRef(knobs.volume > 0 ? knobs.volume : 0.74);
+  const prevVolumeRef = useRef(
+    knobs.volume > 0 ? knobs.volume : DEFAULT_KEYBOARD_KNOBS.volume,
+  );
 
   const audio = useMemo(() => new KeyboardAudioEngine(), []);
   useEffect(() => () => audio.dispose(), [audio]);
 
   useEffect(() => {
-    audio.setConfig({
-      switchType: knobs.switchType,
-      volume: knobs.volume,
-      thock: knobs.thock,
-      pitch: knobs.pitch,
-    });
+    audio.setConfig(knobs);
     if (knobs.volume > 0.01) {
       prevVolumeRef.current = knobs.volume;
     }
-  }, [audio, knobs.pitch, knobs.switchType, knobs.thock, knobs.volume]);
+  }, [audio, knobs]);
 
   const [backend, setBackend] = useState<KeyboardBackend>("webgpu");
   const [gpuReady, setGpuReady] = useState(false);
@@ -150,17 +147,13 @@ export function KeyboardStage({
 
   const handleSwitchChange = useCallback(
     (switchType: SwitchId) => {
-      audio.setConfig({
-        switchType,
-        volume: knobs.volume,
-        thock: knobs.thock,
-        pitch: knobs.pitch,
-      });
+      audio.start();
+      audio.setConfig({ ...knobs, switchType });
       onPatchKnobs({ switchType });
       rendererRef.current?.pressKey("KeyJ", true);
       window.setTimeout(() => rendererRef.current?.releaseKey("KeyJ"), 110);
     },
-    [audio, knobs.pitch, knobs.thock, knobs.volume, onPatchKnobs],
+    [audio, knobs, onPatchKnobs],
   );
 
   const handleColorwayChange = useCallback(
@@ -174,29 +167,19 @@ export function KeyboardStage({
   );
 
   const handleToggleMute = useCallback(() => {
+    audio.start();
     onPatchKnobs({
       volume: knobs.volume > 0.005 ? 0 : prevVolumeRef.current,
     });
-  }, [knobs.volume, onPatchKnobs]);
+  }, [audio, knobs.volume, onPatchKnobs]);
 
   const ensureAudible = useCallback(() => {
+    audio.start();
     if (knobs.volume > 0.005) return;
     const restored = prevVolumeRef.current;
-    audio.setConfig({
-      switchType: knobs.switchType,
-      volume: restored,
-      thock: knobs.thock,
-      pitch: knobs.pitch,
-    });
+    audio.setConfig({ ...knobs, volume: restored });
     onPatchKnobs({ volume: restored });
-  }, [
-    audio,
-    knobs.pitch,
-    knobs.switchType,
-    knobs.thock,
-    knobs.volume,
-    onPatchKnobs,
-  ]);
+  }, [audio, knobs, onPatchKnobs]);
 
   const handleToggleDemo = useCallback(() => {
     if (playing) {

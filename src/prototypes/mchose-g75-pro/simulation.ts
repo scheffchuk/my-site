@@ -153,7 +153,7 @@ export class KeyboardSimulation {
     return key;
   }
 
-  releaseKey(code: string, playAudio = true, nowMs = performance.now()): void {
+  releaseKey(code: string, nowMs: number, playAudio = true): void {
     const key = KEY_BY_CODE.get(code);
     if (!key) return;
     const idx = key.index;
@@ -165,7 +165,6 @@ export class KeyboardSimulation {
         this.pendingReleaseAtMs[idx] =
           this.hitTimeMs[idx] + MIN_RELEASE_DELAY_MS;
       } else {
-        this.pendingReleaseAtMs[idx] = 0;
         this.audio.playKey(key, true);
       }
     }
@@ -190,8 +189,9 @@ export class KeyboardSimulation {
 
   stopDemo(): void {
     if (!this.demoRunning && this.demoHeldCodes.size === 0) return;
+    const nowMs = performance.now();
     for (const code of this.demoHeldCodes) {
-      this.releaseKey(code, false);
+      this.releaseKey(code, nowMs, false);
     }
     this.demoHeldCodes.clear();
     this.demoStrokes = [];
@@ -222,7 +222,7 @@ export class KeyboardSimulation {
           this.pressKey(stroke.code, nowMs, true);
         } else {
           this.demoHeldCodes.delete(stroke.code);
-          this.releaseKey(stroke.code, true, nowMs);
+          this.releaseKey(stroke.code, nowMs, true);
         }
       }
       if (this.demoCursor >= this.demoStrokes.length) {
@@ -234,9 +234,7 @@ export class KeyboardSimulation {
       const dueAt = this.pendingReleaseAtMs[i];
       if (dueAt > 0 && nowMs >= dueAt) {
         this.pendingReleaseAtMs[i] = 0;
-        if (this.heldCount[i] === 0) {
-          this.audio.playKey(KEYS_82[i], true);
-        }
+        this.audio.playKey(KEYS_82[i], true);
       }
     }
 

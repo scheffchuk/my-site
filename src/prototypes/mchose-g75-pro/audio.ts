@@ -1,4 +1,4 @@
-import { BOARD_DIMS } from "./data";
+import { BOARD_DIMS, DEFAULT_KEYBOARD_KNOBS } from "./data";
 import type { KeyDef, SwitchId } from "./types";
 
 export interface AcousticConfig {
@@ -7,6 +7,8 @@ export interface AcousticConfig {
   thock: number;
   pitch: number;
 }
+
+export const METER_RESTING_HEIGHT_PX = 3;
 
 const BANK_URLS: Record<SwitchId, string> = {
   "matcha-latte-v2": "/prototypes/mchose-g75-pro/audio/matcha-latte-v2.wav",
@@ -33,10 +35,10 @@ export class KeyboardAudioEngine {
   private bins = new Uint8Array(128);
   private lastHitMs = -Infinity;
   private config: AcousticConfig = {
-    switchType: "matcha-latte-v2",
-    volume: 0.74,
-    thock: 0.5,
-    pitch: 1,
+    switchType: DEFAULT_KEYBOARD_KNOBS.switchType,
+    volume: DEFAULT_KEYBOARD_KNOBS.volume,
+    thock: DEFAULT_KEYBOARD_KNOBS.thock,
+    pitch: DEFAULT_KEYBOARD_KNOBS.pitch,
   };
 
   constructor() {
@@ -86,6 +88,10 @@ export class KeyboardAudioEngine {
       });
     this.decoding.set(id, job);
     return job;
+  }
+
+  start(): void {
+    this.ensureContext();
   }
 
   setConfig(next: AcousticConfig): void {
@@ -181,13 +187,13 @@ export class KeyboardAudioEngine {
     }
 
     const isSpace = key.code === "Space";
-    const isWide = key.widthU >= 1.7;
+    const isWide = key.widthU >= 1.75;
     const slot = isRelease
-      ? 8 + ((hash + ((Math.random() * 4) | 0)) % 4)
+      ? 8 + ((hash + Math.floor(Math.random() * 4)) % 4)
       : isSpace
         ? 14 + Math.floor(Math.random() * 2)
         : isWide
-          ? 12 + ((Math.random() * 2) | 0)
+          ? 12 + Math.floor(Math.random() * 2)
           : (hash + Math.floor(Math.random() * 3)) % 8;
 
     const baseRate =
@@ -246,7 +252,7 @@ export class KeyboardAudioEngine {
     const age = performance.now() - this.lastHitMs;
     if (!this.analyser || age > 310) {
       for (let i = 0; i < outHeights.length; i++) {
-        outHeights[i] = 3;
+        outHeights[i] = METER_RESTING_HEIGHT_PX;
       }
       return false;
     }
@@ -255,7 +261,10 @@ export class KeyboardAudioEngine {
     for (let i = 0; i < outHeights.length; i++) {
       const binVal = this.bins[1 + i * 2] ?? 0;
       const weight = baseWeights[i] ?? 8;
-      outHeights[i] = Math.min(34, 3 + (binVal * 0.15 + weight * 0.38) * decay);
+      outHeights[i] = Math.min(
+        34,
+        METER_RESTING_HEIGHT_PX + (binVal * 0.15 + weight * 0.38) * decay,
+      );
     }
     return true;
   }

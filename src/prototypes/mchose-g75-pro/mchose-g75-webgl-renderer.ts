@@ -851,7 +851,7 @@ export function mountKeyboardWebGL({
       sim.pressKey(code, performance.now(), true);
     },
     releaseKey(code) {
-      sim.releaseKey(code, true);
+      sim.releaseKey(code, performance.now(), true);
     },
     releaseAllKeys() {
       sim.releaseAllKeys();

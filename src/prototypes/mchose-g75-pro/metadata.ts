@@ -11,7 +11,7 @@ export const metadata: PrototypeMetadata = {
       name: "Keytone by 1weiho",
       role: "Interactive 3D keyboard playground & audio architecture inspiration",
       url: "https://github.com/1weiho/keytone",
-      note: "Remixed into a single-board MCHOSE G75 Pro study rendered in WebGPU with Keytone-style 44.1 kHz 16-slot (100 ms/slot) transient playback and an exploded 9-layer hardware anatomy view.",
+      note: "Remixed into a single-board MCHOSE G75 Pro study rendered in WebGPU with Keytone-style 16-slot transient playback and an exploded 9-layer hardware anatomy view.",
     },
     {
       name: "MCHOSE",
@@ -21,15 +21,15 @@ export const metadata: PrototypeMetadata = {
     },
     {
       name: "button-sounds by Josh Comeau",
-      role: "MIT-licensed 48 kHz studio EPOMAKER x LEOBOG Hi75 recordings",
+      role: "MIT-licensed EPOMAKER × LEOBOG Hi75 studio recordings",
       url: "https://github.com/joshwcomeau/button-sounds",
-      note: "Isolated key-down, key-up, heavy modifier, and spacebar transients packed into the 44.1 kHz 16-slot Matcha Latte V2 bank.",
+      note: "Isolated key-down, key-up, heavy modifier, and spacebar transients for the Matcha Latte V2 bank.",
     },
     {
       name: "MechSim (cjlangan / Mechvibes community)",
-      role: "MIT-licensed PBT linear switch recordings (cherrymx-black-pbt)",
+      role: "MIT-licensed Cherry MX Black (PBT) switch recordings",
       url: "https://github.com/cjlangan/MechSim",
-      note: "Isolated key-down, key-up, modifier, and spacebar transients packed into the 44.1 kHz 16-slot Cabbage Tofu V2 bank.",
+      note: "Isolated key-down, key-up, modifier, and spacebar transients for the Cabbage Tofu V2 bank.",
     },
   ],
 };
