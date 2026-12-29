@@ -41,7 +41,7 @@ export function KeyboardDock({
   return (
     <nav
       aria-label="Keyboard controls"
-      className="border-border/80 bg-card/80 absolute bottom-4 left-4 z-10 inline-flex items-center gap-0.5 rounded-full border p-1 shadow-[0_2px_12px_rgba(0,0,0,0.06)] backdrop-blur-xl sm:bottom-5 sm:left-1/2 sm:-translate-x-1/2 sm:gap-1 dark:shadow-[0_4px_20px_rgba(0,0,0,0.36)]"
+      className="border-border/80 bg-card/80 absolute bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-4 z-10 inline-flex items-center gap-0.5 rounded-full border p-1 shadow-[0_2px_12px_rgba(0,0,0,0.06)] backdrop-blur-xl sm:bottom-5 sm:left-1/2 sm:-translate-x-1/2 sm:gap-1 dark:shadow-[0_4px_20px_rgba(0,0,0,0.36)]"
     >
       <button
         type="button"

@@ -39,7 +39,7 @@ export function AnatomyPanel({
             <button
               type="button"
               onClick={() => onActiveLayerChange(-1)}
-              className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex min-h-10 min-w-10 items-center justify-center rounded-full px-2 text-[11px] font-medium transition-colors sm:min-h-7 sm:min-w-0 sm:py-1"
+              className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex min-h-11 min-w-11 items-center justify-center rounded-full px-2 text-[11px] font-medium transition-colors sm:min-h-7 sm:min-w-0 sm:py-1"
             >
               All
             </button>
@@ -48,7 +48,7 @@ export function AnatomyPanel({
             type="button"
             onClick={onCloseAnatomy}
             aria-label="Exit anatomy view"
-            className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-10 items-center justify-center rounded-full transition-colors sm:size-7"
+            className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-11 items-center justify-center rounded-full transition-colors sm:size-7"
           >
             <X className="size-3.5" />
           </button>
@@ -63,7 +63,7 @@ export function AnatomyPanel({
           value={Math.round(explode * 100)}
           onChange={(e) => onExplodeChange(Number(e.target.value) / 100)}
           aria-label="Anatomy explode separation"
-          className="accent-foreground h-10 flex-1 cursor-pointer sm:h-1.5"
+          className="accent-foreground h-11 flex-1 cursor-pointer sm:h-1.5"
         />
         <span className="text-muted-foreground w-8 text-right font-mono text-[11px] tabular-nums">
           {Math.round(explode * 100)}%
@@ -81,7 +81,7 @@ export function AnatomyPanel({
               type="button"
               onClick={() => onActiveLayerChange(isSelected ? -1 : layer.id)}
               aria-pressed={isSelected}
-              className={`press-feedback flex min-h-10 shrink-0 items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs transition-colors sm:min-h-0 sm:w-full ${
+              className={`press-feedback flex min-h-11 shrink-0 items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs transition-colors sm:min-h-0 sm:w-full ${
                 isSelected
                   ? "bg-foreground text-background font-medium"
                   : isPeeled

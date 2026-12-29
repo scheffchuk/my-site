@@ -41,7 +41,7 @@ export function TypistDialog({ onTypeText }: TypistDialogProps) {
       <DialogBackdrop className="fixed inset-0 z-40 bg-black/40 backdrop-blur-xs transition-opacity duration-150 ease-out data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none" />
       <DialogContent
         initialFocus="#g75-custom-text"
-        className="border-border/80 bg-card/95 text-card-foreground fixed top-1/2 left-1/2 z-50 w-[min(26rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border p-4 shadow-2xl backdrop-blur-xl transition-[opacity,transform] duration-150 ease-out data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-reduce:transition-none sm:p-5"
+        className="border-border/80 bg-card/95 text-card-foreground fixed top-1/2 left-1/2 z-50 w-[min(26rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border p-4 shadow-2xl backdrop-blur-xl transition-[opacity,scale] duration-150 ease-out data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-reduce:transition-none sm:p-5"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -54,7 +54,7 @@ export function TypistDialog({ onTypeText }: TypistDialogProps) {
           </div>
           <DialogClose
             aria-label="Close dialog"
-            className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-10 items-center justify-center rounded-full transition-colors sm:size-8"
+            className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-11 items-center justify-center rounded-full transition-colors sm:size-8"
           >
             <X className="size-4" />
           </DialogClose>

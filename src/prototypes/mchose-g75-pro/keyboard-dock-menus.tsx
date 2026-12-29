@@ -22,7 +22,7 @@ import type {
 } from "./types";
 
 const POPOVER_SURFACE =
-  "border-border/80 bg-popover/92 text-popover-foreground z-30 origin-(--transform-origin) rounded-2xl border p-1.5 shadow-xl backdrop-blur-xl transition-[opacity,transform] duration-150 ease-out focus:outline-none data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0 motion-reduce:transition-none";
+  "border-border/80 bg-popover/92 text-popover-foreground z-30 origin-(--transform-origin) rounded-2xl border p-1.5 shadow-xl backdrop-blur-xl transition-[opacity,scale] duration-150 ease-out focus:outline-none data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0 motion-reduce:transition-none";
 
 const VIEW_ITEMS: readonly {
   readonly id: KeyboardViewId;
@@ -180,7 +180,7 @@ export function LookMenu({
         align="center"
         sideOffset={10}
         initialFocus="content"
-        className={`${POPOVER_SURFACE} w-64`}
+        className={`${POPOVER_SURFACE} w-72 sm:w-64`}
       >
         <div className="flex items-center justify-between px-2.5 pt-1 pb-2">
           <span className="text-muted-foreground text-[11px] font-medium">
@@ -191,7 +191,7 @@ export function LookMenu({
           </span>
         </div>
 
-        <div className="grid grid-cols-6 justify-items-center gap-0.5 px-1 pb-1">
+        <div className="grid grid-cols-6 justify-items-center gap-0.5 px-0.5 pb-1">
           {(Object.keys(COLORWAYS) as ColorwayId[]).map((id) => {
             const item = COLORWAYS[id];
             const selected = colorway === id;
@@ -203,7 +203,7 @@ export function LookMenu({
                 aria-pressed={selected}
                 title={item.label}
                 onClick={() => onColorwayChange(id)}
-                className="press-feedback focus-visible:ring-ring hover:bg-muted/60 flex size-9 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-none"
+                className="press-feedback focus-visible:ring-ring hover:bg-muted/60 flex size-11 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-none sm:size-9"
               >
                 <span
                   className={`size-5 rounded-full border border-black/15 transition-shadow ${
