@@ -43,7 +43,7 @@ export function KeyboardStage({
   const rendererRef = useRef<KeyboardRendererHandle | null>(null);
   const initialKnobsRef = useRef(knobs);
   const initialIsDarkRef = useRef(isDark);
-  const prevVolumeRef = useRef(knobs.volume > 0 ? knobs.volume : 0.76);
+  const prevVolumeRef = useRef(knobs.volume > 0 ? knobs.volume : 0.74);
 
   const audio = useMemo(() => new KeyboardAudioEngine(), []);
   useEffect(() => () => audio.dispose(), [audio]);
@@ -179,14 +179,41 @@ export function KeyboardStage({
     });
   }, [knobs.volume, onPatchKnobs]);
 
-  const handleToggleDemo = useCallback(() => {
-    if (playing) rendererRef.current?.stopDemo();
-    else rendererRef.current?.startDemo();
-  }, [playing]);
+  const ensureAudible = useCallback(() => {
+    if (knobs.volume > 0.005) return;
+    const restored = prevVolumeRef.current;
+    audio.setConfig({
+      switchType: knobs.switchType,
+      volume: restored,
+      thock: knobs.thock,
+      pitch: knobs.pitch,
+    });
+    onPatchKnobs({ volume: restored });
+  }, [
+    audio,
+    knobs.pitch,
+    knobs.switchType,
+    knobs.thock,
+    knobs.volume,
+    onPatchKnobs,
+  ]);
 
-  const handleTypeCustomText = useCallback((text: string) => {
-    rendererRef.current?.startDemo(text);
-  }, []);
+  const handleToggleDemo = useCallback(() => {
+    if (playing) {
+      rendererRef.current?.stopDemo();
+      return;
+    }
+    ensureAudible();
+    rendererRef.current?.startDemo();
+  }, [ensureAudible, playing]);
+
+  const handleTypeCustomText = useCallback(
+    (text: string) => {
+      ensureAudible();
+      rendererRef.current?.startDemo(text);
+    },
+    [ensureAudible],
+  );
 
   const handleResetCamera = useCallback(() => {
     rendererRef.current?.resetCamera();

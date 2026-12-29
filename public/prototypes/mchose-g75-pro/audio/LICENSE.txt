@@ -1,12 +1,16 @@
 Third-Party Audio Sample Licenses
 =================================
 
-The 32 kHz mono 16-slot (180 ms/slot) WAV banks in this directory
-(`matcha-latte-v2.wav` and `cabbage-tofu-v2.wav`) are resampled and
-EQ-voiced linear POM switch stand-in packs compiled from the following
-MIT-licensed open-source repository:
+The 44.1 kHz mono 16-slot (100 ms/slot, 1.6 s) WAV banks in this directory
+(`matcha-latte-v2.wav` and `cabbage-tofu-v2.wav`) are sliced into isolated
+downstroke, upstroke, modifier, and spacebar transients from the following
+MIT-licensed open-source repositories:
 
-1. MechSim (nk-cream pack, originating from Mechvibes community packs)
+1. button-sounds (EPOMAKER x LEOBOG Hi75 48 kHz studio recordings → matcha-latte-v2.wav)
+   Source: https://github.com/joshwcomeau/button-sounds
+   Copyright (c) 2026-present Josh Comeau
+
+2. MechSim (cherrymx-black-pbt pack, originating from Mechvibes community packs → cabbage-tofu-v2.wav)
    Source: https://github.com/cjlangan/MechSim
    Upstream community ecosystem: https://github.com/hainguyents13/mechvibes
    Copyright (c) 2025 Connor Langan
