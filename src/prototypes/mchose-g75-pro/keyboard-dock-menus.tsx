@@ -24,6 +24,9 @@ import type {
 const POPOVER_SURFACE =
   "border-border/80 bg-popover/92 text-popover-foreground z-30 origin-(--transform-origin) rounded-2xl border p-1.5 shadow-xl backdrop-blur-xl transition-[opacity,scale] duration-150 ease-out focus:outline-none data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0 motion-reduce:transition-none";
 
+const ICON_SWATCH_DOT =
+  "pointer-events-none absolute -right-1 -bottom-1 size-2 rounded-full border border-black/15";
+
 const VIEW_ITEMS: readonly {
   readonly id: KeyboardViewId;
   readonly label: string;
@@ -66,7 +69,7 @@ export function SoundSwitchMenu({
               <Volume2 className="size-4 sm:hidden" />
               <span
                 aria-hidden="true"
-                className="absolute -right-1 -bottom-0.5 size-2 rounded-full border border-black/15 sm:static sm:size-2.5"
+                className={`${ICON_SWATCH_DOT} sm:static sm:size-2.5`}
                 style={{ backgroundColor: currentSwitch.swatchHex }}
               />
             </>
@@ -168,12 +171,14 @@ export function LookMenu({
         title={`Colorway & Backlight (${currentColorway.label})`}
         className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring press-feedback relative inline-flex size-11 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-none sm:size-9"
       >
-        <Palette className="size-4" />
-        <span
-          aria-hidden="true"
-          className="border-card absolute right-2 bottom-2 size-2 rounded-full border sm:right-1.5 sm:bottom-1.5"
-          style={{ backgroundColor: currentColorway.swatch }}
-        />
+        <span className="relative inline-flex items-center justify-center">
+          <Palette className="size-4" />
+          <span
+            aria-hidden="true"
+            className={ICON_SWATCH_DOT}
+            style={{ backgroundColor: currentColorway.swatch }}
+          />
+        </span>
       </PopoverTrigger>
       <PopoverContent
         side="top"
