@@ -20,16 +20,15 @@ export const metadata: PrototypeMetadata = {
       note: "Dimensions (321.62 × 139.48 × 42.14 mm), 82-key 75% layout, 5-layer acoustic dampening stack, and Huano Matcha Latte V2 / KTT Cabbage Tofu V2 switch specs.",
     },
     {
-      name: "PERFECT_PC — MCHOSE G75 Pro Matcha Latte Sound Test",
+      name: "Stephanie Stanton — MCHOSE G75 Pro Matcha Latte V2 ASMR",
       role: "Huano Matcha Latte V2 typing recording source",
-      url: "https://www.youtube.com/watch?v=91iFzZBWPDo",
-      note: "Real MCHOSE G75 Pro Matcha Latte typing test sliced into isolated downstroke, release, modifier, and spacebar transients.",
+      url: "https://www.youtube.com/watch?v=orjjS6FfXkQ",
+      note: "Real MCHOSE G75 Pro Matcha Latte V2 ASMR recording sliced into a 24-slot 140 ms bank with dedicated alpha, stabilized modifier, and spacebar downstrokes and upstrokes.",
     },
     {
-      name: "PERFECT_PC — MCHOSE G75 Pro Tofu Axis V2 Sound Test",
-      role: "KTT Cabbage Tofu V2 typing recording source",
-      url: "https://www.youtube.com/watch?v=TXaz2xazMOQ",
-      note: "Real MCHOSE G75 Pro Cabbage Tofu V2 typing test sliced into isolated downstroke, release, modifier, and spacebar transients.",
+      name: "MCHOSE G75 Pro — KTT Cabbage Tofu V2 Recording",
+      role: "KTT Cabbage Tofu V2 real-board typing recording",
+      note: "First-party MCHOSE G75 Pro Cabbage Tofu V2 recording sliced into a 24-slot 140 ms bank with dedicated alpha, stabilized modifier, and spacebar downstrokes and upstrokes.",
     },
   ],
 };
