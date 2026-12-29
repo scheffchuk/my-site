@@ -33,19 +33,23 @@ export function TypistDialog({ onTypeText }: TypistDialogProps) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
         aria-label="Type custom text"
-        className="border-border bg-card/85 text-foreground hover:bg-muted focus-visible:ring-ring press-feedback inline-flex size-11 items-center justify-center rounded-full border backdrop-blur-md transition-colors focus-visible:ring-2 focus-visible:outline-none"
+        title="Type custom text"
+        className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring press-feedback inline-flex size-11 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-none sm:size-9"
       >
         <Type className="size-4" />
       </DialogTrigger>
-      <DialogBackdrop className="fixed inset-0 z-40 bg-black/45 backdrop-blur-xs" />
-      <DialogContent className="border-border bg-card text-card-foreground fixed top-1/2 left-1/2 z-50 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border p-5 shadow-2xl">
+      <DialogBackdrop className="fixed inset-0 z-40 bg-black/40 backdrop-blur-xs transition-opacity duration-150 ease-out data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none" />
+      <DialogContent
+        initialFocus="#g75-custom-text"
+        className="border-border/80 bg-card/95 text-card-foreground fixed top-1/2 left-1/2 z-50 w-[min(26rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border p-4 shadow-2xl backdrop-blur-xl transition-[opacity,scale] duration-150 ease-out data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0 motion-reduce:transition-none sm:p-5"
+      >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <DialogTitle className="text-foreground text-base font-semibold tracking-tight">
-              Type your text
+            <DialogTitle className="text-foreground text-sm font-semibold tracking-tight">
+              Type custom text
             </DialogTitle>
-            <DialogDescription className="text-muted-foreground mt-1 text-xs">
-              Paste or write a sentence to play it live on the MCHOSE G75 Pro.
+            <DialogDescription className="text-muted-foreground mt-0.5 text-xs">
+              Play any sentence live on the keyboard.
             </DialogDescription>
           </div>
           <DialogClose
@@ -56,7 +60,7 @@ export function TypistDialog({ onTypeText }: TypistDialogProps) {
           </DialogClose>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-3">
+        <form onSubmit={handleSubmit} className="mt-3.5 flex flex-col gap-3">
           <label htmlFor="g75-custom-text" className="sr-only">
             Text to type on MCHOSE G75 Pro
           </label>
@@ -66,19 +70,19 @@ export function TypistDialog({ onTypeText }: TypistDialogProps) {
             onChange={(e) => setDraft(e.target.value)}
             rows={4}
             maxLength={320}
-            placeholder="Type anything to hear the G75 Pro..."
-            className="border-border bg-muted/60 text-foreground placeholder:text-muted-foreground focus-visible:ring-ring w-full resize-none rounded-xl border px-3.5 py-2.5 text-sm leading-relaxed focus-visible:ring-2 focus-visible:outline-none"
+            placeholder="Type anything..."
+            className="border-border bg-muted/60 text-foreground placeholder:text-muted-foreground focus-visible:ring-ring w-full resize-none rounded-xl border px-3 py-2.5 text-base leading-relaxed focus-visible:ring-2 focus-visible:outline-none sm:text-sm"
           />
           <div className="flex items-center justify-end gap-2">
-            <DialogClose className="border-border text-muted-foreground hover:bg-muted inline-flex min-h-11 items-center justify-center rounded-full border px-4 py-2 text-xs font-medium transition-colors sm:min-h-0">
+            <DialogClose className="border-border text-muted-foreground hover:bg-muted inline-flex min-h-11 items-center justify-center rounded-full border px-4 py-2 text-xs font-medium transition-colors sm:min-h-9">
               Cancel
             </DialogClose>
             <button
               type="submit"
-              className="bg-foreground text-background press-feedback inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium transition-opacity hover:opacity-90 sm:min-h-0"
+              className="bg-foreground text-background press-feedback inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium transition-opacity hover:opacity-90 sm:min-h-9"
             >
               <Play className="size-3.5 fill-current" />
-              Type on G75 Pro
+              Play
             </button>
           </div>
         </form>

@@ -1868,10 +1868,10 @@ function buildTopFrame(builder: MeshBuilder): void {
     1,
     0,
     0,
-    0.88,
-    0.88,
-    0.58,
-    0.58,
+    0.9,
+    0.9,
+    0.72,
+    0.72,
   );
   builder.addFlatQuad(
     [leftEdgeX, sy0, sz0],
@@ -1886,10 +1886,10 @@ function buildTopFrame(builder: MeshBuilder): void {
     1,
     0,
     0,
-    0.9,
-    0.9,
-    0.72,
-    0.72,
+    0.92,
+    0.92,
+    0.78,
+    0.78,
   );
   builder.addFlatQuad(
     [leftEdgeX, sy1, sz0],
@@ -1904,10 +1904,10 @@ function buildTopFrame(builder: MeshBuilder): void {
     1,
     0,
     0,
+    0.9,
     0.88,
-    0.84,
-    0.58,
-    0.62,
+    0.72,
+    0.74,
   );
   builder.addFlatQuad(
     [leftEdgeX, sy0, sz1],
@@ -1922,10 +1922,10 @@ function buildTopFrame(builder: MeshBuilder): void {
     1,
     0,
     0,
-    0.84,
     0.88,
-    0.62,
-    0.58,
+    0.9,
+    0.74,
+    0.72,
   );
 
   const iz0 = sz0 + cham;
@@ -1944,11 +1944,11 @@ function buildTopFrame(builder: MeshBuilder): void {
     -1,
     1,
     0,
-    5,
-    0.42,
-    0.42,
-    0.22,
-    0.22,
+    0,
+    0.66,
+    0.66,
+    0.5,
+    0.5,
   );
   builder.addFlatQuad(
     [xCham, iy0, iz0],
@@ -1962,11 +1962,11 @@ function buildTopFrame(builder: MeshBuilder): void {
     -1,
     1,
     0,
-    5,
-    0.48,
-    0.48,
-    0.26,
-    0.26,
+    0,
+    0.72,
+    0.72,
+    0.56,
+    0.56,
   );
   builder.addFlatQuad(
     [xCham, iy1, iz0],
@@ -1980,11 +1980,11 @@ function buildTopFrame(builder: MeshBuilder): void {
     -1,
     1,
     0,
-    5,
-    0.44,
-    0.44,
-    0.24,
-    0.24,
+    0,
+    0.68,
+    0.68,
+    0.52,
+    0.52,
   );
   builder.addFlatQuad(
     [xCham, iy0, iz1],
@@ -1998,11 +1998,11 @@ function buildTopFrame(builder: MeshBuilder): void {
     -1,
     1,
     0,
-    5,
-    0.44,
-    0.44,
-    0.24,
-    0.24,
+    0,
+    0.68,
+    0.68,
+    0.52,
+    0.52,
   );
   builder.addFlatQuad(
     [xBack, iy0, iz0],
@@ -2016,11 +2016,11 @@ function buildTopFrame(builder: MeshBuilder): void {
     -1,
     1,
     0,
-    5,
-    0.22,
-    0.22,
-    0.26,
-    0.26,
+    0,
+    0.5,
+    0.5,
+    0.54,
+    0.54,
   );
 
   const thumbZ = sliderCenterZ - 0.008;
@@ -2038,8 +2038,8 @@ function buildTopFrame(builder: MeshBuilder): void {
     4,
     13,
     [0, 0, 1, 1],
-    0.58,
-    0.88,
+    0.68,
+    0.92,
   );
   const ribCount = 9;
   const ribPitch = 0.0108;
@@ -3501,19 +3501,19 @@ function buildBottomShellAndBattery(builder: MeshBuilder): void {
     cy: badgeY,
     cutW: badgeCutW,
     cutH: badgeCutH,
-    openW: 0.362,
-    openH: 0.14,
-    rad: 0.016,
-    chamfer: 0.0028,
-    depth: 0.018,
-    wallShade: 5,
-    floorShade: 5,
+    openW: 0.36,
+    openH: 0.138,
+    rad: 0.0145,
+    chamfer: 0.0012,
+    depth: 0.014,
+    wallShade: 8,
+    floorShade: 8,
   });
 
-  const doorW = 0.344;
-  const doorH = 0.122;
-  const doorRad = 0.0125;
-  const doorCham = 0.0038;
+  const doorW = 0.3552;
+  const doorH = 0.1332;
+  const doorRad = 0.0132;
+  const doorCham = 0.0015;
   const doorOuter = sampleRearRoundedCW(doorW * 0.5, doorH * 0.5, doorRad, 4);
   const doorFace = sampleRearRoundedCW(
     doorW * 0.5 - doorCham,
@@ -3522,9 +3522,9 @@ function buildBottomShellAndBattery(builder: MeshBuilder): void {
     4,
   );
   const doorN = doorOuter.length;
-  const zDoorBack = rearZ + 0.016;
-  const zDoorShoulder = rearZ + 0.004;
-  const zDoorFront = rearZ + 0.0005;
+  const zDoorBack = rearZ + 0.012;
+  const zDoorShoulder = rearZ + 0.0022;
+  const zDoorFront = rearZ + 0.0004;
 
   for (let i = 0; i < doorN; i++) {
     const j = (i + 1) % doorN;
@@ -3541,10 +3541,10 @@ function buildBottomShellAndBattery(builder: MeshBuilder): void {
       8,
       0,
       8,
-      0.72,
-      0.72,
-      0.38,
-      0.38,
+      0.76,
+      0.76,
+      0.46,
+      0.46,
     );
     builder.addFlatQuad(
       [badgeX + doorOuter[i][0], badgeY + doorOuter[i][1], zDoorShoulder],
@@ -3559,8 +3559,8 @@ function buildBottomShellAndBattery(builder: MeshBuilder): void {
       8,
       0,
       8,
-      0.78,
-      0.78,
+      0.84,
+      0.84,
       0.97,
       0.97,
     );
@@ -3587,7 +3587,7 @@ function buildBottomShellAndBattery(builder: MeshBuilder): void {
   for (let i = 0; i < doorN; i++) {
     const [fx, fy] = doorFace[i];
     const u = 0.2515 - (fx / (doorW - doorCham * 2)) * 0.453;
-    const v = 0.63 - (fy / (doorH - doorCham * 2)) * 0.21;
+    const v = 0.63 - (fy / (doorH - doorCham * 2)) * 0.229;
     faceIds.push(
       builder.addVertex(
         badgeX + fx,

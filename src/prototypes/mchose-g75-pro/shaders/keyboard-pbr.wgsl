@@ -298,10 +298,10 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
         albedo = texSample;
         bumpScale = 0.00042 * grainStrength;
       } else if (shadeId == 13) {
-        albedo = mix(board.caseBottomColor.rgb * 0.84, vec3<f32>(0.36, 0.39, 0.43), 0.16);
-        roughness = 0.56;
+        albedo = mix(board.caseTopColor.rgb, board.caseBottomColor.rgb, 0.45);
+        roughness = 0.54;
         clearcoat = 0.06;
-        bumpScale = 0.00095 * max(grainStrength, 0.15);
+        bumpScale = 0.00085 * max(grainStrength, 0.15);
       } else if (shadeId == 2) {
         albedo = board.caseAccentColor.rgb;
         roughness = 0.20;
