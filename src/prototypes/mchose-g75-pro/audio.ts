@@ -1,4 +1,4 @@
-import { BOARD_DIMS } from "./data";
+import { BOARD_DIMS, DEFAULT_KEYBOARD_KNOBS } from "./data";
 import type { KeyDef, SwitchId } from "./types";
 
 export interface AcousticConfig {
@@ -8,36 +8,37 @@ export interface AcousticConfig {
   pitch: number;
 }
 
+export const METER_RESTING_HEIGHT_PX = 3;
+
 const BANK_URLS: Record<SwitchId, string> = {
   "matcha-latte-v2": "/prototypes/mchose-g75-pro/audio/matcha-latte-v2.wav",
   "cabbage-tofu-v2": "/prototypes/mchose-g75-pro/audio/cabbage-tofu-v2.wav",
 };
 
 const BANK_GAIN: Record<SwitchId, number> = {
-  "matcha-latte-v2": 0.94,
-  "cabbage-tofu-v2": 0.92,
+  "matcha-latte-v2": 0.86,
+  "cabbage-tofu-v2": 0.84,
 };
 
-const SLOT_DURATION_SEC = 0.18;
-const PLAY_WINDOW_SEC = 0.172;
+const SLOT_DURATION_SEC = 0.1;
+const PLAY_WINDOW_SEC = 0.096;
 
 export class KeyboardAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
   private lowShelf: BiquadFilterNode | null = null;
-  private midPeak: BiquadFilterNode | null = null;
   private highCut: BiquadFilterNode | null = null;
   private rawBytes = new Map<SwitchId, Promise<ArrayBuffer>>();
   private decodedBuffers = new Map<SwitchId, AudioBuffer>();
   private decoding = new Map<SwitchId, Promise<AudioBuffer | null>>();
   private bins = new Uint8Array(128);
-  private lastHitMs = 0;
+  private lastHitMs = -Infinity;
   private config: AcousticConfig = {
-    switchType: "matcha-latte-v2",
-    volume: 0.76,
-    thock: 0.65,
-    pitch: 1,
+    switchType: DEFAULT_KEYBOARD_KNOBS.switchType,
+    volume: DEFAULT_KEYBOARD_KNOBS.volume,
+    thock: DEFAULT_KEYBOARD_KNOBS.thock,
+    pitch: DEFAULT_KEYBOARD_KNOBS.pitch,
   };
 
   constructor() {
@@ -80,6 +81,7 @@ export class KeyboardAudioEngine {
       })
       .catch(() => {
         if (this.ctx === ctx) {
+          this.rawBytes.delete(id);
           this.decoding.delete(id);
         }
         return null;
@@ -88,12 +90,16 @@ export class KeyboardAudioEngine {
     return job;
   }
 
+  start(): void {
+    this.ensureContext();
+  }
+
   setConfig(next: AcousticConfig): void {
     this.config = next;
     if (this.ctx) {
       const now = this.ctx.currentTime;
       if (this.masterGain) {
-        this.masterGain.gain.setTargetAtTime(next.volume, now, 0.01);
+        this.masterGain.gain.setTargetAtTime(next.volume, now, 0.008);
       }
       this.syncToneFilters(now);
       void this.ensureDecoded(next.switchType, this.ctx);
@@ -102,23 +108,14 @@ export class KeyboardAudioEngine {
 
   private syncToneFilters(now: number): void {
     const thock = Math.max(0, Math.min(1, this.config.thock));
-    const isMatcha = this.config.switchType === "matcha-latte-v2";
+    const delta = thock - 0.5;
     if (this.lowShelf) {
-      const shelfGain = (thock - 0.5) * 6.0 + (isMatcha ? 2.4 : 0.6);
+      const shelfGain = delta * 8;
       this.lowShelf.gain.setTargetAtTime(shelfGain, now, 0.015);
     }
-    if (this.midPeak) {
-      const peakFreq = isMatcha ? 1050 : 1750;
-      const peakQ = isMatcha ? 1.15 : 1.35;
-      const peakGain = isMatcha ? 2.2 : 3.6;
-      this.midPeak.frequency.setTargetAtTime(peakFreq, now, 0.015);
-      this.midPeak.Q.setTargetAtTime(peakQ, now, 0.015);
-      this.midPeak.gain.setTargetAtTime(peakGain, now, 0.015);
-    }
     if (this.highCut) {
-      const minCut = isMatcha ? 3400 : 6200;
-      const maxCut = isMatcha ? 10800 : 14800;
-      const cutoff = maxCut - thock * (maxCut - minCut);
+      const cutoff =
+        delta <= 0 ? 20000 : 20000 * Math.pow(5200 / 20000, delta * 2);
       this.highCut.frequency.setTargetAtTime(cutoff, now, 0.015);
     }
   }
@@ -137,21 +134,16 @@ export class KeyboardAudioEngine {
 
       const lowShelf = ctx.createBiquadFilter();
       lowShelf.type = "lowshelf";
-      lowShelf.frequency.value = 320;
-
-      const midPeak = ctx.createBiquadFilter();
-      midPeak.type = "peaking";
-      midPeak.frequency.value = 1750;
-      midPeak.Q.value = 1.35;
-      midPeak.gain.value = 3.2;
+      lowShelf.frequency.value = 240;
 
       const highCut = ctx.createBiquadFilter();
       highCut.type = "lowpass";
-      highCut.Q.value = 0.65;
+      highCut.Q.value = 0.707;
+      highCut.frequency.value = 20000;
 
       const compressor = ctx.createDynamicsCompressor();
-      compressor.threshold.value = -9;
-      compressor.ratio.value = 5.5;
+      compressor.threshold.value = -8;
+      compressor.ratio.value = 6;
       compressor.attack.value = 0.002;
       compressor.release.value = 0.08;
 
@@ -160,8 +152,7 @@ export class KeyboardAudioEngine {
       analyser.smoothingTimeConstant = 0.48;
 
       master.connect(lowShelf);
-      lowShelf.connect(midPeak);
-      midPeak.connect(highCut);
+      lowShelf.connect(highCut);
       highCut.connect(compressor);
       compressor.connect(analyser);
       analyser.connect(ctx.destination);
@@ -169,7 +160,6 @@ export class KeyboardAudioEngine {
       this.ctx = ctx;
       this.masterGain = master;
       this.lowShelf = lowShelf;
-      this.midPeak = midPeak;
       this.highCut = highCut;
       this.analyser = analyser;
       this.syncToneFilters(ctx.currentTime);
@@ -203,25 +193,15 @@ export class KeyboardAudioEngine {
       : isSpace
         ? 14 + Math.floor(Math.random() * 2)
         : isWide
-          ? 12 + (hash % 2)
+          ? 12 + Math.floor(Math.random() * 2)
           : (hash + Math.floor(Math.random() * 3)) % 8;
 
-    const sizePitch = isSpace ? 0.94 : isWide ? 0.97 : 1.0;
-    const rowPitch = (2.5 - key.row) * 0.008;
-    const releaseBoost = isRelease ? 1.09 : 1.0;
-    const switchPitch = switchId === "cabbage-tofu-v2" ? 1.04 : 0.98;
-    const keySpread = ((hash % 19) - 9) * 0.0038;
-    const jitter = (Math.random() - 0.5) * 0.032;
-    const rate = Math.max(
-      0.6,
-      Math.min(
-        1.5,
-        (sizePitch + rowPitch + keySpread + jitter) *
-          releaseBoost *
-          switchPitch *
-          this.config.pitch,
-      ),
-    );
+    const baseRate =
+      (isSpace ? 0.9 : isWide ? 0.952 : 1) +
+      ((hash % 19) - 9) * 0.004 +
+      (Math.random() - 0.5) * 0.044 +
+      (isRelease ? 0.065 : 0);
+    const rate = Math.max(0.6, Math.min(1.5, baseRate * this.config.pitch));
 
     const node = ctx.createBufferSource();
     node.buffer = buffer;
@@ -229,13 +209,13 @@ export class KeyboardAudioEngine {
 
     const gain = ctx.createGain();
     const baseAmp = BANK_GAIN[switchId];
-    const hitAmp = isRelease ? 0.38 : isSpace ? 1.08 : isWide ? 0.98 : 0.92;
+    const hitAmp = isRelease ? 0.32 : isSpace ? 1.06 : 0.9;
     gain.gain.value = baseAmp * hitAmp * (0.94 + Math.random() * 0.11);
 
     const panner = ctx.createStereoPanner();
     panner.pan.value = Math.max(
-      -0.75,
-      Math.min(0.75, (key.worldX / (BOARD_DIMS.widthWorld * 0.5)) * 0.68),
+      -0.5,
+      Math.min(0.5, (key.worldX / BOARD_DIMS.widthWorld) * 0.8),
     );
 
     node.connect(gain);
@@ -270,18 +250,21 @@ export class KeyboardAudioEngine {
     baseWeights: readonly number[],
   ): boolean {
     const age = performance.now() - this.lastHitMs;
-    if (!this.analyser || age > 320) {
+    if (!this.analyser || age > 310) {
       for (let i = 0; i < outHeights.length; i++) {
-        outHeights[i] = 4;
+        outHeights[i] = METER_RESTING_HEIGHT_PX;
       }
       return false;
     }
     this.analyser.getByteFrequencyData(this.bins);
-    const decay = Math.max(0, 1 - age / 340);
+    const decay = Math.max(0, 1 - age / 420);
     for (let i = 0; i < outHeights.length; i++) {
       const binVal = this.bins[1 + i * 2] ?? 0;
       const weight = baseWeights[i] ?? 8;
-      outHeights[i] = Math.min(34, 4 + (binVal * 0.15 + weight * 0.36) * decay);
+      outHeights[i] = Math.min(
+        34,
+        METER_RESTING_HEIGHT_PX + (binVal * 0.15 + weight * 0.38) * decay,
+      );
     }
     return true;
   }
@@ -294,7 +277,6 @@ export class KeyboardAudioEngine {
       this.ctx = null;
       this.masterGain = null;
       this.lowShelf = null;
-      this.midPeak = null;
       this.highCut = null;
       this.analyser = null;
     }

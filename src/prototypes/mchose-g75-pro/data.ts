@@ -386,8 +386,8 @@ export const DEFAULT_KEYBOARD_KNOBS: KeyboardKnobs = {
   lightingEffect: "rainbow-wave",
   lightingIntensity: 0.95,
   lightingSpeed: 1,
-  volume: 0.76,
-  thock: 0.65,
+  volume: 0.74,
+  thock: 0.5,
   pitch: 1,
   roughness: 0.48,
   grain: 0.22,
@@ -1178,21 +1178,21 @@ export function planTypingStrokes(text: string): TypingStroke[] {
     if (item.shift && !shiftHeld) {
       strokes.push({ atMs: clock, code: "ShiftLeft", down: true });
       shiftHeld = true;
-      clock += 52;
+      clock += 60;
     }
 
-    const rhythm = 78 + ((i * 37) % 9) * 8;
+    const rhythm = 85 + ((i * 37) % 9) * 7;
     const gap =
-      (item.code === "Enter" ? 380 : item.code === "Space" ? 148 : rhythm) +
-      (repeat ? 42 : 0);
-    const hold = Math.min(64 + ((i * 11) % 44), repeat ? gap - 36 : 112);
+      (item.code === "Enter" ? 465 : item.code === "Space" ? 171 : rhythm) +
+      (repeat ? 45 : 0);
+    const hold = Math.min(68 + ((i * 7) % 54), repeat ? gap - 45 : 122);
 
     strokes.push({ atMs: clock, code: item.code, down: true });
     strokes.push({ atMs: clock + hold, code: item.code, down: false });
 
     if (shiftHeld && !next?.shift) {
       strokes.push({
-        atMs: clock + Math.max(hold + 16, gap - 20),
+        atMs: clock + Math.max(hold + 16, gap - 25),
         code: "ShiftLeft",
         down: false,
       });
@@ -1296,7 +1296,7 @@ export function createRandomKeyboardKnobs(): Partial<KeyboardKnobs> {
     lightingEffect: pick(effects),
     lightingIntensity: Number((0.7 + Math.random() * 0.6).toFixed(2)),
     lightingSpeed: Number((0.6 + Math.random() * 1.2).toFixed(2)),
-    thock: Number((0.35 + Math.random() * 0.55).toFixed(2)),
-    pitch: Number((0.92 + Math.random() * 0.16).toFixed(2)),
+    thock: Number((0.35 + Math.random() * 0.3).toFixed(2)),
+    pitch: Number((0.94 + Math.random() * 0.12).toFixed(2)),
   };
 }

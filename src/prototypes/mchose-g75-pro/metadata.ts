@@ -5,13 +5,13 @@ export const metadata: PrototypeMetadata = {
   description: "3D mechanical keyboard & WebGPU anatomy",
   tags: ["3d", "webgpu", "vgpu"],
   createdAt: "2026-12-28",
-  updatedAt: "2026-12-28T13:30:00Z",
+  updatedAt: "2026-12-29T00:00:00Z",
   credits: [
     {
       name: "Keytone by 1weiho",
-      role: "Interactive 3D keyboard playground inspiration",
+      role: "Interactive 3D keyboard playground & audio architecture inspiration",
       url: "https://github.com/1weiho/keytone",
-      note: "Remixed into a single-board MCHOSE G75 Pro study rendered in WebGPU with an exploded 9-layer hardware anatomy view.",
+      note: "Remixed into a single-board MCHOSE G75 Pro study rendered in WebGPU with Keytone-style 16-slot transient playback and an exploded 9-layer hardware anatomy view.",
     },
     {
       name: "MCHOSE",
@@ -20,10 +20,16 @@ export const metadata: PrototypeMetadata = {
       note: "Dimensions (321.62 × 139.48 × 42.14 mm), 82-key 75% layout, 5-layer acoustic dampening stack, and Huano Matcha Latte V2 / KTT Cabbage Tofu V2 switch specs.",
     },
     {
-      name: "MechSim (cjlangan / Mechvibes community)",
-      role: "MIT-licensed POM linear switch sample recordings (nk-cream)",
-      url: "https://github.com/cjlangan/MechSim",
-      note: "Individual key-down, modifier, and spacebar POM linear switch samples resampled into 32 kHz mono 16-slot (180 ms/slot) WAV stand-in banks voiced for KTT Cabbage Tofu V2 (crisp marbly mahjong clack) and Huano Matcha Latte V2 (creamy muted thock).",
+      name: "PERFECT_PC — MCHOSE G75 Pro Matcha Latte Sound Test",
+      role: "Huano Matcha Latte V2 typing recording source",
+      url: "https://www.youtube.com/watch?v=91iFzZBWPDo",
+      note: "Real MCHOSE G75 Pro Matcha Latte typing test sliced into isolated downstroke, release, modifier, and spacebar transients.",
+    },
+    {
+      name: "PERFECT_PC — MCHOSE G75 Pro Tofu Axis V2 Sound Test",
+      role: "KTT Cabbage Tofu V2 typing recording source",
+      url: "https://www.youtube.com/watch?v=TXaz2xazMOQ",
+      note: "Real MCHOSE G75 Pro Cabbage Tofu V2 typing test sliced into isolated downstroke, release, modifier, and spacebar transients.",
     },
   ],
 };

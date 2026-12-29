@@ -12,7 +12,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { useEffect, useRef } from "react";
-import type { KeyboardAudioEngine } from "./audio";
+import { METER_RESTING_HEIGHT_PX, type KeyboardAudioEngine } from "./audio";
 import { BacklightMenu, ColorwayMenu, SwitchMenu } from "./keyboard-dock-menus";
 import { TypistDialog } from "./typist-dialog";
 import type {
@@ -24,7 +24,7 @@ import type {
 } from "./types";
 
 const METER_WEIGHTS = [
-  3, 5, 8, 6, 13, 21, 15, 8, 14, 24, 30, 19, 10, 16, 9, 18, 24, 13, 8, 11, 6, 4,
+  3, 5, 8, 5, 13, 23, 15, 7, 14, 26, 34, 20, 10, 16, 8, 18, 26, 13, 7, 11, 6, 4,
   3,
 ] as const;
 
@@ -200,7 +200,10 @@ export function KeyboardDock({
               <span
                 key={i}
                 className="bg-foreground block w-[2.5px] rounded-full transition-[height] duration-75"
-                style={{ height: "4px", opacity: 0.38 }}
+                style={{
+                  height: `${METER_RESTING_HEIGHT_PX}px`,
+                  opacity: 0.38,
+                }}
               />
             ))}
           </div>

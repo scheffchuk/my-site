@@ -1,33 +1,18 @@
-Third-Party Audio Sample Licenses
-=================================
+Audio Recording Credits & Usage
+===============================
 
-The 32 kHz mono 16-slot (180 ms/slot) WAV banks in this directory
-(`matcha-latte-v2.wav` and `cabbage-tofu-v2.wav`) are resampled and
-EQ-voiced linear POM switch stand-in packs compiled from the following
-MIT-licensed open-source repository:
+The 44.1 kHz mono 16-slot (100 ms/slot, 1.6 s) WAV banks in this directory
+(`matcha-latte-v2.wav` and `cabbage-tofu-v2.wav`) are sliced into isolated
+downstroke, upstroke, modifier, and spacebar transients from real MCHOSE G75
+Pro typing sound test recordings, following the Keytone bank format:
 
-1. MechSim (nk-cream pack, originating from Mechvibes community packs)
-   Source: https://github.com/cjlangan/MechSim
-   Upstream community ecosystem: https://github.com/hainguyents13/mechvibes
-   Copyright (c) 2025 Connor Langan
+1. MCHOSE G75 PRO - Matcha Latte | Typing Sound Test (PERFECT_PC)
+   Source: https://www.youtube.com/watch?v=91iFzZBWPDo
+   Bank: matcha-latte-v2.wav (Huano Matcha Latte V2)
 
-MIT License
------------
+2. MCHOSE G75 PRO - Tofu Axis V2 | Typing Sound Test (PERFECT_PC)
+   Source: https://www.youtube.com/watch?v=TXaz2xazMOQ
+   Bank: cabbage-tofu-v2.wav (KTT Cabbage Tofu V2)
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+All rights to the original recordings belong to their respective creators.
+Check the rights to these assets before redistribution or commercial use.
