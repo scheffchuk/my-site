@@ -3,9 +3,10 @@ import {
   SceneUniforms,
   ShadowAtlasUniforms,
   computeSignedCoC,
+  evalIrradianceVec,
   noise2,
   shadowAtlasUv,
-  softboxDiffuse,
+  softboxDiffuseVec,
   studioBackdrop,
   studioRoomIrradiance,
 } from "./common.wgsl";
@@ -28,17 +29,20 @@ struct VsOut {
   @location(1) worldNorm: vec3f,
   @location(2) uv: vec2f,
   @location(3) isRib: f32,
+  @location(4) eKeyVec: vec3f,
+  @location(5) eFillVec: vec3f,
+  @location(6) eRimVec: vec3f,
 };
 
 fn sampleShirtKeyVis(P: vec3f, N: vec3f) -> f32 {
-  var sum = 0.0;
   let Pbias = P + N * 0.0014;
-  for (var t = 0u; t < 12u; t += 2u) {
-    let clip = SA.viewProj[t] * vec4f(Pbias, 1.0);
-    let suv = shadowAtlasUv(clip, t);
-    sum += textureSampleCompareLevel(shadowAtlas, shadowCmpSamp, suv.xy, suv.z);
-  }
-  return sum / 6.0;
+  let clip0 = SA.viewProj[1] * vec4f(Pbias, 1.0);
+  let suv0 = shadowAtlasUv(clip0, 1u);
+  let v0 = textureSampleCompareLevel(shadowAtlas, shadowCmpSamp, suv0.xy, suv0.z);
+  let clip1 = SA.viewProj[4] * vec4f(Pbias, 1.0);
+  let suv1 = shadowAtlasUv(clip1, 4u);
+  let v1 = textureSampleCompareLevel(shadowAtlas, shadowCmpSamp, suv1.xy, suv1.z);
+  return 0.5 * (v0 + v1);
 }
 
 @vertex
@@ -71,6 +75,9 @@ fn vs_main(in: VsIn) -> VsOut {
   out.worldNorm = wn;
   out.uv = in.uv;
   out.isRib = in.d8Rib.w;
+  out.eKeyVec = softboxDiffuseVec(S.keyCenter.xyz, S.keyHalfU.xyz, S.keyHalfV.xyz, wp);
+  out.eFillVec = softboxDiffuseVec(S.fillCenter.xyz, S.fillHalfU.xyz, S.fillHalfV.xyz, wp);
+  out.eRimVec = softboxDiffuseVec(S.rimCenter.xyz, S.rimHalfU.xyz, S.rimHalfV.xyz, wp);
   return out;
 }
 
@@ -87,7 +94,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
   let duv2 = dpdy(in.uv);
   let det = duv1.x * duv2.y - duv1.y * duv2.x;
   let invDet = select(0.0, 1.0 / det, abs(det) > 1e-10);
-  let T = normalize((dp1 * duv2.y - dp2 * duv1.y) * invDet - N0 * dot(N0, (dp1 * duv2.y - dp2 * duv1.y) * invDet) + vec3f(1e-6, 0.0, 0.0));
+  let tRaw = (dp1 * duv2.y - dp2 * duv1.y) * invDet;
+  let T = normalize(tRaw - N0 * dot(N0, tRaw) + vec3f(1e-6, 0.0, 0.0));
   let B = normalize(cross(N0, T));
 
   let ribFreq = select(280.0, 126.0, in.isRib > 0.5);
@@ -114,9 +122,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
   }
 
   let keyVis = mix(0.22, 1.0, sampleShirtKeyVis(in.worldPos, N0));
-  let eKey = S.keyRad.rgb * softboxDiffuse(S.keyCenter.xyz, S.keyHalfU.xyz, S.keyHalfV.xyz, in.worldPos, N) * keyVis;
-  let eFill = S.fillRad.rgb * softboxDiffuse(S.fillCenter.xyz, S.fillHalfU.xyz, S.fillHalfV.xyz, in.worldPos, N);
-  let eRim = S.rimRad.rgb * softboxDiffuse(S.rimCenter.xyz, S.rimHalfU.xyz, S.rimHalfV.xyz, in.worldPos, N);
+  let eKey = S.keyRad.rgb * evalIrradianceVec(in.eKeyVec, N) * keyVis;
+  let eFill = S.fillRad.rgb * evalIrradianceVec(in.eFillVec, N);
+  let eRim = S.rimRad.rgb * evalIrradianceVec(in.eRimVec, N);
 
   var eFlash = vec3f(0.0);
   if (S.flashPos.w > 0.5) {
@@ -143,9 +151,11 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
   var col = (albedo / PI) * totalE
     + sheenCol * (sheenKey * S.keyRad.rgb * 0.12 + sheenRim * S.rimRad.rgb * 0.32 + ambient * sheenF * 0.25);
 
-  let bottomVignette = smoothstep(-0.31, -0.19, in.worldPos.y);
-  let bg = studioBackdrop(S, S.cameraPos.xyz, normalize(in.worldPos - S.cameraPos.xyz));
-  col = mix(bg * 0.12, col, bottomVignette);
+  if (in.worldPos.y < -0.189) {
+    let bottomVignette = smoothstep(-0.31, -0.19, in.worldPos.y);
+    let bg = studioBackdrop(S, S.cameraPos.xyz, normalize(in.worldPos - S.cameraPos.xyz));
+    col = mix(bg * 0.12, col, bottomVignette);
+  }
 
   return vec4f(col, coc);
 }

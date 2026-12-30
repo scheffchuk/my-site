@@ -190,15 +190,24 @@ void main() {
   vec4 w = uAgeWeights;
   int displayMode = int(uRenderParams.x + 0.5);
 
-  vec3 alb = w.x * toLinear(texture(uAlb8, vUv).rgb)
-    + w.y * toLinear(texture(uAlb24, vUv).rgb)
-    + w.z * toLinear(texture(uAlb58, vUv).rgb)
-    + w.w * toLinear(texture(uAlb90, vUv).rgb);
-
-  vec4 det = w.x * texture(uDet8, vUv)
-    + w.y * texture(uDet24, vUv)
-    + w.z * texture(uDet58, vUv)
-    + w.w * texture(uDet90, vUv);
+  vec3 alb = vec3(0.0);
+  vec4 det = vec4(0.0);
+  if (w.x > 0.001) {
+    alb += w.x * toLinear(texture(uAlb8, vUv).rgb);
+    det += w.x * texture(uDet8, vUv);
+  }
+  if (w.y > 0.001) {
+    alb += w.y * toLinear(texture(uAlb24, vUv).rgb);
+    det += w.y * texture(uDet24, vUv);
+  }
+  if (w.z > 0.001) {
+    alb += w.z * toLinear(texture(uAlb58, vUv).rgb);
+    det += w.z * texture(uDet58, vUv);
+  }
+  if (w.w > 0.001) {
+    alb += w.w * toLinear(texture(uAlb90, vUv).rgb);
+    det += w.w * texture(uDet90, vUv);
+  }
 
   vec3 kok = texture(uHairRoot, vUv).rgb;
   float isLowerFace = 1.0 - smoothstep(0.45, 0.56, vUv.y);

@@ -97,15 +97,27 @@ function computeSmoothTangents(
     const ty = (s1 * y2 - s2 * y1) * inv;
     const tz = (s1 * z2 - s2 * z1) * inv;
 
-    for (const vi of [i0, i1, i2]) {
-      const o = vi * 3;
-      tan1[o] += sx;
-      tan1[o + 1] += sy;
-      tan1[o + 2] += sz;
-      tan2[o] += tx;
-      tan2[o + 1] += ty;
-      tan2[o + 2] += tz;
-    }
+    const o0 = i0 * 3;
+    const o1 = i1 * 3;
+    const o2 = i2 * 3;
+    tan1[o0] += sx;
+    tan1[o0 + 1] += sy;
+    tan1[o0 + 2] += sz;
+    tan2[o0] += tx;
+    tan2[o0 + 1] += ty;
+    tan2[o0 + 2] += tz;
+    tan1[o1] += sx;
+    tan1[o1 + 1] += sy;
+    tan1[o1 + 2] += sz;
+    tan2[o1] += tx;
+    tan2[o1 + 1] += ty;
+    tan2[o1 + 2] += tz;
+    tan1[o2] += sx;
+    tan1[o2 + 1] += sy;
+    tan1[o2 + 2] += sz;
+    tan2[o2] += tx;
+    tan2[o2 + 1] += ty;
+    tan2[o2 + 2] += tz;
   }
 
   const out = new Float32Array(new ArrayBuffer(vertexCount * 16));
@@ -135,7 +147,8 @@ function computeSmoothTangents(
     const cx = ny * tz - nz * ty;
     const cy = nz * tx - nx * tz;
     const cz = nx * ty - ny * tx;
-    const w = cx * tan2[o3] + cy * tan2[o3 + 1] + cz * tan2[o3 + 2] < 0 ? -1 : 1;
+    const w =
+      cx * tan2[o3] + cy * tan2[o3 + 1] + cz * tan2[o3 + 2] < 0 ? -1 : 1;
     out[o4] = ox;
     out[o4 + 1] = oy;
     out[o4 + 2] = oz;

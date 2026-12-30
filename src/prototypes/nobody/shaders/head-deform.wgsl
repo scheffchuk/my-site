@@ -34,7 +34,6 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
 
-  let v = baseVerts[idx];
   let w8 = u.ageWeights.x;
   let w24 = u.ageWeights.y;
   let w90 = u.ageWeights.w;
@@ -43,12 +42,27 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3u) {
   let shiverPhase = u.animParams.z;
   let coldFactor = u.animParams.w;
 
-  var p = v.pos58U.xyz + w8 * v.d8Reg.xyz + w24 * v.d24Trans.xyz + w90 * v.d90Jaw.xyz;
-  p += blink * v.dBlinkSoft.xyz;
+  let pos58U = baseVerts[idx].pos58U;
+  let norm58V = baseVerts[idx].norm58V;
+  var p = pos58U.xyz;
+  var n = norm58V.xyz;
 
-  var n = normalize(
-    v.norm58V.xyz + w8 * v.nd8.xyz + w24 * v.nd24.xyz + w90 * v.nd90.xyz,
-  );
+  if (w8 > 0.0005) {
+    p += w8 * baseVerts[idx].d8Reg.xyz;
+    n += w8 * baseVerts[idx].nd8.xyz;
+  }
+  if (w24 > 0.0005) {
+    p += w24 * baseVerts[idx].d24Trans.xyz;
+    n += w24 * baseVerts[idx].nd24.xyz;
+  }
+  if (w90 > 0.0005) {
+    p += w90 * baseVerts[idx].d90Jaw.xyz;
+    n += w90 * baseVerts[idx].nd90.xyz;
+  }
+  if (blink > 0.0005) {
+    p += blink * baseVerts[idx].dBlinkSoft.xyz;
+  }
+  n = normalize(n);
 
   let shoulderFactor = smoothstep(-0.10, -0.20, p.y);
   p.y += breathe * 0.0022 * shoulderFactor;
@@ -57,21 +71,24 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3u) {
   p -= n * (0.0032 * underShirt);
 
   if (coldFactor > 0.05) {
-    let jawShiver = v.d90Jaw.w * coldFactor;
+    let jawShiver = baseVerts[idx].d90Jaw.w * coldFactor;
     p.y += sin(shiverPhase) * 0.00055 * jawShiver;
   }
 
-  let softness = v.dBlinkSoft.w;
+  let tanU = baseVerts[idx].tanU;
+  let transMeta = baseVerts[idx].d24Trans.w;
+  let regMeta = baseVerts[idx].d8Reg.w;
+  var softness = 0.0;
   var pullStrain = 0.0;
   var pullFlush = 0.0;
 
   let localP = p;
-  let worldBeforePull = (u.headMatrix * vec4f(p, 1.0)).xyz;
-  var worldPos = worldBeforePull;
+  var worldPos = (u.headMatrix * vec4f(p, 1.0)).xyz;
   var worldNorm = normalize((u.headMatrix * vec4f(n, 0.0)).xyz);
-  var worldTan = normalize((u.headMatrix * vec4f(v.tanU.xyz, 0.0)).xyz);
+  var worldTan = normalize((u.headMatrix * vec4f(tanU.xyz, 0.0)).xyz);
 
   if (u.pullAnchor.w > 0.5 || u.pullDelta.w > 0.001) {
+    softness = baseVerts[idx].dBlinkSoft.w;
     let diff = worldPos - u.pullAnchor.xyz;
     let dist2 = dot(diff, diff);
     let sigma = 0.038;
@@ -93,8 +110,8 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3u) {
   liveVerts[idx] = HeadLiveVert(
     vec4f(worldPos, pullStrain),
     vec4f(worldNorm, pullFlush),
-    vec4f(v.pos58U.w, v.norm58V.w, v.d24Trans.w, softness),
-    vec4f(localP, v.d8Reg.w),
-    vec4f(worldTan, v.tanU.w),
+    vec4f(pos58U.w, norm58V.w, transMeta, softness),
+    vec4f(localP, regMeta),
+    vec4f(worldTan, tanU.w),
   );
 }

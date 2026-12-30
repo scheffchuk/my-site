@@ -31,9 +31,9 @@ function bitmapToTexture(bitmap: ImageBitmap, wrapU = false): THREE.Texture {
   tex.flipY = false;
   tex.wrapS = wrapU ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.minFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = false;
+  tex.generateMipmaps = true;
   tex.needsUpdate = true;
   return tex;
 }
@@ -331,7 +331,7 @@ export function mountNobodyWebGL({
         glslVersion: THREE.GLSL3,
         vertexShader: WEBGL_HEAD_VS,
         fragmentShader: WEBGL_HEAD_FS,
-        side: THREE.DoubleSide,
+        side: THREE.FrontSide,
         uniforms: {
           ...sharedUniforms,
           uAlb8: { value: albTex[0] },

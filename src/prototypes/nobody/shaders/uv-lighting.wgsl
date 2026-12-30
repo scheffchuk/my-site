@@ -5,7 +5,7 @@ import {
   kilIsik,
   kilOrtam,
   shadowAtlasUv,
-  softboxDiffuse,
+  softboxDiffuseFast,
   studioRoomIrradiance,
 } from "./common.wgsl";
 
@@ -67,7 +67,8 @@ fn sampleTileVisibility(tileIdx: u32, P: vec3f, N: vec3f, ndl: f32) -> f32 {
 fn sampleTileThicknessMm(tileIdx: u32, P: vec3f) -> f32 {
   let clip = SA.viewProj[tileIdx] * vec4f(P, 1.0);
   let suv = shadowAtlasUv(clip, tileIdx);
-  let coord = vec2i(clamp(suv.xy * 1024.0, vec2f(0.0), vec2f(1023.0)));
+  let atlasDim = vec2f(textureDimensions(shadowAtlas));
+  let coord = vec2i(clamp(suv.xy * atlasDim, vec2f(0.0), atlasDim - vec2f(1.0)));
   let entryZ = textureLoad(shadowAtlas, coord, 0);
   return max(0.0, (suv.z - entryZ) * 1850.0);
 }
@@ -88,9 +89,10 @@ fn cs_main(@builtin(global_invocation_id) id: vec3u) {
       vec2i(1, 0), vec2i(-1, 0), vec2i(0, 1), vec2i(0, -1),
       vec2i(1, 1), vec2i(-1, 1), vec2i(1, -1), vec2i(-1, -1),
     );
-    for (var rad = 1; rad <= 5 && !valid; rad++) {
+    let maxCoord = vec2i(dim) - vec2i(1);
+    for (var rad = 1; rad <= 3 && !valid; rad++) {
       for (var k = 0; k < 8; k++) {
-        let q = clamp(vec2i(id.xy) + dirs[k] * rad, vec2i(0), vec2i(dim) - vec2i(1));
+        let q = clamp(vec2i(id.xy) + dirs[k] * rad, vec2i(0), maxCoord);
         let pd = textureLoad(uvPosTex, q, 0);
         if (pd.w > 0.001) {
           sampleCoord = vec2u(q);
@@ -123,32 +125,37 @@ fn cs_main(@builtin(global_invocation_id) id: vec3u) {
     * smoothstep(0.048, 0.020, localP.y);
   let isNoseWing = smoothstep(0.024, 0.010, length(vec2f(abs(localP.x) - 0.015, localP.y + 0.024)))
     * smoothstep(0.078, 0.100, localP.z);
+  let isThin = isEar > 0.05 || isNoseWing > 0.05;
 
   var keyW = 0.0;
   var keyVisSum = 0.0;
   var backTrans = vec3f(0.0);
   var minThick = 30.0;
-  for (var t = 0u; t < 12u; t++) {
+  let Pthick = P - 0.0004 * N;
+  for (var t = 0u; t < 6u; t++) {
     let toL = SA.lightOrigin[t].xyz - P;
     let dist2 = max(dot(toL, toL), 0.04);
     let L = toL * inverseSqrt(dist2);
     let ndl = dot(N, L);
     let facing = max(dot(-L, SA.lightFwd[t].xyz), 0.05);
     let wt = facing / dist2;
-    let thickMm = sampleTileThicknessMm(t, P - 0.0004 * N);
-    minThick = min(minThick, thickMm);
+    if (isThin) {
+      let thickMm = sampleTileThicknessMm(t, Pthick);
+      minThick = min(minThick, thickMm);
+      if (ndl <= 0.0) {
+        let backFactor = -ndl * wt;
+        let colT = select(
+          noseBeerLambert(max(thickMm, 3.5)) * isNoseWing,
+          earBeerLambert(max(thickMm * 0.65, 2.2)) * isEar * max(earTransMeta, 0.35),
+          isEar > isNoseWing,
+        );
+        backTrans += S.keyRad.rgb * colT * backFactor * 0.14;
+      }
+    }
     if (ndl > 0.0) {
       let v = sampleTileVisibility(t, P, N, ndl);
       keyW += ndl * wt;
       keyVisSum += ndl * wt * v;
-    } else if (isEar > 0.05 || isNoseWing > 0.05) {
-      let backFactor = -ndl * wt;
-      let colT = select(
-        noseBeerLambert(max(thickMm, 3.5)) * isNoseWing,
-        earBeerLambert(max(thickMm * 0.65, 2.2)) * isEar * max(earTransMeta, 0.35),
-        isEar > isNoseWing,
-      );
-      backTrans += S.keyRad.rgb * colT * backFactor * 0.14;
     }
   }
   let keyVis = select(0.18, keyVisSum / max(keyW, 1e-5), keyW > 1e-5);
@@ -156,7 +163,7 @@ fn cs_main(@builtin(global_invocation_id) id: vec3u) {
   var rimW = 0.0;
   var rimVisSum = 0.0;
   let blocker = rimBlockerFactor(P);
-  for (var t = 12u; t < 16u; t++) {
+  for (var t = 6u; t < 8u; t++) {
     let toL = SA.lightOrigin[t].xyz - P;
     let dist2 = max(dot(toL, toL), 0.04);
     let L = toL * inverseSqrt(dist2);
@@ -167,13 +174,13 @@ fn cs_main(@builtin(global_invocation_id) id: vec3u) {
       rimW += ndl * wt;
       rimVisSum += ndl * wt * v;
     } else if (isEar > 0.05) {
-      let thickMm = sampleTileThicknessMm(t, P - 0.0004 * N);
+      let thickMm = sampleTileThicknessMm(t, Pthick);
       backTrans += S.rimRad.rgb * earBeerLambert(max(thickMm * 0.65, 2.2)) * isEar * max(earTransMeta, 0.35) * (-ndl) * wt * 0.18;
     }
   }
   let rimVis = select(0.0, rimVisSum / max(rimW, 1e-5), rimW > 1e-5) * blocker * smoothstep(-0.68, -0.15, N.y);
 
-  if (isEar > 0.05 || isNoseWing > 0.05) {
+  if (isThin) {
     let cav = deepCavityCrimson(max(minThick, 2.5), isEar > isNoseWing) * max(isEar, isNoseWing);
     backTrans += (S.keyRad.rgb + S.fillRad.rgb) * cav * 0.18;
   }
@@ -194,8 +201,14 @@ fn cs_main(@builtin(global_invocation_id) id: vec3u) {
 
   let w = S.ageWeights;
   let youngFrac = clamp(w.x + w.y, 0.0, 1.0);
-  let tau58 = textureSampleLevel(hairTau58Tex, linSamp, uv, 0.0).rg;
-  let tauYoung = textureSampleLevel(hairTauYoungTex, linSamp, uv, 0.0).rg;
+  var tau58 = vec2f(0.0);
+  var tauYoung = vec2f(0.0);
+  if (youngFrac < 0.999) {
+    tau58 = textureSampleLevel(hairTau58Tex, linSamp, uv, 0.0).rg;
+  }
+  if (youngFrac > 0.001) {
+    tauYoung = textureSampleLevel(hairTauYoungTex, linSamp, uv, 0.0).rg;
+  }
   let oldThin = 1.0 - w.w * 0.65 * smoothstep(0.055, 0.115, localP.y);
   let tau = mix(tau58 * oldThin, tauYoung, youngFrac);
 
@@ -203,11 +216,11 @@ fn cs_main(@builtin(global_invocation_id) id: vec3u) {
   let lFillDir = normalize(S.fillCenter.xyz - P);
   let lRimDir = normalize(S.rimCenter.xyz - P);
 
-  let eKey = softboxDiffuse(S.keyCenter.xyz, S.keyHalfU.xyz, S.keyHalfV.xyz, P, N)
+  let eKey = softboxDiffuseFast(S.keyCenter.xyz, S.keyHalfU.xyz, S.keyHalfV.xyz, P, N)
     * keyVis * kilIsik(tau, dot(N, lKeyDir));
-  let eFill = softboxDiffuse(S.fillCenter.xyz, S.fillHalfU.xyz, S.fillHalfV.xyz, P, N)
+  let eFill = softboxDiffuseFast(S.fillCenter.xyz, S.fillHalfU.xyz, S.fillHalfV.xyz, P, N)
     * kilIsik(tau, dot(N, lFillDir));
-  let eRim = softboxDiffuse(S.rimCenter.xyz, S.rimHalfU.xyz, S.rimHalfV.xyz, P, N)
+  let eRim = softboxDiffuseFast(S.rimCenter.xyz, S.rimHalfU.xyz, S.rimHalfV.xyz, P, N)
     * rimVis * kilIsik(tau, dot(N, lRimDir));
 
   let roomAmb = studioRoomIrradiance(N, S.flashPos.w) * kilOrtam(tau);
@@ -225,11 +238,20 @@ fn cs_main(@builtin(global_invocation_id) id: vec3u) {
     + roomAmb
     + shadowBounce;
 
-  let alb0 = textureSampleLevel(skinAlbedoTex, linSamp, uv, 0, 0.0).rgb;
-  let alb1 = textureSampleLevel(skinAlbedoTex, linSamp, uv, 1, 0.0).rgb;
-  let alb2 = textureSampleLevel(skinAlbedoTex, linSamp, uv, 2, 0.0).rgb;
-  let alb3 = textureSampleLevel(skinAlbedoTex, linSamp, uv, 3, 0.0).rgb;
-  var albedo = (w.x * alb0 + w.y * alb1 + w.z * alb2 + w.w * alb3) * 0.86;
+  var albedo = vec3f(0.0);
+  if (w.x > 0.001) {
+    albedo += w.x * textureSampleLevel(skinAlbedoTex, linSamp, uv, 0, 0.0).rgb;
+  }
+  if (w.y > 0.001) {
+    albedo += w.y * textureSampleLevel(skinAlbedoTex, linSamp, uv, 1, 0.0).rgb;
+  }
+  if (w.z > 0.001) {
+    albedo += w.z * textureSampleLevel(skinAlbedoTex, linSamp, uv, 2, 0.0).rgb;
+  }
+  if (w.w > 0.001) {
+    albedo += w.w * textureSampleLevel(skinAlbedoTex, linSamp, uv, 3, 0.0).rgb;
+  }
+  albedo *= 0.86;
 
   let kok = textureSampleLevel(hairKokTex, linSamp, uv, 0.0).rgb;
   let isLowerFace = smoothstep(0.64, 0.54, uv.y);
@@ -249,7 +271,8 @@ fn cs_main(@builtin(global_invocation_id) id: vec3u) {
   let preScatter = sqrt(max(albedo, vec3f(1e-4))) * totalE;
   let bounceAO = clamp(0.68 + 0.32 * keyVis + 0.18 * underChinMask, 0.45, 1.0);
 
-  textureStore(visOut, id.xy, vec4f(keyVis, rimVis, bounceAO, 1.0));
+  let hasTrans = select(0.0, 1.0, dot(backTrans, vec3f(1.0)) > 1e-4);
+  textureStore(visOut, id.xy, vec4f(keyVis, rimVis, bounceAO, hasTrans));
   textureStore(transOut, id.xy, vec4f(backTrans, 1.0));
   textureStore(irradOut, id.xy, vec4f(preScatter, 1.0));
 }

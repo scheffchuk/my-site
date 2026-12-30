@@ -1,6 +1,6 @@
 # Nobody
 
-An interactive 3D studio portrait rendered in WebGPU with `vgpu`, adapting MIT-licensed anatomical portrait assets from `EddizEge/nobody` into a real-time 20-shader compute and multi-pass WebGPU pipeline featuring 16-view softbox shadows, 7-band Christensen-Burley UV-space subsurface scattering, parallax-raymarched refracted eyes, Chiang 2016 3D LUT hair across 118,068 strands, and a photographic camera chain.
+An interactive 3D studio portrait rendered in WebGPU with `vgpu`, adapting MIT-licensed anatomical portrait assets from `EddizEge/nobody` into a real-time 22-shader GPU-driven compute and multi-pass WebGPU pipeline featuring an 8-view softbox shadow atlas, 7-band Christensen-Burley UV-space subsurface scattering, parallax-raymarched refracted eyes, GPU-culled & shaded Chiang 2016 3D LUT hair across 118,068 strands, and a fused photographic camera chain.
 
 ## Pipeline
 
@@ -8,22 +8,24 @@ An interactive 3D studio portrait rendered in WebGPU with `vgpu`, adapting MIT-l
 Pointer / Tools / Age & Temp ──▶ Simulation (Gaze, Blink, Pupil Reflex, Soft-Tissue Spring, Particles)
                                                     │
     Baked MIT Assets (4-age head, shirt,            ▼
-    mouth, 118k hair, KM skin, tau/kok,      vgpu Frame Pipeline (20 modular @vgpu/wgsl shaders + common.wgsl)
-    iris color + height maps)                  ├──▶ 0. Boot compute LUTs: 64×32×32 Chiang 2016 hair Np + 32×32 dual-scattering albedo
-                      │                        ├──▶ 1. Compute deform: 27,841-vert 4-age morph, blink, shiver & cheek pull + UV tangents
-                      ▼                        ├──▶ 2. Instanced 16-view shadow atlas (1024×1024 depth32float: 12 Key + 4 Rim views)
-          GPU Storage & Texture Arrays         ├──▶ 3. UV G-buffer (512×512 MRT) + ping-pong GPU UV wetness/rivulet simulation
-                                               ├──▶ 4. UV lighting + shadow-atlas thickness ear/nose Beer-Lambert + 4-scale separable SSS
-                                               ├──▶ 5. HDR 4× MSAA pass: studio backdrop, mouth, 7-band Burley + dual-lobe LTC skin,
-                                               │       10-step parallax eyes, matte cotton shirt, 2-pass 118k hair, particles
-                                               └──▶ 6. Camera post: Halton TAA + 85mm f/5 golden-angle DoF + 5-level Jimenez bloom + film grain
+    mouth, 118k hair, KM skin, tau/kok,      vgpu Frame Pipeline (22 modular @vgpu/wgsl shaders + common.wgsl)
+    iris color + height maps)                  ├──▶ 0. Boot: GPU mipmaps + 64×32×32 Chiang 2016 hair Np + 32×32 albedo LUT
+                      │                        ├──▶ 1. Compute deform: 27,841-vert 4-age morph, blink, shiver & cheek pull
+                      ▼                        ├──▶ 2. Cached 8-view depth-only shadow atlas (512×256: 6 Key + 2 Rim views)
+          GPU Storage & Mipmapped Arrays       ├──▶ 3. Deformation-cached UV G-buffer (256×256) + 512×512 ping-pong wetness
+                                               ├──▶ 4. UV lighting + ear/nose Beer-Lambert + 4-scale bilinear SSS + combine
+                                               ├──▶ 5. GPU-driven hair compute: age/backface/frustum cull + Chiang shading + indirect args
+                                               ├──▶ 6. HDR pass: indexed back-culled head (7-band Burley + area-GGX/LTC wet film),
+                                               │       10-step parallax eyes, cotton shirt, 2-pass indirect hair, Early-Z backdrop, particles
+                                               └──▶ 7. Camera post: shared-memory workgroup-skipped Halton TAA + quarter-res 4-level
+                                                       bloom + fused 85mm f/5 golden-angle DoF, filmic tone curve, unsharp & grain
 ```
 
 ## Key Details
 
-- **4-age GPU skin & 7-band Christensen-Burley UV-SSS**: A `vgpu` compute pass deforms all 27,841 head vertices and smooth UV tangents across four anchor ages (`8`, `24`, `58`, `90`), combining age morphs, eyelid blink deltas, breathing, cold shivering, and soft-tissue cheek pulling with local blanching and flush. Pose-cached 16-view softbox visibility, Beer-Lambert ear/nose tissue thickness, and 4 cascaded millimeter-scaled Gaussian UV-space blurs (`0.5 / 1.0 / 2.0 / 4.0 mm`) combine with 3 fine surface bands (`WD/WA/WB`) and dual-lobe Heitz LTC specular with Tokuyoshi-Kaplanyan curvature anti-aliasing plus dynamic GPU UV-space water film and droplet beading.
-- **Parallax-raymarched eyes & 118k Chiang 2016 hair strands**: Eyeballs track the cursor with micro-saccades, Snell corneal refraction (`IOR 1.336`), 10-step refracted parallax raymarching into per-eye iris heightmaps with 4-step relief self-shadowing, Watson-Yellott pupil reflex, corneal caustics, red sclera veins, wet lower-lid tear meniscus, and eyelash-combed softbox catchlights. All 118,068 scalp, beard, brow, and eyelash strands render as 2-segment quadratic Bézier ribbons shaded via precomputed Chiang 2016 3D azimuthal + dual-scattering albedo LUTs in a 2-pass depth-core + anti-aliased fringe pipeline anchored live to the deformed head.
-- **Photographic camera chain & progressive fallbacks**: Sub-pixel Halton 2/3 jitter feeds YCoCg variance-clipped TAA, signed circle-of-confusion 85mm f/5 bokeh depth of field, a 5-level Jimenez 2014 downsample/upsample bloom pyramid, a filmic tone curve with luminance-only unsharp mask, and organic 1.1px/2px sensor grain. Falls back cleanly to a matching Three.js WebGL2 shader pipeline loading the same baked assets when WebGPU is unavailable, and degrades to a static SVG portrait if WebGL is disabled.
+- **4-age GPU skin & 7-band Christensen-Burley UV-SSS**: A `vgpu` compute pass selectively reads only active anchor morph targets across the 27,841-vertex head (`8`, `24`, `58`, `90`), combining age morphs, eyelid blinks, breathing, shivering, and soft-tissue cheek pulling. Pose-cached 8-view depth-only softbox shadows, Beer-Lambert ear/nose tissue thickness, and 4 cascaded hardware-bilinear millimeter-scaled Gaussian UV-space blurs (`0.5 / 1.0 / 2.0 / 4.0 mm`, pre-combined into a single wide-scatter map) pair with mipmapped skin maps, vertex-computed vector irradiance, and hardware-filtered `rgba16float` Heitz LTC specular on dynamic GPU UV-space water films.
+- **Parallax-raymarched eyes & GPU-driven 118k Chiang 2016 hair**: Eyeballs track the cursor with micro-saccades, Snell corneal refraction (`IOR 1.336`), 10-step refracted parallax raymarching into per-eye iris heightmaps with 4-step relief self-shadowing, Watson-Yellott pupil reflex, corneal caustics, sclera veins, tear meniscus, and eyelash-combed softbox catchlights. A dedicated GPU compute pass culls age-hidden, back-facing, and off-frustum strands, evaluates the Chiang 2016 3D LUT + dual-scattering BRDF once per visible strand in head-local coordinates, and populates compacted indexed-indirect draw buffers for zero-discard depth-core and alpha-blended fringe passes.
+- **Fused photographic camera chain & progressive fallbacks**: Sub-pixel Halton 2/3 jitter feeds a workgroup-shared YCoCg variance-clipped TAA pass that skips pure-backdrop tiles, a quarter-resolution 4-level Jimenez bloom pyramid with 4-tap bilinear upsampling, and a fused final pass combining signed circle-of-confusion 85mm f/5 golden-angle bokeh DoF, filmic tone mapping, luminance unsharp masking, and sensor grain. Falls back cleanly to a matching Three.js WebGL2 shader pipeline loading the same baked assets when WebGPU is unavailable, and degrades to a static SVG portrait if WebGL is disabled.
 
 ## Controls
 
