@@ -4,6 +4,7 @@ import { metadata as frostAlarmMetadata } from "@/prototypes/frost-alarm/metadat
 import { metadata as dreamMetadata } from "@/prototypes/hunters-dream/metadata";
 import { metadata as mchoseG75ProMetadata } from "@/prototypes/mchose-g75-pro/metadata";
 import { metadata as modularBookshelfMetadata } from "@/prototypes/modular-bookshelf/metadata";
+import { metadata as nobodyMetadata } from "@/prototypes/nobody/metadata";
 import { metadata as oceanMetadata } from "@/prototypes/ocean/metadata";
 import { metadata as skillHunterBookMetadata } from "@/prototypes/skill-hunter-book/metadata";
 import { metadata as vinylTurntableMetadata } from "@/prototypes/vinyl-turntable/metadata";
@@ -26,6 +27,10 @@ export interface PrototypeMetadata {
 }
 
 const prototypes = [
+  {
+    slug: "nobody",
+    metadata: nobodyMetadata,
+  },
   {
     slug: "mchose-g75-pro",
     metadata: mchoseG75ProMetadata,
