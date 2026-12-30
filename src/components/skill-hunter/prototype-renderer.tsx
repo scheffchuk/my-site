@@ -14,6 +14,10 @@ function PrototypeLoadingShell() {
 }
 
 const PROTOTYPE_COMPONENTS: Record<PrototypeSlug, ComponentType> = {
+  nobody: dynamic(() => import("@/prototypes/nobody/nobody-prototype"), {
+    ssr: false,
+    loading: PrototypeLoadingShell,
+  }),
   "mchose-g75-pro": dynamic(
     () => import("@/prototypes/mchose-g75-pro/mchose-g75-prototype"),
     { ssr: false, loading: PrototypeLoadingShell },
