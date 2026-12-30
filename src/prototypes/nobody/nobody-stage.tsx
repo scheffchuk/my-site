@@ -98,7 +98,7 @@ export function NobodyStage({ knobs, isDark, onPatchKnobs }: NobodyStageProps) {
         e.altKey ||
         e.repeat ||
         target?.isContentEditable ||
-        target?.matches?.("input,textarea,select")
+        target?.matches?.('input,textarea,select,[role="slider"]')
       ) {
         return;
       }

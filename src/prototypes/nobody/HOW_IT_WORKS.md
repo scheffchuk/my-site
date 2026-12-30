@@ -10,7 +10,7 @@ Pointer / Tools / Age & Temp ──▶ Simulation (Gaze, Blink, Pupil Reflex, So
 Kubelka-Munk 31-λ LUT (256×64)        vgpu Render Pass (4× MSAA + Depth)
            │                              ├──▶ 1. Studio cyclorama backdrop & film grain
            ▼                              ├──▶ 2. Age-morphed bust + spectral SSS skin + wet film
-  Melanin × Blood × O₂                    ├──▶ 3. Articulated eyeballs (refracted iris + pupil reflex)
+  Melanin × Blood × O₂                    ├──▶ 3. Articulated eyeballs (fibrous iris + pupil reflex)
                                           ├──▶ 4. Procedural scalp, brows & blinking eyelashes
                                           └──▶ 5. Instanced splash drops, snow & cold breath vapor
 ```

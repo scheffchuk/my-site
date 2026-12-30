@@ -163,6 +163,14 @@ export function attachNobodyPointerControls({
     if (canvas.hasPointerCapture(e.pointerId)) {
       canvas.releasePointerCapture(e.pointerId);
     }
+    if (activePointers.size === 1) {
+      const remaining = activePointers.values().next().value;
+      if (remaining) {
+        lastX = remaining.x;
+        lastY = remaining.y;
+      }
+      pinchDist = 0;
+    }
     if (activePointers.size === 0) {
       if (mode === "grab") {
         sim.endFaceGrab();
@@ -171,6 +179,7 @@ export function attachNobodyPointerControls({
         sim.setToolActive(false);
       }
       mode = "none";
+      pinchDist = 0;
       const knobs = getKnobs();
       onCursorStateChange(knobs.tool === "hand" ? "orbit" : "tool");
     }

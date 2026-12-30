@@ -68,6 +68,5 @@ export interface NobodyRendererHandle {
   setKnobs: (knobs: NobodyKnobs) => void;
   setAppearance: (isDark: boolean) => void;
   resetCamera: () => void;
-  splashBurst: () => void;
   dispose: () => void;
 }

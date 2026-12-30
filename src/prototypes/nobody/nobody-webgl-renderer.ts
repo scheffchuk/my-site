@@ -835,7 +835,6 @@ export function mountNobodyWebGL({
       setKnobs() {},
       setAppearance() {},
       resetCamera() {},
-      splashBurst() {},
       dispose() {},
     };
   }
@@ -1485,9 +1484,6 @@ export function mountNobodyWebGL({
     },
     resetCamera() {
       sim.resetCamera();
-    },
-    splashBurst() {
-      sim.triggerSplashBurst();
     },
     dispose() {
       disposed = true;

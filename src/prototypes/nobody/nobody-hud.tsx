@@ -84,7 +84,7 @@ export function NobodyHud({
           title="Hot (45°C)"
           className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
             isHot
-              ? "text-amber-400"
+              ? "text-accent-chrome"
               : "text-foreground/45 hover:text-foreground/85"
           }`}
         >
@@ -123,7 +123,7 @@ export function NobodyHud({
           title="Cold (-15°C)"
           className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
             isCold
-              ? "text-sky-300"
+              ? "text-accent-chrome"
               : "text-foreground/45 hover:text-foreground/85"
           }`}
         >
@@ -204,11 +204,7 @@ export function NobodyHud({
             aria-label="Toggle room temperature slider"
             aria-expanded={mobileTempOpen}
             className={`border-foreground/12 bg-background/55 inline-flex h-11 w-11 items-center justify-center rounded-full border backdrop-blur-md transition-colors ${
-              isCold
-                ? "text-sky-300"
-                : isHot
-                  ? "text-amber-400"
-                  : "text-foreground/65"
+              isCold || isHot ? "text-accent-chrome" : "text-foreground/65"
             }`}
           >
             <Thermometer className="h-4 w-4" />
@@ -226,7 +222,7 @@ export function NobodyHud({
 
         {mobileTempOpen ? (
           <div className="border-foreground/12 bg-background/60 pointer-events-auto flex w-full max-w-[260px] items-center gap-2.5 rounded-full border px-3.5 py-2 backdrop-blur-md sm:hidden">
-            <Snowflake className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+            <Snowflake className="text-foreground/70 h-3.5 w-3.5 shrink-0" />
             <Slider
               min={MIN_TEMP_C}
               max={MAX_TEMP_C}
@@ -248,7 +244,7 @@ export function NobodyHud({
                 </SliderTrack>
               </SliderControl>
             </Slider>
-            <Sun className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <Sun className="text-foreground/70 h-3.5 w-3.5 shrink-0" />
             <span className="text-foreground/75 w-9 text-right font-mono text-[11px] tabular-nums">
               {roundedTemp}°C
             </span>

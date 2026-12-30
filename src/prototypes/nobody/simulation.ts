@@ -487,7 +487,7 @@ export class NobodySimulation {
 
     const flux =
       STUDIO_FLUX_DEFAULT * (0.4 + 0.6 * knobs.keyIntensity) +
-      flashlightInFront * 420_000;
+      flashlightInFront * 1_400_000;
     const targetPupilMm = computePupilRadiusMm(flux, knobs.age);
     const pupilTau = targetPupilMm < this.pupilRadiusMm ? 0.22 : 0.85;
     this.pupilRadiusMm = expApproach(

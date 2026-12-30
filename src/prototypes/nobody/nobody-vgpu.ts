@@ -765,9 +765,6 @@ export function mountNobodyVgpu({
     resetCamera() {
       sim.resetCamera();
     },
-    splashBurst() {
-      sim.triggerSplashBurst();
-    },
     dispose() {
       disposed = true;
       if (rafId !== 0) {
