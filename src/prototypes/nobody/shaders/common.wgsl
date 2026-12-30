@@ -40,12 +40,19 @@ export struct SceneUniforms {
   shirtOffset: vec4f,
   cameraOptics: vec4f,
   jitterParams: vec4f,
+  burleyW0: vec4f,
+  burleyW1: vec4f,
+  burleyW2: vec4f,
+  burleyW05: vec4f,
+  burleyW10: vec4f,
+  burleyW20: vec4f,
+  burleyW40: vec4f,
 };
 
 export struct ShadowAtlasUniforms {
-  viewProj: array<mat4x4f, 16>,
-  lightOrigin: array<vec4f, 16>,
-  lightFwd: array<vec4f, 16>,
+  viewProj: array<mat4x4f, 8>,
+  lightOrigin: array<vec4f, 8>,
+  lightFwd: array<vec4f, 8>,
 };
 
 export fn edgeK(x: f32) -> f32 {
@@ -113,7 +120,45 @@ export fn quadCosineIntegral(
   return max(0.0, h.t + edgeN(h.exit, h.enter, n));
 }
 
-export fn softboxDiffuse(
+export fn edgeVec(a: vec3f, b: vec3f) -> vec3f {
+  return cross(a, b) * edgeK(dot(a, b));
+}
+
+export fn softboxDiffuseVec(
+  center: vec3f,
+  halfU: vec3f,
+  halfV: vec3f,
+  P: vec3f,
+) -> vec3f {
+  let m = center - P;
+  let u = halfU * 0.86;
+  let v = halfV * 0.86;
+  let a = normalize(m - u - v);
+  let b = normalize(m + u - v);
+  let c = normalize(m + u + v);
+  let d = normalize(m - u + v);
+  return edgeVec(a, b) + edgeVec(b, c) + edgeVec(c, d) + edgeVec(d, a);
+}
+
+export fn evalIrradianceVec(eVec: vec3f, N: vec3f) -> f32 {
+  let l = length(eVec);
+  if (l < 1e-6) {
+    return 0.0;
+  }
+  let z = dot(N, eVec) / l;
+  let r = sqrt(min(l, 1.0));
+  if (z >= r) {
+    return PI * l * z;
+  }
+  if (z <= -r) {
+    return 0.0;
+  }
+  let u = (z + r) / (2.0 * r);
+  let om = 1.0 - u;
+  return PI * l * r * u * u * (1.0 - 0.605 * om * om);
+}
+
+export fn softboxDiffuseFast(
   center: vec3f,
   halfU: vec3f,
   halfV: vec3f,
@@ -121,28 +166,18 @@ export fn softboxDiffuse(
   N: vec3f,
 ) -> f32 {
   let m = center - P;
-  let u = halfU;
-  let v = halfV;
-  let p = 0.55 * u;
-  let q = 0.55 * v;
-  let outer = quadCosineIntegral(
+  let u = halfU * 0.86;
+  let v = halfV * 0.86;
+  return PI * quadCosineIntegral(
     N,
     normalize(m - u - v),
     normalize(m + u - v),
     normalize(m + u + v),
     normalize(m - u + v),
   );
-  let inner = quadCosineIntegral(
-    N,
-    normalize(m - p - q),
-    normalize(m + p - q),
-    normalize(m + p + q),
-    normalize(m - p + q),
-  );
-  return PI * (0.65 * outer + 0.35 * inner);
 }
 
-export fn softboxLtcForm(
+export fn softboxLtcFormFast(
   center: vec3f,
   halfU: vec3f,
   halfV: vec3f,
@@ -150,26 +185,28 @@ export fn softboxLtcForm(
   M: mat3x3f,
 ) -> f32 {
   let m = M * (center - P);
-  let u = M * halfU;
-  let v = M * halfV;
-  let p = 0.55 * u;
-  let q = 0.55 * v;
-  let n = vec3f(0.0, 0.0, 1.0);
-  let outer = quadCosineIntegral(
-    n,
-    normalize(m - u - v),
-    normalize(m + u - v),
-    normalize(m + u + v),
-    normalize(m - u + v),
-  );
-  let inner = quadCosineIntegral(
-    n,
-    normalize(m - p - q),
-    normalize(m + p - q),
-    normalize(m + p + q),
-    normalize(m - p + q),
-  );
-  return 0.65 * outer + 0.35 * inner;
+  let u = M * (halfU * 0.86);
+  let v = M * (halfV * 0.86);
+  let a = normalize(m - u - v);
+  let b = normalize(m + u - v);
+  let c = normalize(m + u + v);
+  let d = normalize(m - u + v);
+  let vSum = edgeVec(a, b) + edgeVec(b, c) + edgeVec(c, d) + edgeVec(d, a);
+  let l = length(vSum);
+  if (l < 1e-6) {
+    return 0.0;
+  }
+  let z = vSum.z / l;
+  let r = sqrt(min(l, 1.0));
+  if (z >= r) {
+    return max(0.0, vSum.z);
+  }
+  if (z <= -r) {
+    return 0.0;
+  }
+  let t = (z + r) / (2.0 * r);
+  let om = 1.0 - t;
+  return l * r * t * t * (1.0 - 0.605 * om * om);
 }
 
 export fn hash21(p: vec2f) -> f32 {
@@ -239,6 +276,6 @@ export fn shadowAtlasUv(lightClip: vec4f, tileIdx: u32) -> vec3f {
   let localUv = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
   let tx = f32(tileIdx & 3u);
   let ty = f32(tileIdx >> 2u);
-  let atlasUv = (vec2f(tx, ty) + clamp(localUv, vec2f(0.002), vec2f(0.998))) * 0.25;
+  let atlasUv = (vec2f(tx, ty) + clamp(localUv, vec2f(0.002), vec2f(0.998))) * vec2f(0.25, 0.5);
   return vec3f(atlasUv, ndc.z);
 }

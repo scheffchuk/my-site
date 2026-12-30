@@ -19,14 +19,14 @@ fn cs_main(@builtin(global_invocation_id) id: vec3u) {
     return;
   }
   let uv = (vec2f(id.xy) + 0.5) / vec2f(dim);
-  let posData = textureLoad(uvPosTex, id.xy, 0);
+  let posData = textureSampleLevel(uvPosTex, linSamp, uv, 0.0);
   if (posData.w <= 0.001) {
     textureStore(nextWetTex, id.xy, vec4f(0.0));
     return;
   }
 
   let worldPos = posData.xyz;
-  let worldNorm = normalize(textureLoad(uvNormTex, id.xy, 0).xyz);
+  let worldNorm = normalize(textureSampleLevel(uvNormTex, linSamp, uv, 0.0).xyz);
   let headRot = mat3x3f(S.headMatrix[0].xyz, S.headMatrix[1].xyz, S.headMatrix[2].xyz);
   let localPos = transpose(headRot) * worldPos;
   let dt = clamp(W.params.x, 0.001, 0.05);

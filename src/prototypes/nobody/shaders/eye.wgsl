@@ -141,12 +141,12 @@ fn softboxCatchlight(
 fn sampleEyeKeyVisibility(P: vec3f, N: vec3f) -> f32 {
   var sum = 0.0;
   let Pbias = P + N * 0.0055 + vec3f(0.0, 0.002, 0.004);
-  for (var t = 0u; t < 12u; t += 2u) {
+  for (var t = 0u; t < 6u; t += 2u) {
     let clip = SA.viewProj[t] * vec4f(Pbias, 1.0);
     let suv = shadowAtlasUv(clip, t);
     sum += textureSampleCompareLevel(shadowAtlas, shadowCmpSamp, suv.xy, suv.z);
   }
-  return sum / 6.0;
+  return sum * (1.0 / 3.0);
 }
 
 @fragment
