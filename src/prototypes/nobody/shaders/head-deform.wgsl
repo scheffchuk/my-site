@@ -1,3 +1,5 @@
+import { HeadLiveVert } from "./common.wgsl";
+
 struct HeadBaseVert {
   pos58U: vec4f,
   norm58V: vec4f,
@@ -8,13 +10,7 @@ struct HeadBaseVert {
   nd8: vec4f,
   nd24: vec4f,
   nd90: vec4f,
-};
-
-struct HeadLiveVert {
-  posStrain: vec4f,
-  normFlush: vec4f,
-  uvMeta: vec4f,
-  localPos: vec4f,
+  tanU: vec4f,
 };
 
 struct DeformUniforms {
@@ -51,7 +47,7 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3u) {
   p += blink * v.dBlinkSoft.xyz;
 
   var n = normalize(
-    v.norm58V.xyz + w8 * v.nd8.xyz + w24 * v.nd24.xyz + w90 * v.nd90.xyz
+    v.norm58V.xyz + w8 * v.nd8.xyz + w24 * v.nd24.xyz + w90 * v.nd90.xyz,
   );
 
   let shoulderFactor = smoothstep(-0.10, -0.20, p.y);
@@ -73,11 +69,12 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3u) {
   let worldBeforePull = (u.headMatrix * vec4f(p, 1.0)).xyz;
   var worldPos = worldBeforePull;
   var worldNorm = normalize((u.headMatrix * vec4f(n, 0.0)).xyz);
+  var worldTan = normalize((u.headMatrix * vec4f(v.tanU.xyz, 0.0)).xyz);
 
   if (u.pullAnchor.w > 0.5 || u.pullDelta.w > 0.001) {
     let diff = worldPos - u.pullAnchor.xyz;
     let dist2 = dot(diff, diff);
-    let sigma = 0.036;
+    let sigma = 0.038;
     let falloff = exp(-dist2 / (2.0 * sigma * sigma)) * (0.2 + 0.8 * softness);
 
     if (u.pullAnchor.w > 0.5) {
@@ -85,9 +82,10 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3u) {
       worldPos += disp;
       let dispMag = length(u.pullDelta.xyz);
       pullStrain = clamp(dispMag * 46.0 * falloff, 0.0, 1.0);
-      let gradWeight = (-falloff / (sigma * sigma));
+      let gradWeight = -falloff / (sigma * sigma);
       let tangentTilt = diff * (dot(disp, worldNorm) * gradWeight * 0.14);
       worldNorm = normalize(worldNorm - tangentTilt);
+      worldTan = normalize(worldTan - worldNorm * dot(worldNorm, worldTan));
     }
     pullFlush = clamp(u.pullDelta.w * falloff * 1.4, 0.0, 1.0);
   }
@@ -96,6 +94,7 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3u) {
     vec4f(worldPos, pullStrain),
     vec4f(worldNorm, pullFlush),
     vec4f(v.pos58U.w, v.norm58V.w, v.d24Trans.w, softness),
-    vec4f(localP, v.d8Reg.w)
+    vec4f(localP, v.d8Reg.w),
+    vec4f(worldTan, v.tanU.w),
   );
 }

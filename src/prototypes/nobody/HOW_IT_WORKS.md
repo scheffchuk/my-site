@@ -1,6 +1,6 @@
 # Nobody
 
-An interactive 3D studio portrait rendered in WebGPU with `vgpu`, adapting MIT-licensed anatomical portrait assets from `EddizEge/nobody` into a real-time compute-deformed skin, eye, garment, and 62,000-strand hair pipeline.
+An interactive 3D studio portrait rendered in WebGPU with `vgpu`, adapting MIT-licensed anatomical portrait assets from `EddizEge/nobody` into a real-time 20-shader compute and multi-pass WebGPU pipeline featuring 16-view softbox shadows, 6-band Christensen-Burley UV-space subsurface scattering, parallax-raymarched refracted eyes, Chiang 2016 3D LUT hair across 118,068 strands, and a photographic camera chain.
 
 ## Pipeline
 
@@ -8,20 +8,22 @@ An interactive 3D studio portrait rendered in WebGPU with `vgpu`, adapting MIT-l
 Pointer / Tools / Age & Temp ──▶ Simulation (Gaze, Blink, Pupil Reflex, Soft-Tissue Spring, Particles)
                                                     │
     Baked MIT Assets (4-age head, shirt,            ▼
-    mouth, 62k hair, KM skin & iris maps)    vgpu Frame Pipeline
-                      │                        ├──▶ 1. Compute pass: 27,841-vert 4-age morph, blink & cheek pull
-                      ▼                        ├──▶ 2. Key-light shadow map (1024×1024, 16-tap Poisson PCF)
-          GPU Storage & Texture Arrays         ├──▶ 3. HDR 4× MSAA pass: studio backdrop, mouth, LTC skin,
-                                               │       Snell-refracted eyes, knitted shirt, 62k hair, particles
-                                               └──▶ 4. Post-film pass: studio bloom, filmic tone curve & grain
+    mouth, 118k hair, KM skin, tau/kok,      vgpu Frame Pipeline (20 modular @vgpu/wgsl shaders + common.wgsl)
+    iris color + height maps)                  ├──▶ 0. Boot compute LUTs: 64×32×32 Chiang 2016 hair Np + 32×32 dual-scattering albedo
+                      │                        ├──▶ 1. Compute deform: 27,841-vert 4-age morph, blink, shiver & cheek pull + UV tangents
+                      ▼                        ├──▶ 2. Instanced 16-view shadow atlas (1024×1024 depth32float: 12 Key + 4 Rim views)
+          GPU Storage & Texture Arrays         ├──▶ 3. UV G-buffer (512×512 MRT) + ping-pong GPU UV wetness/rivulet simulation
+                                               ├──▶ 4. UV lighting + shadow-atlas thickness ear/nose Beer-Lambert + 4-scale separable SSS
+                                               ├──▶ 5. HDR 4× MSAA pass: studio backdrop, mouth, 6-band Burley + dual-lobe LTC skin,
+                                               │       10-step parallax eyes, matte cotton shirt, 2-pass 118k hair, particles
+                                               └──▶ 6. Camera post: Halton TAA + 85mm f/5 golden-angle DoF + 5-level Jimenez bloom + film grain
 ```
 
 ## Key Details
 
-- **4-age GPU skin & morphing**: A `vgpu` compute pass deforms all 27,841 head vertices on the GPU every frame across four anchor ages (`8`, `24`, `58`, `90`), combining continuous age morph targets, eyelid blink deltas, breathing, cold shivering, and Gaussian soft-tissue cheek pulling with local blanching and post-release blood flush.
-- **LTC 3-softbox studio lighting**: Skin blends 4-age Kubelka-Munk spectral albedo and tangent-space pore/crease detail maps under three calibrated rectangular area softboxes (key, fill, and rim with blocker) evaluated via Heitz Linearly Transformed Cosines, dual-lobe GGX specular, wrapped RGB subsurface scattering, and crimson ear back-transmission under the flashlight.
-- **Refracted eyes & 62k hair strands**: Eyeballs track the cursor with micro-saccades, Snell corneal refraction (`IOR 1.336`), polar fibrous iris maps scaled dynamically by the Watson-Yellott pupil reflex, corneal caustics, red sclera veins, and rectangular softbox catchlights. All 62,010 scalp, beard, brow, and eyelash strands anchor live to the deformed head buffer so lashes close with every blink and strands bend in the hair-dryer cone.
-- **Progressive fallbacks**: Runs natively on WebGPU via `vgpu` and `@vgpu/wgsl`, falls back cleanly to a matching Three.js WebGL2 shader pipeline loading the same baked assets when WebGPU is unavailable, and degrades to a static SVG portrait if WebGL is disabled.
+- **4-age GPU skin & 6-band Christensen-Burley UV-SSS**: A `vgpu` compute pass deforms all 27,841 head vertices and smooth UV tangents across four anchor ages (`8`, `24`, `58`, `90`), combining age morphs, eyelid blink deltas, breathing, cold shivering, and soft-tissue cheek pulling with local blanching and flush. Pose-cached 16-view softbox visibility, Beer-Lambert ear/nose tissue thickness, and 4 cascaded millimeter-scaled Gaussian UV-space blurs (`0.5 / 1.0 / 2.0 / 4.0 mm`) combine with 3 fine surface bands (`WD/WA/WB`) and dual-lobe Heitz LTC specular with Tokuyoshi-Kaplanyan curvature anti-aliasing plus dynamic GPU UV-space water film and droplet beading.
+- **Parallax-raymarched eyes & 118k Chiang 2016 hair strands**: Eyeballs track the cursor with micro-saccades, Snell corneal refraction (`IOR 1.336`), 10-step refracted parallax raymarching into per-eye iris heightmaps with 4-step relief self-shadowing, Watson-Yellott pupil reflex, corneal caustics, red sclera veins, wet lower-lid tear meniscus, and eyelash-combed softbox catchlights. All 118,068 scalp, beard, brow, and eyelash strands render as 2-segment quadratic Bézier ribbons shaded via precomputed Chiang 2016 3D azimuthal + dual-scattering albedo LUTs in a 2-pass depth-core + anti-aliased fringe pipeline anchored live to the deformed head.
+- **Photographic camera chain & progressive fallbacks**: Sub-pixel Halton 2/3 jitter feeds YCoCg variance-clipped TAA, signed circle-of-confusion 85mm f/5 bokeh depth of field, a 5-level Jimenez 2014 downsample/upsample bloom pyramid, a filmic tone curve with luminance-only unsharp mask, and organic 1.1px/2px sensor grain. Falls back cleanly to a matching Three.js WebGL2 shader pipeline loading the same baked assets when WebGPU is unavailable, and degrades to a static SVG portrait if WebGL is disabled.
 
 ## Controls
 
@@ -67,7 +69,7 @@ SOFTWARE.
 
 ### Linearly Transformed Cosines (BSD-3 License)
 
-The LTC lookup table in `src/prototypes/nobody/ltc.ts` and polygonal edge integration in `src/prototypes/nobody/shaders/head-skin.wgsl` follow Eric Heitz et al.'s reference implementation ([selfshadow/ltc_code](https://github.com/selfshadow/ltc_code)).
+The LTC lookup table in `src/prototypes/nobody/ltc.ts` and polygonal edge integration in `src/prototypes/nobody/shaders/common.wgsl` and `src/prototypes/nobody/shaders/head-skin.wgsl` follow Eric Heitz et al.'s reference implementation ([selfshadow/ltc_code](https://github.com/selfshadow/ltc_code)).
 
 ```text
 Copyright (c) 2017, Eric Heitz, Jonathan Dupuy, Stephen Hill and David Neubelt.

@@ -1,4 +1,10 @@
-import { cross3, normalize3 } from "./math";
+import {
+  cross3,
+  lookAtMatrix,
+  multiplyMat4,
+  normalize3,
+  orthoMatrix,
+} from "./math";
 import type { NobodyKnobs, Vec3 } from "./types";
 
 const LTC_TABLE_BASE64 =
@@ -164,4 +170,81 @@ export function computeStudioSoftboxes(
     rotateSoftbox(fillBase, 0.85 * yawDeg, 0.5 * pitchDeg),
     rotateSoftbox(rimBase, rimYaw, 1.0 * pitchDeg),
   ];
+}
+
+export interface ShadowAtlasData {
+  viewProj: Float32Array<ArrayBuffer>[];
+  lightOrigin: Float32Array<ArrayBuffer>[];
+  lightFwd: Float32Array<ArrayBuffer>[];
+}
+
+export function createShadowAtlasData(): ShadowAtlasData {
+  return {
+    viewProj: Array.from(
+      { length: 16 },
+      () => new Float32Array(new ArrayBuffer(16 * 4)),
+    ),
+    lightOrigin: Array.from(
+      { length: 16 },
+      () => new Float32Array(new ArrayBuffer(4 * 4)),
+    ),
+    lightFwd: Array.from(
+      { length: 16 },
+      () => new Float32Array(new ArrayBuffer(4 * 4)),
+    ),
+  };
+}
+
+const SHADOW_FOCUS: Vec3 = [0, -0.02, 0.02];
+
+export function fillShadowAtlasData(
+  keyBox: StudioSoftbox,
+  rimBox: StudioSoftbox,
+  out: ShadowAtlasData,
+): void {
+  const lightProj = orthoMatrix(-0.24, 0.24, -0.28, 0.2, 0.5, 2.35);
+
+  const writeView = (tileIdx: number, origin: Vec3, box: StudioSoftbox) => {
+    const view = lookAtMatrix(origin, SHADOW_FOCUS, [0, 1, 0]);
+    const vp = multiplyMat4(lightProj, view);
+    out.viewProj[tileIdx].set(vp);
+    const lo = out.lightOrigin[tileIdx];
+    lo[0] = origin[0];
+    lo[1] = origin[1];
+    lo[2] = origin[2];
+    lo[3] = 1;
+    const fwd = normalize3(cross3(box.halfV, box.halfU));
+    const lf = out.lightFwd[tileIdx];
+    lf[0] = fwd[0];
+    lf[1] = fwd[1];
+    lf[2] = fwd[2];
+    lf[3] = 0;
+  };
+
+  let tile = 0;
+  for (let row = 0; row < 3; row++) {
+    const tv = ((row + 0.5) / 3) * 2 - 1;
+    for (let col = 0; col < 4; col++) {
+      const tu = ((col + 0.5) / 4) * 2 - 1;
+      const origin: Vec3 = [
+        keyBox.center[0] + keyBox.halfU[0] * tu * 0.85 + keyBox.halfV[0] * tv * 0.85,
+        keyBox.center[1] + keyBox.halfU[1] * tu * 0.85 + keyBox.halfV[1] * tv * 0.85,
+        keyBox.center[2] + keyBox.halfU[2] * tu * 0.85 + keyBox.halfV[2] * tv * 0.85,
+      ];
+      writeView(tile++, origin, keyBox);
+    }
+  }
+
+  for (let row = 0; row < 2; row++) {
+    const tv = ((row + 0.5) / 2) * 2 - 1;
+    for (let col = 0; col < 2; col++) {
+      const tu = ((col + 0.5) / 2) * 2 - 1;
+      const origin: Vec3 = [
+        rimBox.center[0] + rimBox.halfU[0] * tu * 0.8 + rimBox.halfV[0] * tv * 0.8,
+        rimBox.center[1] + rimBox.halfU[1] * tu * 0.8 + rimBox.halfV[1] * tv * 0.8,
+        rimBox.center[2] + rimBox.halfU[2] * tu * 0.8 + rimBox.halfV[2] * tv * 0.8,
+      ];
+      writeView(tile++, origin, rimBox);
+    }
+  }
 }

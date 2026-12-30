@@ -59,6 +59,91 @@ function computeSmoothNormals(
   return normals;
 }
 
+function computeSmoothTangents(
+  positions: Float32Array,
+  normals: Float32Array,
+  uvs: Float32Array,
+  indices: Uint32Array,
+  vertexCount: number,
+): Float32Array<ArrayBuffer> {
+  const tan1 = new Float32Array(vertexCount * 3);
+  const tan2 = new Float32Array(vertexCount * 3);
+
+  for (let i = 0; i < indices.length; i += 3) {
+    const i0 = indices[i];
+    const i1 = indices[i + 1];
+    const i2 = indices[i + 2];
+
+    const x1 = positions[i1 * 3] - positions[i0 * 3];
+    const y1 = positions[i1 * 3 + 1] - positions[i0 * 3 + 1];
+    const z1 = positions[i1 * 3 + 2] - positions[i0 * 3 + 2];
+    const x2 = positions[i2 * 3] - positions[i0 * 3];
+    const y2 = positions[i2 * 3 + 1] - positions[i0 * 3 + 1];
+    const z2 = positions[i2 * 3 + 2] - positions[i0 * 3 + 2];
+
+    const s1 = uvs[i1 * 2] - uvs[i0 * 2];
+    const t1 = uvs[i1 * 2 + 1] - uvs[i0 * 2 + 1];
+    const s2 = uvs[i2 * 2] - uvs[i0 * 2];
+    const t2 = uvs[i2 * 2 + 1] - uvs[i0 * 2 + 1];
+
+    const det = s1 * t2 - s2 * t1;
+    if (Math.abs(det) < 1e-11) continue;
+    const inv = 1 / det;
+
+    const sx = (t2 * x1 - t1 * x2) * inv;
+    const sy = (t2 * y1 - t1 * y2) * inv;
+    const sz = (t2 * z1 - t1 * z2) * inv;
+    const tx = (s1 * x2 - s2 * x1) * inv;
+    const ty = (s1 * y2 - s2 * y1) * inv;
+    const tz = (s1 * z2 - s2 * z1) * inv;
+
+    for (const vi of [i0, i1, i2]) {
+      const o = vi * 3;
+      tan1[o] += sx;
+      tan1[o + 1] += sy;
+      tan1[o + 2] += sz;
+      tan2[o] += tx;
+      tan2[o + 1] += ty;
+      tan2[o + 2] += tz;
+    }
+  }
+
+  const out = new Float32Array(new ArrayBuffer(vertexCount * 16));
+  for (let i = 0; i < vertexCount; i++) {
+    const o3 = i * 3;
+    const o4 = i * 4;
+    const nx = normals[o3];
+    const ny = normals[o3 + 1];
+    const nz = normals[o3 + 2];
+    const tx = tan1[o3];
+    const ty = tan1[o3 + 1];
+    const tz = tan1[o3 + 2];
+    const ndt = nx * tx + ny * ty + nz * tz;
+    let ox = tx - nx * ndt;
+    let oy = ty - ny * ndt;
+    let oz = tz - nz * ndt;
+    const len = Math.hypot(ox, oy, oz);
+    if (len > 1e-7) {
+      ox /= len;
+      oy /= len;
+      oz /= len;
+    } else {
+      ox = 1;
+      oy = 0;
+      oz = 0;
+    }
+    const cx = ny * tz - nz * ty;
+    const cy = nz * tx - nx * tz;
+    const cz = nx * ty - ny * tx;
+    const w = cx * tan2[o3] + cy * tan2[o3 + 1] + cz * tan2[o3 + 2] < 0 ? -1 : 1;
+    out[o4] = ox;
+    out[o4 + 1] = oy;
+    out[o4 + 2] = oz;
+    out[o4 + 3] = w;
+  }
+  return out;
+}
+
 function parseHeadBin(buffer: ArrayBuffer): HeadMeshAsset {
   const dv = new DataView(buffer);
   const magic = dv.getUint32(0, true);
@@ -150,6 +235,7 @@ function parseHeadBin(buffer: ArrayBuffer): HeadMeshAsset {
   const norm8 = computeSmoothNormals(pos8, indices, nv);
   const norm24 = computeSmoothNormals(pos24, indices, nv);
   const norm90 = computeSmoothNormals(pos90, indices, nv);
+  const tan58 = computeSmoothTangents(pos58, norm58, uvs, indices, nv);
 
   const normDelta8 = new Float32Array(new ArrayBuffer(nv * 12));
   const normDelta24 = new Float32Array(new ArrayBuffer(nv * 12));
@@ -160,11 +246,11 @@ function parseHeadBin(buffer: ArrayBuffer): HeadMeshAsset {
     normDelta90[i] = norm90[i] - norm58[i];
   }
 
-  const gpuBaseData = new Float32Array(new ArrayBuffer(nv * 36 * 4));
+  const gpuBaseData = new Float32Array(new ArrayBuffer(nv * 40 * 4));
   for (let i = 0; i < nv; i++) {
     const o3 = i * 3;
     const o4 = i * 4;
-    const g = i * 36;
+    const g = i * 40;
     gpuBaseData[g] = pos58[o3];
     gpuBaseData[g + 1] = pos58[o3 + 1];
     gpuBaseData[g + 2] = pos58[o3 + 2];
@@ -209,6 +295,11 @@ function parseHeadBin(buffer: ArrayBuffer): HeadMeshAsset {
     gpuBaseData[g + 33] = normDelta90[o3 + 1];
     gpuBaseData[g + 34] = normDelta90[o3 + 2];
     gpuBaseData[g + 35] = 0;
+
+    gpuBaseData[g + 36] = tan58[o4];
+    gpuBaseData[g + 37] = tan58[o4 + 1];
+    gpuBaseData[g + 38] = tan58[o4 + 2];
+    gpuBaseData[g + 39] = tan58[o4 + 3];
   }
 
   return {
@@ -373,9 +464,12 @@ export function loadNobodyAssets(): Promise<NobodyAssets> {
     "skin-detail-24.webp",
     "skin-detail-58.webp",
     "skin-detail-90.webp",
-    "hair-root-mask.webp",
+    "hair-tau-58.webp",
+    "hair-tau-young.webp",
+    "hair-kok-58.webp",
     "eye-iris-l.webp",
     "eye-iris-r.webp",
+    "eye-iris-height.webp",
     "eye-sclera.webp",
     "eye-caustic.webp",
   ] as const;
@@ -414,11 +508,14 @@ export function loadNobodyAssets(): Promise<NobodyAssets> {
         hair: parseHairBin(bins[3]),
         skinAlbedo: [imgs[0], imgs[1], imgs[2], imgs[3]] as const,
         skinDetail: [imgs[4], imgs[5], imgs[6], imgs[7]] as const,
-        hairRootMask: imgs[8],
-        eyeIrisLeft: imgs[9],
-        eyeIrisRight: imgs[10],
-        eyeSclera: imgs[11],
-        eyeCaustic: imgs[12],
+        hairTau58: imgs[8],
+        hairTauYoung: imgs[9],
+        hairKok58: imgs[10],
+        eyeIrisLeft: imgs[11],
+        eyeIrisRight: imgs[12],
+        eyeIrisHeight: imgs[13],
+        eyeSclera: imgs[14],
+        eyeCaustic: imgs[15],
       };
     } catch (err: unknown) {
       for (const bmp of imgs) {

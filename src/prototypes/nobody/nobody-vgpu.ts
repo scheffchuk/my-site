@@ -11,10 +11,16 @@ import {
   texture,
   uniforms,
   type Gpu,
+  type Texture,
 } from "vgpu";
 import { loadNobodyAssets } from "./assets";
 import { CAMERA_DEFAULTS, displayModeIndex } from "./data";
-import { computeStudioSoftboxes, getLtcTableRgba32f } from "./ltc";
+import {
+  computeStudioSoftboxes,
+  createShadowAtlasData,
+  fillShadowAtlasData,
+  getLtcTableRgba32f,
+} from "./ltc";
 import {
   computeEyeTransform,
   cross3,
@@ -23,22 +29,47 @@ import {
   lookAtMatrix,
   multiplyMat4,
   normalize3,
-  orthoMatrix,
   perspectiveMatrix,
 } from "./math";
 import { attachNobodyPointerControls } from "./pointer-controls";
 import backdropShader from "./shaders/backdrop.wgsl";
+import bloomDownShader from "./shaders/bloom-down.wgsl";
+import bloomUpShader from "./shaders/bloom-up.wgsl";
+import dofShader from "./shaders/dof.wgsl";
 import eyeShader from "./shaders/eye.wgsl";
+import hairAlbumShader from "./shaders/hair-album.wgsl";
+import hairLutShader from "./shaders/hair-lut.wgsl";
 import hairShader from "./shaders/hair.wgsl";
 import headDeformShader from "./shaders/head-deform.wgsl";
 import headSkinShader from "./shaders/head-skin.wgsl";
 import mouthShader from "./shaders/mouth.wgsl";
 import particleShader from "./shaders/particles.wgsl";
 import postFilmShader from "./shaders/post-film.wgsl";
-import shadowShader from "./shaders/shadow.wgsl";
+import shadowAtlasShader from "./shaders/shadow-atlas.wgsl";
 import shirtShader from "./shaders/shirt.wgsl";
+import taaShader from "./shaders/taa.wgsl";
+import uvGbufferShader from "./shaders/uv-gbuffer.wgsl";
+import uvLightingShader from "./shaders/uv-lighting.wgsl";
+import uvSssBlurShader from "./shaders/uv-sss-blur.wgsl";
+import uvWetnessShader from "./shaders/uv-wetness.wgsl";
 import { MAX_PARTICLES, NobodySimulation, PARTICLE_FLOATS } from "./simulation";
 import type { NobodyKnobs, NobodyRendererHandle, Vec3 } from "./types";
+
+const UV_SIM_SIZE = 512;
+const SHADOW_ATLAS_SIZE = 1024;
+const BLOOM_LEVELS = 5;
+
+function halton(index: number, base: number): number {
+  let f = 1;
+  let r = 0;
+  let i = index + 1;
+  while (i > 0) {
+    f /= base;
+    r += f * (i % base);
+    i = Math.floor(i / base);
+  }
+  return r;
+}
 
 function uploadBitmap2D(
   gpu: Gpu,
@@ -87,6 +118,21 @@ function uploadBitmapArray(
   return tex;
 }
 
+function makeStorage2D(
+  gpu: Gpu,
+  width: number,
+  height: number,
+  label: string,
+): Texture {
+  return texture(gpu, {
+    label,
+    kind: "2d",
+    size: [Math.max(1, width), Math.max(1, height)],
+    format: "rgba16float",
+    usage: ["texture_binding", "storage_binding"],
+  });
+}
+
 export interface MountNobodyVgpuOptions {
   container: HTMLDivElement;
   canvas: HTMLCanvasElement;
@@ -117,6 +163,7 @@ export function mountNobodyVgpu({
   let cssWidth = 960;
   let cssHeight = 640;
   let lastTimeMs = 0;
+  let gpuBusy = false;
 
   const reducedMotionQuery = window.matchMedia(
     "(prefers-reduced-motion: reduce)",
@@ -130,6 +177,7 @@ export function mountNobodyVgpu({
   const sim = new NobodySimulation();
   let renderFrame = (_dt = 1 / 60) => {};
   let syncSize = () => {};
+  let resetTemporalHistory = () => {};
   let computeWorldRay = (
     _clientX: number,
     _clientY: number,
@@ -138,6 +186,10 @@ export function mountNobodyVgpu({
   const tick = (nowMs: number) => {
     rafId = 0;
     if (disposed || !isVisible || !gpu || gpu.disposed) return;
+    if (gpuBusy) {
+      rafId = requestAnimationFrame(tick);
+      return;
+    }
     const dt =
       lastTimeMs === 0
         ? 1 / 60
@@ -252,16 +304,89 @@ export function mountNobodyVgpu({
         label: "nobody-hdr-msaa",
         size: [pxW0, pxH0],
         format: "rgba16float",
-        depth: "depth24plus",
+        depth: "depth32float",
         msaa: 4,
       });
 
-      const shadowTarget = target(instance, {
-        label: "nobody-key-shadow",
-        size: [1024, 1024],
-        format: "rgba16float",
-        depth: "depth24plus",
+      const shadowAtlasTarget = target(instance, {
+        label: "nobody-shadow-atlas",
+        size: [SHADOW_ATLAS_SIZE, SHADOW_ATLAS_SIZE],
+        format: "r8unorm",
+        depth: "depth32float",
       });
+      const shadowAtlasDepth = shadowAtlasTarget.depth;
+      if (!shadowAtlasDepth) {
+        failToFallback();
+        return;
+      }
+
+      const uvGbufferTarget = target(instance, {
+        label: "nobody-uv-gbuffer",
+        size: [UV_SIM_SIZE, UV_SIM_SIZE],
+        colors: [{ format: "rgba16float" }, { format: "rgba16float" }],
+        depth: false,
+      });
+
+      const uvVisTex = makeStorage2D(instance, UV_SIM_SIZE, UV_SIM_SIZE, "nobody-uv-vis");
+      const uvTransTex = makeStorage2D(instance, UV_SIM_SIZE, UV_SIM_SIZE, "nobody-uv-trans");
+      const uvIrradTex = makeStorage2D(instance, UV_SIM_SIZE, UV_SIM_SIZE, "nobody-uv-irrad");
+      const uvSssTmpTex = makeStorage2D(instance, UV_SIM_SIZE, UV_SIM_SIZE, "nobody-uv-sss-tmp");
+      const sss05Tex = makeStorage2D(instance, UV_SIM_SIZE, UV_SIM_SIZE, "nobody-sss-05");
+      const sss1Tex = makeStorage2D(instance, UV_SIM_SIZE, UV_SIM_SIZE, "nobody-sss-10");
+      const sss2Tex = makeStorage2D(instance, UV_SIM_SIZE, UV_SIM_SIZE, "nobody-sss-20");
+      const sss4Tex = makeStorage2D(instance, UV_SIM_SIZE, UV_SIM_SIZE, "nobody-sss-40");
+      const wetTexA = makeStorage2D(instance, UV_SIM_SIZE, UV_SIM_SIZE, "nobody-wet-a");
+      const wetTexB = makeStorage2D(instance, UV_SIM_SIZE, UV_SIM_SIZE, "nobody-wet-b");
+
+      const hairTableTex = texture(instance, {
+        label: "nobody-hair-lut-3d",
+        kind: "3d",
+        size: [64, 32, 32],
+        format: "rgba16float",
+        usage: ["texture_binding", "storage_binding"],
+      });
+      const hairAlbumTex = texture(instance, {
+        label: "nobody-hair-album-2d",
+        kind: "2d",
+        size: [32, 32],
+        format: "rgba16float",
+        usage: ["texture_binding", "storage_binding"],
+      });
+
+      interface ScreenPostResources {
+        width: number;
+        height: number;
+        taaA: Texture;
+        taaB: Texture;
+        dofOut: Texture;
+        bloomDown: Texture[];
+        bloomUp: Texture[];
+      }
+
+      const createScreenPost = (w: number, h: number): ScreenPostResources => {
+        const taaA = makeStorage2D(instance, w, h, "nobody-taa-a");
+        const taaB = makeStorage2D(instance, w, h, "nobody-taa-b");
+        const dofOut = makeStorage2D(instance, w, h, "nobody-dof-out");
+        const bloomDown: Texture[] = [];
+        const bloomUp: Texture[] = [];
+        for (let i = 0; i < BLOOM_LEVELS; i++) {
+          const bw = Math.max(2, w >> (i + 1));
+          const bh = Math.max(2, h >> (i + 1));
+          bloomDown.push(makeStorage2D(instance, bw, bh, `nobody-bloom-down-${i}`));
+          bloomUp.push(makeStorage2D(instance, bw, bh, `nobody-bloom-up-${i}`));
+        }
+        return { width: w, height: h, taaA, taaB, dofOut, bloomDown, bloomUp };
+      };
+
+      const destroyScreenPost = (res: ScreenPostResources) => {
+        res.taaA.destroy();
+        res.taaB.destroy();
+        res.dofOut.destroy();
+        for (const t of res.bloomDown) t.destroy();
+        for (const t of res.bloomUp) t.destroy();
+      };
+
+      let screenPost = createScreenPost(pxW0, pxH0);
 
       const linSamp = sampler(instance, {
         magFilter: "linear",
@@ -279,6 +404,12 @@ export function mountNobodyVgpu({
         addressModeV: "clamp-to-edge",
       });
 
+      const shadowCmpSamp = sampler(instance, {
+        magFilter: "linear",
+        minFilter: "linear",
+        compare: "less-equal",
+      });
+
       const skinAlbedoTex = uploadBitmapArray(
         instance,
         assets.skinAlbedo,
@@ -291,17 +422,35 @@ export function mountNobodyVgpu({
         "rgba8unorm",
         "nobody-skin-detail",
       );
-      const hairRootTex = uploadBitmap2D(
+      const hairTau58Tex = uploadBitmap2D(
         instance,
-        assets.hairRootMask,
+        assets.hairTau58,
         "rgba8unorm",
-        "nobody-hair-root",
+        "nobody-hair-tau-58",
+      );
+      const hairTauYoungTex = uploadBitmap2D(
+        instance,
+        assets.hairTauYoung,
+        "rgba8unorm",
+        "nobody-hair-tau-young",
+      );
+      const hairKokTex = uploadBitmap2D(
+        instance,
+        assets.hairKok58,
+        "rgba8unorm",
+        "nobody-hair-kok-58",
       );
       const eyeIrisTex = uploadBitmapArray(
         instance,
         [assets.eyeIrisLeft, assets.eyeIrisRight],
         "rgba8unorm-srgb",
         "nobody-eye-iris",
+      );
+      const eyeIrisHeightTex = uploadBitmap2D(
+        instance,
+        assets.eyeIrisHeight,
+        "rgba8unorm",
+        "nobody-eye-iris-height",
       );
       const eyeScleraTex = uploadBitmap2D(
         instance,
@@ -339,7 +488,7 @@ export function mountNobodyVgpu({
 
       const headLiveBuf = storage(
         instance,
-        assets.head.vertexCount * 16 * 4,
+        assets.head.vertexCount * 20 * 4,
         "read-write",
       );
 
@@ -403,15 +552,19 @@ export function mountNobodyVgpu({
         counts: [assets.head.vertexCount, 0, 0, 0],
       });
 
-      const shadowUniforms = uniforms(instance, {
-        lightViewProj: new Float32Array(16),
+      const shadowAtlasData = createShadowAtlasData();
+
+      const shadowAtlasUniforms = uniforms(instance, {
+        viewProj: shadowAtlasData.viewProj,
+        lightOrigin: shadowAtlasData.lightOrigin,
+        lightFwd: shadowAtlasData.lightFwd,
       });
 
       const sceneUniforms = uniforms(instance, {
         viewProj: new Float32Array(16),
-        lightViewProj: new Float32Array(16),
+        prevViewProj: new Float32Array(16),
         headMatrix: new Float32Array(16),
-        cameraPos: [0, 0, 1.5, 0.123],
+        cameraPos: [0, 0, 1.44, 0.123],
         camRight: [1, 0, 0, 1.5],
         camUp: [0, 1, 0, 0],
         camFwd: [0, 0, -1, 1],
@@ -437,6 +590,8 @@ export function mountNobodyVgpu({
         renderParams: [0, 1.85, 0.45, 0.85],
         shirtScale: [1, 1, 1, 0],
         shirtOffset: [0, 0, 0, 0],
+        cameraOptics: [1.385, 0.0085, pxH0, 0],
+        jitterParams: [0, 0, 0, 0],
       });
 
       const eyeUniforms = uniforms(instance, {
@@ -445,8 +600,27 @@ export function mountNobodyVgpu({
         eyeParams: [1.62, 0, 0, 0],
       });
 
-      const postUniforms = uniforms(instance, {
-        params: [1.85, 0, 0, 0],
+      const hairCoreUniforms = uniforms(instance, { params: [0, 0, 0, 0] });
+      const hairFringeUniforms = uniforms(instance, { params: [1, 0, 0, 0] });
+      const wetUniforms = uniforms(instance, { params: [1 / 60, 0, 0, 0] });
+      const taaUniforms = uniforms(instance, { params: [1, 2.2, 0, 0] });
+      const dofUniforms = uniforms(instance, { params: [1, 0.85, 0, 0] });
+      const postUniforms = uniforms(instance, { params: [1.85, 0, 0, 0.42] });
+
+      const hairLutCompute = compute(instance, hairLutShader, {
+        label: "nobody-hair-lut-cs",
+        set: { tableOut: hairTableTex },
+      });
+      const hairAlbumCompute = compute(instance, hairAlbumShader, {
+        label: "nobody-hair-album-cs",
+        set: { tableIn: hairTableTex, albumOut: hairAlbumTex },
+      });
+
+      frame(instance, (f) => {
+        f.computePass({ label: "hair-lut-boot" }, (pass) => {
+          pass.dispatch(hairLutCompute, 16, 8, 8);
+          pass.dispatch(hairAlbumCompute, 4, 4, 1);
+        });
       });
 
       const deformCompute = compute(instance, headDeformShader, {
@@ -458,14 +632,109 @@ export function mountNobodyVgpu({
         },
       });
 
-      const shadowDraw = draw(instance, {
-        label: "nobody-shadow-draw",
-        shader: shadowShader,
+      const wetComputeAtoB = compute(instance, uvWetnessShader, {
+        label: "nobody-wet-ab-cs",
+        set: {
+          S: sceneUniforms,
+          W: wetUniforms,
+          uvPosTex: uvGbufferTarget.colors[0],
+          uvNormTex: uvGbufferTarget.colors[1],
+          prevWetTex: wetTexA,
+          nextWetTex: wetTexB,
+          linSamp,
+        },
+      });
+
+      const wetComputeBtoA = compute(instance, uvWetnessShader, {
+        label: "nobody-wet-ba-cs",
+        set: {
+          S: sceneUniforms,
+          W: wetUniforms,
+          uvPosTex: uvGbufferTarget.colors[0],
+          uvNormTex: uvGbufferTarget.colors[1],
+          prevWetTex: wetTexB,
+          nextWetTex: wetTexA,
+          linSamp,
+        },
+      });
+
+      const uvLightingCompute = compute(instance, uvLightingShader, {
+        label: "nobody-uv-lighting-cs",
+        set: {
+          S: sceneUniforms,
+          SA: shadowAtlasUniforms,
+          uvPosTex: uvGbufferTarget.colors[0],
+          uvNormTex: uvGbufferTarget.colors[1],
+          shadowAtlas: shadowAtlasDepth,
+          shadowCmpSamp,
+          linSamp,
+          skinAlbedoTex,
+          hairTau58Tex,
+          hairTauYoungTex,
+          hairKokTex,
+          visOut: uvVisTex,
+          transOut: uvTransTex,
+          irradOut: uvIrradTex,
+        },
+      });
+
+      const makeSssPair = (
+        srcTex: Texture,
+        dstTex: Texture,
+        sigmaMm: number,
+        tag: string,
+      ) => {
+        const uH = uniforms(instance, { params: [1, 0, sigmaMm, 0] });
+        const uV = uniforms(instance, { params: [0, 1, sigmaMm, 0] });
+        const passH = compute(instance, uvSssBlurShader, {
+          label: `nobody-sss-${tag}-h`,
+          set: {
+            B: uH,
+            srcTex,
+            uvPosTex: uvGbufferTarget.colors[0],
+            linSamp,
+            dstTex: uvSssTmpTex,
+          },
+        });
+        const passV = compute(instance, uvSssBlurShader, {
+          label: `nobody-sss-${tag}-v`,
+          set: {
+            B: uV,
+            srcTex: uvSssTmpTex,
+            uvPosTex: uvGbufferTarget.colors[0],
+            linSamp,
+            dstTex,
+          },
+        });
+        return [passH, passV] as const;
+      };
+
+      const [sss05H, sss05V] = makeSssPair(uvIrradTex, sss05Tex, 0.5, "05");
+      const [sss10H, sss10V] = makeSssPair(sss05Tex, sss1Tex, 0.866, "10");
+      const [sss20H, sss20V] = makeSssPair(sss1Tex, sss2Tex, 1.732, "20");
+      const [sss40H, sss40V] = makeSssPair(sss2Tex, sss4Tex, 3.464, "40");
+
+      const shadowAtlasDraw = draw(instance, {
+        label: "nobody-shadow-atlas-draw",
+        shader: shadowAtlasShader,
         vertices: assets.head.indexCount,
+        instances: 16,
         cull: "none",
         depth: { write: true, compare: "less-equal" },
         set: {
-          u: shadowUniforms,
+          SA: shadowAtlasUniforms,
+          liveVerts: headLiveBuf,
+          headIndices: headIndicesBuf,
+        },
+      });
+
+      const uvGbufferDraw = draw(instance, {
+        label: "nobody-uv-gbuffer-draw",
+        shader: uvGbufferShader,
+        vertices: assets.head.indexCount,
+        cull: "none",
+        depth: false,
+        set: {
           liveVerts: headLiveBuf,
           headIndices: headIndicesBuf,
         },
@@ -501,28 +770,39 @@ export function mountNobodyVgpu({
           linSamp,
           skinAlbedoTex,
           skinDetailTex,
-          hairRootTex,
+          hairTau58Tex,
+          hairTauYoungTex,
+          hairKokTex,
           ltcTex,
-          shadowTex: shadowTarget.color,
+          uvVisTex,
+          uvTransTex,
+          uvWetTex: wetTexB,
+          sss05Tex,
+          sss1Tex,
+          sss2Tex,
+          sss4Tex,
         },
       });
 
       const eyeDraw = draw(instance, {
         label: "nobody-eye-draw",
         shader: eyeShader,
-        vertices: 40 * 22 * 6,
+        vertices: 44 * 24 * 6,
         instances: 2,
         cull: "none",
         depth: { write: true, compare: "less-equal" },
         set: {
           S: sceneUniforms,
           E: eyeUniforms,
+          SA: shadowAtlasUniforms,
           linSamp,
           wrapSamp,
           irisTex: eyeIrisTex,
+          irisHeightTex: eyeIrisHeightTex,
           scleraTex: eyeScleraTex,
           causticTex: eyeCausticTex,
-          shadowTex: shadowTarget.color,
+          shadowAtlas: shadowAtlasDepth,
+          shadowCmpSamp,
         },
       });
 
@@ -534,23 +814,52 @@ export function mountNobodyVgpu({
         depth: { write: true, compare: "less-equal" },
         set: {
           S: sceneUniforms,
-          shadowTex: shadowTarget.color,
+          SA: shadowAtlasUniforms,
+          shadowAtlas: shadowAtlasDepth,
+          shadowCmpSamp,
+        },
+      });
+
+      const hairCoreDraw = draw(instance, {
+        label: "nobody-hair-core-draw",
+        shader: hairShader,
+        vertices: assets.hair.strandCount * 12,
+        cull: "none",
+        depth: { write: true, compare: "less-equal" },
+        set: {
+          S: sceneUniforms,
+          SA: shadowAtlasUniforms,
+          HP: hairCoreUniforms,
+          liveVerts: headLiveBuf,
+          strands: hairStrandsBuf,
+          shadowAtlas: shadowAtlasDepth,
+          shadowCmpSamp,
+          hairTableTex,
+          hairAlbumTex,
           linSamp,
         },
       });
 
-      const hairDraw = draw(instance, {
-        label: "nobody-hair-draw",
+      const hairFringeDraw = draw(instance, {
+        label: "nobody-hair-fringe-draw",
         shader: hairShader,
         vertices: assets.hair.strandCount * 12,
         cull: "none",
-        blend: "alpha",
-        depth: { write: true, compare: "less-equal" },
+        blend: {
+          color: { src: "src-alpha", dst: "one-minus-src-alpha" },
+          alpha: { src: "zero", dst: "one" },
+        },
+        depth: { write: false, compare: "less-equal" },
         set: {
           S: sceneUniforms,
+          SA: shadowAtlasUniforms,
+          HP: hairFringeUniforms,
           liveVerts: headLiveBuf,
           strands: hairStrandsBuf,
-          shadowTex: shadowTarget.color,
+          shadowAtlas: shadowAtlasDepth,
+          shadowCmpSamp,
+          hairTableTex,
+          hairAlbumTex,
           linSamp,
         },
       });
@@ -561,13 +870,74 @@ export function mountNobodyVgpu({
         vertices: 6,
         instances: 0,
         cull: "none",
-        blend: "alpha",
+        blend: {
+          color: { src: "src-alpha", dst: "one-minus-src-alpha" },
+          alpha: { src: "zero", dst: "one" },
+        },
         depth: { write: false, compare: "less-equal" },
         set: {
           S: sceneUniforms,
           particles: particleBuf,
         },
       });
+
+      const taaComputeAtoB = compute(instance, taaShader, {
+        label: "nobody-taa-ab-cs",
+        set: {
+          T: taaUniforms,
+          currTex: hdrTarget.color,
+          histTex: screenPost.taaA,
+          linSamp,
+          outTex: screenPost.taaB,
+        },
+      });
+
+      const taaComputeBtoA = compute(instance, taaShader, {
+        label: "nobody-taa-ba-cs",
+        set: {
+          T: taaUniforms,
+          currTex: hdrTarget.color,
+          histTex: screenPost.taaB,
+          linSamp,
+          outTex: screenPost.taaA,
+        },
+      });
+
+      const dofCompute = compute(instance, dofShader, {
+        label: "nobody-dof-cs",
+        set: {
+          D: dofUniforms,
+          srcTex: screenPost.taaB,
+          linSamp,
+          dstTex: screenPost.dofOut,
+        },
+      });
+
+      const bloomDownComputes = Array.from({ length: BLOOM_LEVELS }, (_, i) =>
+        compute(instance, bloomDownShader, {
+          label: `nobody-bloom-down-${i}`,
+          set: {
+            srcTex: i === 0 ? screenPost.dofOut : screenPost.bloomDown[i - 1],
+            linSamp,
+            dstTex: screenPost.bloomDown[i],
+          },
+        }),
+      );
+
+      const bloomUpComputes = Array.from({ length: BLOOM_LEVELS - 1 }, (_, i) =>
+        compute(instance, bloomUpShader, {
+          label: `nobody-bloom-up-${i}`,
+          set: {
+            lowTex:
+              i === BLOOM_LEVELS - 2
+                ? screenPost.bloomDown[BLOOM_LEVELS - 1]
+                : screenPost.bloomUp[i + 1],
+            curTex: screenPost.bloomDown[i],
+            linSamp,
+            dstTex: screenPost.bloomUp[i],
+          },
+        }),
+      );
 
       const postDraw = draw(instance, {
         label: "nobody-post-draw",
@@ -576,17 +946,81 @@ export function mountNobodyVgpu({
         depth: false,
         set: {
           u: postUniforms,
-          hdrTex: hdrTarget.color,
+          hdrTex: screenPost.dofOut,
+          bloomTex: screenPost.bloomUp[0],
           linSamp,
         },
       });
 
-      let lastCamOrigin: Vec3 = [0, 0, 1.5];
+      await Promise.all([
+        shadowAtlasDraw.compile(shadowAtlasTarget),
+        uvGbufferDraw.compile(uvGbufferTarget),
+        backdropDraw.compile(hdrTarget),
+        mouthDraw.compile(hdrTarget),
+        headDraw.compile(hdrTarget),
+        eyeDraw.compile(hdrTarget),
+        shirtDraw.compile(hdrTarget),
+        hairCoreDraw.compile(hdrTarget),
+        hairFringeDraw.compile(hdrTarget),
+        particleDraw.compile(hdrTarget),
+        postDraw.compile(surf),
+      ]);
+
+      const rebindScreenPost = () => {
+        taaComputeAtoB.set({
+          currTex: hdrTarget.color,
+          histTex: screenPost.taaA,
+          outTex: screenPost.taaB,
+        });
+        taaComputeBtoA.set({
+          currTex: hdrTarget.color,
+          histTex: screenPost.taaB,
+          outTex: screenPost.taaA,
+        });
+        dofCompute.set({
+          srcTex: screenPost.taaB,
+          dstTex: screenPost.dofOut,
+        });
+        for (let i = 0; i < BLOOM_LEVELS; i++) {
+          bloomDownComputes[i].set({
+            srcTex: i === 0 ? screenPost.dofOut : screenPost.bloomDown[i - 1],
+            dstTex: screenPost.bloomDown[i],
+          });
+        }
+        for (let i = 0; i < BLOOM_LEVELS - 1; i++) {
+          bloomUpComputes[i].set({
+            lowTex:
+              i === BLOOM_LEVELS - 2
+                ? screenPost.bloomDown[BLOOM_LEVELS - 1]
+                : screenPost.bloomUp[i + 1],
+            curTex: screenPost.bloomDown[i],
+            dstTex: screenPost.bloomUp[i],
+          });
+        }
+        postDraw.set({
+          hdrTex: screenPost.dofOut,
+          bloomTex: screenPost.bloomUp[0],
+        });
+      };
+
+      let lastCamOrigin: Vec3 = [0, 0, 1.44];
       let lastCamRight: Vec3 = [1, 0, 0];
       let lastCamUp: Vec3 = [0, 1, 0];
       let lastCamFwd: Vec3 = [0, 0, -1];
       let lastTanHalfFov = Math.tan((CAMERA_DEFAULTS.fovDeg * Math.PI) / 360);
       let lastAspect = 1.5;
+      let prevViewProj = new Float32Array(16);
+      let frameIndex = 0;
+      let wetPing = false;
+      let taaPing = false;
+      let historyFrames = 0;
+      let lastCamSig = "";
+      let lastLightingSig = "";
+
+      resetTemporalHistory = () => {
+        historyFrames = 0;
+        lastLightingSig = "";
+      };
 
       computeWorldRay = (clientX: number, clientY: number) => {
         const rect = canvas.getBoundingClientRect();
@@ -620,15 +1054,21 @@ export function mountNobodyVgpu({
           canvas.height = pxH;
           surf.resize([pxW, pxH]);
           hdrTarget.resize([pxW, pxH]);
-          postDraw.set({ hdrTex: hdrTarget.color });
+          destroyScreenPost(screenPost);
+          screenPost = createScreenPost(pxW, pxH);
+          rebindScreenPost();
+          historyFrames = 0;
         }
       };
 
-      const workgroups = Math.ceil(assets.head.vertexCount / 64);
+      const deformWorkgroups = Math.ceil(assets.head.vertexCount / 64);
+      const uvWorkgroups = UV_SIM_SIZE / 8;
 
       renderFrame = (dt = 1 / 60) => {
         if (!gpu || gpu.disposed) return;
         const snap = sim.step(dt, knobs, reducedMotion);
+        const pxW = screenPost.width;
+        const pxH = screenPost.height;
         const aspect = Math.max(0.4, cssWidth / Math.max(1, cssHeight));
         const baseFovRad = (CAMERA_DEFAULTS.fovDeg * Math.PI) / 180;
         const fovRad =
@@ -660,7 +1100,29 @@ export function mountNobodyVgpu({
 
         const viewMat = lookAtMatrix(camOrigin, camTarget, [0, 1, 0]);
         const projMat = perspectiveMatrix(fovRad, aspect, 0.04, 8.0);
-        const viewProjection = multiplyMat4(projMat, viewMat);
+
+        const jIdx = frameIndex & 15;
+        const jxPx = halton(jIdx, 2) - 0.5;
+        const jyPx = halton(jIdx, 3) - 0.5;
+        const jxNdc = (jxPx * 1.5) / Math.max(1, pxW);
+        const jyNdc = (jyPx * 1.5) / Math.max(1, pxH);
+        const projJittered = new Float32Array(projMat);
+        projJittered[8] += jxNdc;
+        projJittered[9] += jyNdc;
+        const viewProjection = multiplyMat4(projJittered, viewMat);
+
+        const camSig = `${snap.yaw.toFixed(4)}|${snap.pitch.toFixed(4)}|${snap.distance.toFixed(4)}|${snap.headYaw.toFixed(3)}|${snap.headPitch.toFixed(3)}|${knobs.age}|${knobs.displayMode}|${snap.pullActive}`;
+        const isMoving =
+          camSig !== lastCamSig ||
+          snap.blink > 0.02 ||
+          snap.flashlightOn > 0.5 ||
+          snap.dryerOn > 0.5 ||
+          snap.activeParticles > 0;
+        lastCamSig = camSig;
+
+        if (frameIndex === 0) {
+          prevViewProj = new Float32Array(viewProjection);
+        }
 
         lastCamOrigin = camOrigin;
         lastCamRight = camRight;
@@ -682,13 +1144,12 @@ export function mountNobodyVgpu({
           snap.flashlightOn,
         );
 
-        const lightView = lookAtMatrix(
-          keyBox.center,
-          [0, -0.02, 0.02],
-          [0, 1, 0],
-        );
-        const lightProj = orthoMatrix(-0.24, 0.24, -0.28, 0.2, 0.55, 2.35);
-        const lightViewProj = multiplyMat4(lightProj, lightView);
+        fillShadowAtlasData(keyBox, rimBox, shadowAtlasData);
+        shadowAtlasUniforms.set({
+          viewProj: shadowAtlasData.viewProj,
+          lightOrigin: shadowAtlasData.lightOrigin,
+          lightFwd: shadowAtlasData.lightFwd,
+        });
 
         const w = snap.ageMetrics.weights;
         deformUniforms.set({
@@ -715,12 +1176,13 @@ export function mountNobodyVgpu({
           counts: [assets.head.vertexCount, snap.squint, 0, 0],
         });
 
-        shadowUniforms.set({ lightViewProj });
-
         const displayIdx = displayModeIndex(knobs.displayMode);
+        const focusDist = Math.max(0.22, snap.distance - 0.048);
+        const apertureRadiusM = 0.085 / (2 * 5.0);
+
         sceneUniforms.set({
           viewProj: viewProjection,
-          lightViewProj,
+          prevViewProj,
           headMatrix: headMat,
           cameraPos: [
             lastCamOrigin[0],
@@ -828,6 +1290,8 @@ export function mountNobodyVgpu({
             snap.ageMetrics.shirtOffset[2],
             snap.breatheLevel,
           ],
+          cameraOptics: [focusDist, apertureRadiusM, pxH, 0],
+          jitterParams: [jxPx, jyPx, frameIndex, 0],
         });
 
         const eyeCenterL = interpolateEyeCenter(assets.head.meta, w, 0);
@@ -845,11 +1309,26 @@ export function mountNobodyVgpu({
             snap.gazeYaw,
             snap.gazePitch,
           ),
-          eyeParams: [snap.pupilRadiusM * 1000, snap.blink, 0, 0],
+          eyeParams: [snap.pupilRadiusM * 1000, snap.blink, snap.wetness, 0],
+        });
+
+        wetUniforms.set({
+          params: [dt, snap.activeParticles > 0 && knobs.tool === "water" ? 1 : 0, 0, 0],
+        });
+
+        const taaAlpha =
+          historyFrames === 0 ? 1.0 : isMoving ? 0.34 : Math.max(0.10, 1 / (historyFrames + 1));
+        const taaGamma = isMoving ? 1.5 : 2.8;
+        taaUniforms.set({
+          params: [taaAlpha, taaGamma, jxPx, jyPx],
+        });
+
+        dofUniforms.set({
+          params: [displayIdx === 0 ? 1 : 0, 0.85, frameIndex, 0],
         });
 
         postUniforms.set({
-          params: [knobs.exposure, displayIdx, snap.timeSec, 0],
+          params: [knobs.exposure, displayIdx, snap.timeSec, displayIdx === 0 ? 0.44 : 0.0],
         });
 
         if (snap.activeParticles > 0) {
@@ -861,26 +1340,87 @@ export function mountNobodyVgpu({
           );
         }
 
+        const wetActive =
+          snap.wetness > 0.005 ||
+          snap.sweat > 0.005 ||
+          snap.dryerOn > 0.5 ||
+          snap.activeParticles > 0 ||
+          frameIndex < 2;
+        const wetOutTex = wetActive
+          ? wetPing
+            ? wetTexA
+            : wetTexB
+          : wetPing
+            ? wetTexB
+            : wetTexA;
+        const wetCompute = wetPing ? wetComputeBtoA : wetComputeAtoB;
+        headDraw.set({ uvWetTex: wetOutTex });
+
+        const taaCompute = taaPing ? taaComputeBtoA : taaComputeAtoB;
+        const taaOutTex = taaPing ? screenPost.taaA : screenPost.taaB;
+        dofCompute.set({ srcTex: taaOutTex });
+
+        const screenWgX = Math.ceil(pxW / 8);
+        const screenWgY = Math.ceil(pxH / 8);
+
+        const lightingSig = `${snap.yaw.toFixed(3)}|${snap.pitch.toFixed(3)}|${snap.headYaw.toFixed(3)}|${snap.headPitch.toFixed(3)}|${snap.headRoll.toFixed(3)}|${knobs.age}|${snap.blink.toFixed(2)}|${snap.squint.toFixed(2)}|${snap.pullActive}|${snap.pullDelta[0].toFixed(3)}|${snap.pullDelta[1].toFixed(3)}|${snap.flashlightOn}|${snap.flashlightPos[0].toFixed(2)}|${snap.flashlightPos[1].toFixed(2)}|${knobs.melanin}|${knobs.bloodFlush}|${knobs.keyIntensity}|${knobs.fillIntensity}|${knobs.rimIntensity}`;
+        const lightingDirty = lightingSig !== lastLightingSig;
+        if (lightingDirty) {
+          lastLightingSig = lightingSig;
+        }
+
+        gpuBusy = true;
         frame(gpu, (f) => {
-          f.computePass((pass) => {
-            pass.dispatch(deformCompute, workgroups);
+          f.computePass({ label: "head-deform" }, (pass) => {
+            pass.dispatch(deformCompute, deformWorkgroups);
           });
 
-          f.pass(
-            {
-              target: shadowTarget,
-              clear: [1, 1, 0, 1],
-              clearDepth: 1,
-            },
-            (pass) => {
-              pass.draw(shadowDraw);
-            },
-          );
+          if (lightingDirty) {
+            f.pass(
+              {
+                target: shadowAtlasTarget,
+                clear: [0, 0, 0, 1],
+                clearDepth: 1,
+              },
+              (pass) => {
+                pass.draw(shadowAtlasDraw);
+              },
+            );
+
+            f.pass(
+              {
+                target: uvGbufferTarget,
+                clear: [0, 0, 0, 0],
+              },
+              (pass) => {
+                pass.draw(uvGbufferDraw);
+              },
+            );
+          }
+
+          if (wetActive || lightingDirty) {
+            f.computePass({ label: "uv-lighting-and-sss" }, (pass) => {
+              if (wetActive) {
+                pass.dispatch(wetCompute, uvWorkgroups, uvWorkgroups);
+              }
+              if (lightingDirty) {
+                pass.dispatch(uvLightingCompute, uvWorkgroups, uvWorkgroups);
+                pass.dispatch(sss05H, uvWorkgroups, uvWorkgroups);
+                pass.dispatch(sss05V, uvWorkgroups, uvWorkgroups);
+                pass.dispatch(sss10H, uvWorkgroups, uvWorkgroups);
+                pass.dispatch(sss10V, uvWorkgroups, uvWorkgroups);
+                pass.dispatch(sss20H, uvWorkgroups, uvWorkgroups);
+                pass.dispatch(sss20V, uvWorkgroups, uvWorkgroups);
+                pass.dispatch(sss40H, uvWorkgroups, uvWorkgroups);
+                pass.dispatch(sss40V, uvWorkgroups, uvWorkgroups);
+              }
+            });
+          }
 
           f.pass(
             {
               target: hdrTarget,
-              clear: [0.016, 0.017, 0.019, 1],
+              clear: [0.016, 0.017, 0.019, 0],
               clearDepth: 1,
             },
             (pass) => {
@@ -890,7 +1430,8 @@ export function mountNobodyVgpu({
               pass.draw(eyeDraw);
               pass.draw(shirtDraw);
               if (displayIdx === 0) {
-                pass.draw(hairDraw);
+                pass.draw(hairCoreDraw);
+                pass.draw(hairFringeDraw);
               }
               if (snap.activeParticles > 0) {
                 pass.draw(particleDraw, { instances: snap.activeParticles });
@@ -898,10 +1439,44 @@ export function mountNobodyVgpu({
             },
           );
 
-          f.pass({ target: surf, clear: false }, (pass) => {
+          f.computePass({ label: "camera-post" }, (pass) => {
+            pass.dispatch(taaCompute, screenWgX, screenWgY);
+            pass.dispatch(dofCompute, screenWgX, screenWgY);
+            for (let i = 0; i < BLOOM_LEVELS; i++) {
+              const bw = Math.max(2, pxW >> (i + 1));
+              const bh = Math.max(2, pxH >> (i + 1));
+              pass.dispatch(
+                bloomDownComputes[i],
+                Math.ceil(bw / 8),
+                Math.ceil(bh / 8),
+              );
+            }
+            for (let i = BLOOM_LEVELS - 2; i >= 0; i--) {
+              const bw = Math.max(2, pxW >> (i + 1));
+              const bh = Math.max(2, pxH >> (i + 1));
+              pass.dispatch(
+                bloomUpComputes[i],
+                Math.ceil(bw / 8),
+                Math.ceil(bh / 8),
+              );
+            }
+          });
+
+          f.pass({ target: surf, clear: [0.016, 0.017, 0.019, 1] }, (pass) => {
             pass.draw(postDraw);
           });
         });
+        void gpu.gpu.queue.onSubmittedWorkDone().finally(() => {
+          gpuBusy = false;
+        });
+
+        prevViewProj = new Float32Array(viewProjection);
+        if (wetActive) {
+          wetPing = !wetPing;
+        }
+        taaPing = !taaPing;
+        frameIndex += 1;
+        historyFrames = isMoving ? Math.min(historyFrames + 1, 3) : Math.min(historyFrames + 1, 24);
       };
 
       if (disposed || unavailableSent || !gpu || gpu.disposed) {
@@ -924,12 +1499,15 @@ export function mountNobodyVgpu({
   return {
     setKnobs(next: NobodyKnobs) {
       knobs = { ...next };
+      resetTemporalHistory();
     },
     setAppearance(nextDark: boolean) {
       isDark = nextDark;
+      resetTemporalHistory();
     },
     resetCamera() {
       sim.resetCamera();
+      resetTemporalHistory();
     },
     dispose() {
       disposed = true;

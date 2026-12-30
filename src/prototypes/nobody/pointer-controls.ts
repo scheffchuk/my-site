@@ -46,7 +46,11 @@ export function attachNobodyPointerControls({
 
   const onPointerDown = (e: PointerEvent) => {
     if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
-    canvas.setPointerCapture(e.pointerId);
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      void 0;
+    }
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     if (activePointers.size === 2) {

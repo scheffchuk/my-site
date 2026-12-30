@@ -200,10 +200,10 @@ void main() {
     + w.z * texture(uDet58, vUv)
     + w.w * texture(uDet90, vUv);
 
-  float kok = texture(uHairRoot, vUv).r;
+  vec3 kok = texture(uHairRoot, vUv).rgb;
   float isLowerFace = 1.0 - smoothstep(0.45, 0.56, vUv.y);
-  float kokStrength = mix(mix(0.82, 0.28, w.w), uRenderParams.w * 0.58, isLowerFace);
-  alb *= 1.0 - 0.62 * kok * kokStrength;
+  float kokStrength = mix(mix(0.92, 0.45, w.w), uRenderParams.w * 0.85, isLowerFace);
+  alb *= mix(vec3(1.0), kok, kokStrength);
 
   float youngFull = w.x + w.y * 0.85;
   if (youngFull > 0.01) {
@@ -307,8 +307,8 @@ void main() {
   }
   if (isClay) backTrans = vec3(0.0);
 
-  vec3 amb = 6.3 * (1.0 - 0.84 * uFlashPos.w) * mix(vec3(0.0204, 0.0199, 0.0192), vec3(0.0329, 0.0345, 0.0378), 1.0 - smoothstep(-1.0, 0.0, N_geo.z))
-    + (w.x * 0.18 + w.y * 0.09) * (1.0 - 0.84 * uFlashPos.w) * vec3(1.08, 0.94, 0.86);
+  vec3 amb = PI * 6.3 * (1.0 - 0.84 * uFlashPos.w) * mix(vec3(0.0204, 0.0199, 0.0192), vec3(0.0329, 0.0345, 0.0378), 1.0 - smoothstep(-1.0, 0.0, N_geo.z))
+    + (w.x * 0.14 + w.y * 0.07) * (1.0 - 0.84 * uFlashPos.w) * vec3(1.08, 0.94, 0.86);
   float rough = clamp(det.b, 0.24, 0.58);
   float oil = clamp(det.a, 0.0, 1.0);
   float aN = clamp(rough * (0.88 - 0.22 * oil), 0.14, 0.52);
@@ -543,7 +543,7 @@ void main() {
 
   float rib = sin(vUv.x * (vRib > 0.5 ? 118.0 : 260.0) * 6.2831853);
   float wet = uEnvParams.x * 0.5;
-  vec3 alb = vec3(0.017, 0.018, 0.020) * (1.0 + 0.06 * rib) * mix(1.0, 0.55, wet);
+  vec3 alb = vec3(0.0085, 0.0088, 0.0096) * (1.0 + 0.06 * rib) * mix(1.0, 0.45, wet);
   if (int(uRenderParams.x + 0.5) == 1) alb = vec3(0.32, 0.30, 0.28);
 
   float ndl = max(dot(N, lKey), 0.0);
@@ -614,7 +614,7 @@ void main() {
 
   float keep = 1.0;
   if (ageBand == 1) {
-    float youngKeep = clamp(uAgeWeights.x * 1.15 + uAgeWeights.y * 0.92 + uAgeWeights.z * 0.04, 0.0, 1.0);
+    float youngKeep = clamp(uAgeWeights.x * 1.15 + uAgeWeights.y * 1.0, 0.0, 1.0);
     if (seed > youngKeep) keep = 0.0;
   } else if (ageBand == 2) {
     if (seed > uRenderParams.w) keep = 0.0;

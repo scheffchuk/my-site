@@ -86,9 +86,12 @@ export interface NobodyAssets {
   hair: HairStrandsAsset;
   skinAlbedo: readonly [ImageBitmap, ImageBitmap, ImageBitmap, ImageBitmap];
   skinDetail: readonly [ImageBitmap, ImageBitmap, ImageBitmap, ImageBitmap];
-  hairRootMask: ImageBitmap;
+  hairTau58: ImageBitmap;
+  hairTauYoung: ImageBitmap;
+  hairKok58: ImageBitmap;
   eyeIrisLeft: ImageBitmap;
   eyeIrisRight: ImageBitmap;
+  eyeIrisHeight: ImageBitmap;
   eyeSclera: ImageBitmap;
   eyeCaustic: ImageBitmap;
 }

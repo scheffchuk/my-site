@@ -15,13 +15,13 @@ export const MAX_TEMP_C = 45;
 export const ROOM_TEMP_C = 21;
 
 export const CAMERA_DEFAULTS = {
-  yaw: -0.105,
-  pitch: 0.048,
-  distance: 1.38,
-  minDistance: 0.32,
+  yaw: -0.115,
+  pitch: 0.055,
+  distance: 1.44,
+  minDistance: 0.30,
   maxDistance: 2.15,
   targetX: -0.004,
-  targetY: -0.012,
+  targetY: -0.008,
   targetZ: 0.03,
   fovDeg: 14.06,
 } as const;
@@ -41,7 +41,7 @@ const DEFAULT_NOBODY_KNOBS: NobodyKnobs = {
   keyIntensity: 1.0,
   fillIntensity: 0.13,
   rimIntensity: 0.14,
-  exposure: 1.92,
+  exposure: 1.85,
   gazeTracking: true,
   softTissueStiffness: 1.0,
 };

@@ -214,7 +214,7 @@ export function mountNobodyWebGL({
 
       const albTex = assets.skinAlbedo.map((b) => bitmapToTexture(b));
       const detTex = assets.skinDetail.map((b) => bitmapToTexture(b));
-      const hairRootTex = bitmapToTexture(assets.hairRootMask);
+      const hairRootTex = bitmapToTexture(assets.hairKok58);
       const irisLeftTex = bitmapToTexture(assets.eyeIrisLeft, true);
       const irisRightTex = bitmapToTexture(assets.eyeIrisRight, true);
       const scleraTex = bitmapToTexture(assets.eyeSclera);

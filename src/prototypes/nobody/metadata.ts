@@ -5,7 +5,7 @@ export const metadata: PrototypeMetadata = {
   description: "Photorealistic 3D portrait in WebGPU",
   tags: ["3d", "webgpu", "vgpu"],
   createdAt: "2026-12-30",
-  updatedAt: "2026-12-30T14:20:00Z",
+  updatedAt: "2026-12-30T15:15:00Z",
   credits: [
     {
       name: "Ediz Ege Mercan — Nobody (MIT)",

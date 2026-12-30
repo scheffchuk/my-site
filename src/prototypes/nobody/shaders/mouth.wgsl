@@ -1,34 +1,4 @@
-struct SceneUniforms {
-  viewProj: mat4x4f,
-  lightViewProj: mat4x4f,
-  headMatrix: mat4x4f,
-  cameraPos: vec4f,
-  camRight: vec4f,
-  camUp: vec4f,
-  camFwd: vec4f,
-  ageWeights: vec4f,
-  keyCenter: vec4f,
-  keyHalfU: vec4f,
-  keyHalfV: vec4f,
-  keyRad: vec4f,
-  fillCenter: vec4f,
-  fillHalfU: vec4f,
-  fillHalfV: vec4f,
-  fillRad: vec4f,
-  rimCenter: vec4f,
-  rimHalfU: vec4f,
-  rimHalfV: vec4f,
-  rimRad: vec4f,
-  flashPos: vec4f,
-  flashDir: vec4f,
-  dryerPos: vec4f,
-  dryerDir: vec4f,
-  skinParams: vec4f,
-  envParams: vec4f,
-  renderParams: vec4f,
-  shirtScale: vec4f,
-  shirtOffset: vec4f,
-};
+import { SceneUniforms, computeSignedCoC } from "./common.wgsl";
 
 @group(0) @binding(0) var<uniform> S: SceneUniforms;
 
@@ -47,9 +17,12 @@ struct VsOut {
 
 @vertex
 fn vs_main(in: VsIn) -> VsOut {
-  let childScale = mix(1.0, 0.90, S.ageWeights.x);
-  let pLocal = in.pos * childScale + vec3f(0.0, 0.004 * S.ageWeights.x, -0.003 * S.ageWeights.x);
-  let wp = (S.headMatrix * vec4f(pLocal, 1.0)).xyz;
+  let w = S.ageWeights;
+  let mouthPivot = vec3f(0.0, -0.055, 0.058);
+  let ageScale = mix(1.0, 0.78, w.x) * mix(1.0, 0.94, w.y);
+  let ageShift = vec3f(0.0, 0.006 * w.x, -0.012 * w.x - 0.003 * w.y);
+  let localP = mouthPivot + (in.pos - mouthPivot) * ageScale + ageShift;
+  let wp = (S.headMatrix * vec4f(localP, 1.0)).xyz;
   let wn = normalize((S.headMatrix * vec4f(in.norm, 0.0)).xyz);
   var out: VsOut;
   out.clipPos = S.viewProj * vec4f(wp, 1.0);
@@ -64,12 +37,19 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
   let N = normalize(in.worldNorm);
   let V = normalize(S.cameraPos.xyz - in.worldPos);
   let L = normalize(S.keyCenter.xyz - in.worldPos);
-  let ndl = max(dot(N, L), 0.0);
-  let isTooth = select(0.0, 1.0, in.kind > 0.5 && in.kind < 1.5);
-  let baseAlbedo = mix(vec3f(0.055, 0.016, 0.015), vec3f(0.46, 0.42, 0.36), isTooth);
-  let cavityShadow = 0.22;
-  let col = baseAlbedo * (0.04 + ndl * cavityShadow * 0.65);
   let H = normalize(L + V);
-  let wetSpec = pow(max(dot(N, H), 0.0), 48.0) * 0.08 * isTooth;
-  return vec4f(col + vec3f(wetSpec), 1.0);
+  let ndl = max(dot(N, L), 0.0);
+
+  let k = u32(in.kind + 0.5);
+  var albedo = vec3f(0.45, 0.41, 0.36);
+  if (k == 1u) {
+    albedo = vec3f(0.26, 0.09, 0.09);
+  } else if (k >= 2u) {
+    albedo = vec3f(0.22, 0.075, 0.075);
+  }
+
+  let cavity = 0.085 * smoothstep(0.055, 0.098, in.worldPos.z);
+  let spec = pow(max(dot(N, H), 0.0), select(48.0, 96.0, k == 0u)) * 0.14 * cavity;
+  let col = albedo * (0.045 + 0.28 * ndl) * cavity + vec3f(spec);
+  return vec4f(col, computeSignedCoC(S, in.worldPos));
 }

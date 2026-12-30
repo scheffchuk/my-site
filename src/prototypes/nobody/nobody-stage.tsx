@@ -157,6 +157,8 @@ export function NobodyStage({ knobs, isDark, onPatchKnobs }: NobodyStageProps) {
   return (
     <div
       ref={containerRef}
+      data-backend={backend}
+      data-gpu-ready={gpuReady ? "true" : "false"}
       className="bg-background relative flex min-h-[calc(100dvh-3.25rem)] w-full flex-1 overflow-hidden select-none"
     >
       {backend === "webgpu" ? (
