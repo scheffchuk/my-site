@@ -51,9 +51,13 @@ and cannot be determined. For a new site, scaffold in the project's stack.
   or copy into the destination.
 - Numbers, formulas, and observable behavior are facts: preserve the exact math,
   geometry, parameters, and timings in original code.
-- Replace proprietary textures and assets with procedural or openly licensed
-  stand-ins of the same visual character, scale, and placement; record license
-  and provenance, and disclose unavoidable asset differences.
+- For closed-source sites, replace proprietary textures and assets with
+  procedural or openly licensed stand-ins of the same visual character, scale,
+  and placement; record license and provenance, and disclose unavoidable asset
+  differences. For openly licensed (e.g., MIT) reference repos whose measured
+  tables, meshes, or baked maps cannot be approximated by simple primitives,
+  adapt or bake those assets with full license attribution rather than degrading
+  them into toy stand-ins.
 - Review the diff for accidental source expression before handoff.
 
 ## Brand Mapping & Runtime Constraints
@@ -73,9 +77,11 @@ and cannot be determined. For a new site, scaffold in the project's stack.
 1. Pin the clock once: read the source's time uniform or time setter and match
    it directly rather than sweeping frames.
 2. Render the rebuild in the source's original colors beside the source capture
-   at the same viewport and pinned time. Compare silhouette, placement, scale,
-   texture, and motion; iterate until both read as the same effect, and confirm
-   motion with a short clip.
+   at the same viewport and pinned time (using the actual target backend—e.g.,
+   WebGPU enabled when building WebGPU, not only a fallback). Compare
+   silhouette, anatomy/proportions, placement, scale, lighting, texture, and
+   motion; treat visible divergence as a hard failure and iterate until both
+   read as the same artifact before capturing thumbnails or opening a review.
 3. Apply the destination's brand layer (and any requested style changes).
    Re-check layout after font and copy changes and fix drift without undoing
    the brand mapping.

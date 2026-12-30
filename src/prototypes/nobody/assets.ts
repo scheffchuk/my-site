@@ -1,0 +1,433 @@
+import type {
+  HairStrandsAsset,
+  HeadMeshAsset,
+  HeadMeta,
+  MouthMeshAsset,
+  NobodyAssets,
+  ShirtMeshAsset,
+} from "./types";
+
+const ASSET_BASE = "/prototypes/nobody";
+
+function computeSmoothNormals(
+  positions: Float32Array,
+  indices: Uint32Array,
+  vertexCount: number,
+): Float32Array<ArrayBuffer> {
+  const normals = new Float32Array(new ArrayBuffer(vertexCount * 12));
+  for (let i = 0; i < indices.length; i += 3) {
+    const ia = indices[i] * 3;
+    const ib = indices[i + 1] * 3;
+    const ic = indices[i + 2] * 3;
+
+    const abx = positions[ib] - positions[ia];
+    const aby = positions[ib + 1] - positions[ia + 1];
+    const abz = positions[ib + 2] - positions[ia + 2];
+
+    const acx = positions[ic] - positions[ia];
+    const acy = positions[ic + 1] - positions[ia + 1];
+    const acz = positions[ic + 2] - positions[ia + 2];
+
+    const nx = aby * acz - abz * acy;
+    const ny = abz * acx - abx * acz;
+    const nz = abx * acy - aby * acx;
+
+    normals[ia] += nx;
+    normals[ia + 1] += ny;
+    normals[ia + 2] += nz;
+    normals[ib] += nx;
+    normals[ib + 1] += ny;
+    normals[ib + 2] += nz;
+    normals[ic] += nx;
+    normals[ic + 1] += ny;
+    normals[ic + 2] += nz;
+  }
+
+  for (let i = 0; i < vertexCount; i++) {
+    const o = i * 3;
+    const len = Math.hypot(normals[o], normals[o + 1], normals[o + 2]);
+    if (len > 1e-8) {
+      normals[o] /= len;
+      normals[o + 1] /= len;
+      normals[o + 2] /= len;
+    } else {
+      normals[o] = 0;
+      normals[o + 1] = 0;
+      normals[o + 2] = 1;
+    }
+  }
+  return normals;
+}
+
+function parseHeadBin(buffer: ArrayBuffer): HeadMeshAsset {
+  const dv = new DataView(buffer);
+  const magic = dv.getUint32(0, true);
+  if (magic !== 0x44414548) {
+    throw new Error("Invalid head.bin header");
+  }
+  const metaLen = dv.getUint32(4, true);
+  const metaText = new TextDecoder().decode(new Uint8Array(buffer, 8, metaLen));
+  const meta = JSON.parse(metaText) as HeadMeta;
+  const nv = meta.vertexCount;
+  const ni = meta.indexCount;
+  const metaPadded = Math.ceil(metaLen / 4) * 4;
+
+  const pos58 = new Float32Array(new ArrayBuffer(nv * 12));
+  const delta8 = new Float32Array(new ArrayBuffer(nv * 12));
+  const delta24 = new Float32Array(new ArrayBuffer(nv * 12));
+  const delta90 = new Float32Array(new ArrayBuffer(nv * 12));
+  const deltaBlink = new Float32Array(new ArrayBuffer(nv * 12));
+  const uvs = new Float32Array(new ArrayBuffer(nv * 8));
+  const metaAttrs = new Float32Array(new ArrayBuffer(nv * 16));
+
+  const pos8 = new Float32Array(nv * 3);
+  const pos24 = new Float32Array(nv * 3);
+  const pos90 = new Float32Array(nv * 3);
+
+  let off = 8 + metaPadded;
+  const SCALE = 1e-5;
+  for (let i = 0; i < nv; i++) {
+    const o3 = i * 3;
+    const x = dv.getFloat32(off, true);
+    const y = dv.getFloat32(off + 4, true);
+    const z = dv.getFloat32(off + 8, true);
+    pos58[o3] = x;
+    pos58[o3 + 1] = y;
+    pos58[o3 + 2] = z;
+
+    const d8x = dv.getInt16(off + 12, true) * SCALE;
+    const d8y = dv.getInt16(off + 14, true) * SCALE;
+    const d8z = dv.getInt16(off + 16, true) * SCALE;
+    delta8[o3] = d8x;
+    delta8[o3 + 1] = d8y;
+    delta8[o3 + 2] = d8z;
+    pos8[o3] = x + d8x;
+    pos8[o3 + 1] = y + d8y;
+    pos8[o3 + 2] = z + d8z;
+
+    const d24x = dv.getInt16(off + 18, true) * SCALE;
+    const d24y = dv.getInt16(off + 20, true) * SCALE;
+    const d24z = dv.getInt16(off + 22, true) * SCALE;
+    delta24[o3] = d24x;
+    delta24[o3 + 1] = d24y;
+    delta24[o3 + 2] = d24z;
+    pos24[o3] = x + d24x;
+    pos24[o3 + 1] = y + d24y;
+    pos24[o3 + 2] = z + d24z;
+
+    const d90x = dv.getInt16(off + 24, true) * SCALE;
+    const d90y = dv.getInt16(off + 26, true) * SCALE;
+    const d90z = dv.getInt16(off + 28, true) * SCALE;
+    delta90[o3] = d90x;
+    delta90[o3 + 1] = d90y;
+    delta90[o3 + 2] = d90z;
+    pos90[o3] = x + d90x;
+    pos90[o3 + 1] = y + d90y;
+    pos90[o3 + 2] = z + d90z;
+
+    deltaBlink[o3] = dv.getInt16(off + 30, true) * SCALE;
+    deltaBlink[o3 + 1] = dv.getInt16(off + 32, true) * SCALE;
+    deltaBlink[o3 + 2] = dv.getInt16(off + 34, true) * SCALE;
+
+    uvs[i * 2] = dv.getUint16(off + 36, true) / 65535;
+    uvs[i * 2 + 1] = dv.getUint16(off + 38, true) / 65535;
+
+    const o4 = i * 4;
+    metaAttrs[o4] = dv.getUint8(off + 40);
+    metaAttrs[o4 + 1] = dv.getUint8(off + 41) / 255;
+    metaAttrs[o4 + 2] = dv.getUint8(off + 42) / 255;
+    metaAttrs[o4 + 3] = dv.getUint8(off + 43) / 255;
+    off += 44;
+  }
+
+  const indices = new Uint32Array(new ArrayBuffer(ni * 4));
+  const indicesU16 = new Uint16Array(new ArrayBuffer(ni * 2));
+  for (let i = 0; i < ni; i++) {
+    const idx = dv.getUint16(off, true);
+    indices[i] = idx;
+    indicesU16[i] = idx;
+    off += 2;
+  }
+
+  const norm58 = computeSmoothNormals(pos58, indices, nv);
+  const norm8 = computeSmoothNormals(pos8, indices, nv);
+  const norm24 = computeSmoothNormals(pos24, indices, nv);
+  const norm90 = computeSmoothNormals(pos90, indices, nv);
+
+  const normDelta8 = new Float32Array(new ArrayBuffer(nv * 12));
+  const normDelta24 = new Float32Array(new ArrayBuffer(nv * 12));
+  const normDelta90 = new Float32Array(new ArrayBuffer(nv * 12));
+  for (let i = 0; i < nv * 3; i++) {
+    normDelta8[i] = norm8[i] - norm58[i];
+    normDelta24[i] = norm24[i] - norm58[i];
+    normDelta90[i] = norm90[i] - norm58[i];
+  }
+
+  const gpuBaseData = new Float32Array(new ArrayBuffer(nv * 36 * 4));
+  for (let i = 0; i < nv; i++) {
+    const o3 = i * 3;
+    const o4 = i * 4;
+    const g = i * 36;
+    gpuBaseData[g] = pos58[o3];
+    gpuBaseData[g + 1] = pos58[o3 + 1];
+    gpuBaseData[g + 2] = pos58[o3 + 2];
+    gpuBaseData[g + 3] = uvs[i * 2];
+
+    gpuBaseData[g + 4] = norm58[o3];
+    gpuBaseData[g + 5] = norm58[o3 + 1];
+    gpuBaseData[g + 6] = norm58[o3 + 2];
+    gpuBaseData[g + 7] = uvs[i * 2 + 1];
+
+    gpuBaseData[g + 8] = delta8[o3];
+    gpuBaseData[g + 9] = delta8[o3 + 1];
+    gpuBaseData[g + 10] = delta8[o3 + 2];
+    gpuBaseData[g + 11] = metaAttrs[o4];
+
+    gpuBaseData[g + 12] = delta24[o3];
+    gpuBaseData[g + 13] = delta24[o3 + 1];
+    gpuBaseData[g + 14] = delta24[o3 + 2];
+    gpuBaseData[g + 15] = metaAttrs[o4 + 1];
+
+    gpuBaseData[g + 16] = delta90[o3];
+    gpuBaseData[g + 17] = delta90[o3 + 1];
+    gpuBaseData[g + 18] = delta90[o3 + 2];
+    gpuBaseData[g + 19] = metaAttrs[o4 + 2];
+
+    gpuBaseData[g + 20] = deltaBlink[o3];
+    gpuBaseData[g + 21] = deltaBlink[o3 + 1];
+    gpuBaseData[g + 22] = deltaBlink[o3 + 2];
+    gpuBaseData[g + 23] = metaAttrs[o4 + 3];
+
+    gpuBaseData[g + 24] = normDelta8[o3];
+    gpuBaseData[g + 25] = normDelta8[o3 + 1];
+    gpuBaseData[g + 26] = normDelta8[o3 + 2];
+    gpuBaseData[g + 27] = 0;
+
+    gpuBaseData[g + 28] = normDelta24[o3];
+    gpuBaseData[g + 29] = normDelta24[o3 + 1];
+    gpuBaseData[g + 30] = normDelta24[o3 + 2];
+    gpuBaseData[g + 31] = 0;
+
+    gpuBaseData[g + 32] = normDelta90[o3];
+    gpuBaseData[g + 33] = normDelta90[o3 + 1];
+    gpuBaseData[g + 34] = normDelta90[o3 + 2];
+    gpuBaseData[g + 35] = 0;
+  }
+
+  return {
+    meta,
+    vertexCount: nv,
+    indexCount: ni,
+    indices,
+    indicesU16,
+    gpuBaseData,
+    pos58,
+    delta8,
+    delta24,
+    delta90,
+    deltaBlink,
+    norm58,
+    normDelta8,
+    normDelta24,
+    normDelta90,
+    uvs,
+    metaAttrs,
+  };
+}
+
+function parseShirtBin(buffer: ArrayBuffer): ShirtMeshAsset {
+  const dv = new DataView(buffer);
+  if (dv.getUint32(0, true) !== 0x54524853) {
+    throw new Error("Invalid shirt.bin header");
+  }
+  const nv = dv.getUint32(4, true);
+  const ni = dv.getUint32(8, true);
+  const gpuData = new Float32Array(new ArrayBuffer(nv * 12 * 4));
+  let off = 12;
+  const SCALE = 1e-5;
+  for (let i = 0; i < nv; i++) {
+    const g = i * 12;
+    gpuData[g] = dv.getFloat32(off, true);
+    gpuData[g + 1] = dv.getFloat32(off + 4, true);
+    gpuData[g + 2] = dv.getFloat32(off + 8, true);
+    gpuData[g + 3] = dv.getFloat32(off + 12, true);
+    gpuData[g + 4] = dv.getFloat32(off + 16, true);
+    gpuData[g + 5] = dv.getFloat32(off + 20, true);
+    gpuData[g + 6] = dv.getFloat32(off + 24, true);
+    gpuData[g + 7] = dv.getFloat32(off + 28, true);
+    gpuData[g + 8] = dv.getInt16(off + 32, true) * SCALE;
+    gpuData[g + 9] = dv.getInt16(off + 34, true) * SCALE;
+    gpuData[g + 10] = dv.getInt16(off + 36, true) * SCALE;
+    gpuData[g + 11] = dv.getUint8(off + 38);
+    off += 40;
+  }
+  const indices = new Uint32Array(new ArrayBuffer(ni * 4));
+  const indicesU16 = new Uint16Array(new ArrayBuffer(ni * 2));
+  for (let i = 0; i < ni; i++) {
+    const idx = dv.getUint16(off, true);
+    indices[i] = idx;
+    indicesU16[i] = idx;
+    off += 2;
+  }
+  return { vertexCount: nv, indexCount: ni, gpuData, indices, indicesU16 };
+}
+
+function parseMouthBin(buffer: ArrayBuffer): MouthMeshAsset {
+  const dv = new DataView(buffer);
+  if (dv.getUint32(0, true) !== 0x4854554d) {
+    throw new Error("Invalid mouth.bin header");
+  }
+  const nv = dv.getUint32(4, true);
+  const ni = dv.getUint32(8, true);
+  const gpuData = new Float32Array(new ArrayBuffer(nv * 7 * 4));
+  let off = 12;
+  for (let i = 0; i < nv; i++) {
+    const g = i * 7;
+    gpuData[g] = dv.getFloat32(off, true);
+    gpuData[g + 1] = dv.getFloat32(off + 4, true);
+    gpuData[g + 2] = dv.getFloat32(off + 8, true);
+    gpuData[g + 3] = dv.getFloat32(off + 12, true);
+    gpuData[g + 4] = dv.getFloat32(off + 16, true);
+    gpuData[g + 5] = dv.getFloat32(off + 20, true);
+    gpuData[g + 6] = dv.getUint32(off + 24, true);
+    off += 28;
+  }
+  const indices = new Uint32Array(new ArrayBuffer(ni * 4));
+  const indicesU16 = new Uint16Array(new ArrayBuffer(ni * 2));
+  for (let i = 0; i < ni; i++) {
+    const idx = dv.getUint16(off, true);
+    indices[i] = idx;
+    indicesU16[i] = idx;
+    off += 2;
+  }
+  return { vertexCount: nv, indexCount: ni, gpuData, indices, indicesU16 };
+}
+
+function parseHairBin(buffer: ArrayBuffer): HairStrandsAsset {
+  const dv = new DataView(buffer);
+  if (dv.getUint32(0, true) !== 0x52494148) {
+    throw new Error("Invalid hair.bin header");
+  }
+  const count = dv.getUint32(4, true);
+  const gpuData = new Float32Array(new ArrayBuffer(count * 12 * 4));
+  let off = 8;
+  const SCALE = 1e-5;
+  for (let i = 0; i < count; i++) {
+    const vIdx = dv.getUint16(off, true);
+    const flags = dv.getUint8(off + 2);
+    const radM = (dv.getUint8(off + 3) / 1.5) * 1e-6;
+    const rx = dv.getInt16(off + 4, true) * SCALE;
+    const ry = dv.getInt16(off + 6, true) * SCALE;
+    const rz = dv.getInt16(off + 8, true) * SCALE;
+    const mx = dv.getInt16(off + 10, true) * SCALE;
+    const my = dv.getInt16(off + 12, true) * SCALE;
+    const mz = dv.getInt16(off + 14, true) * SCALE;
+    const tx = dv.getInt16(off + 16, true) * SCALE;
+    const ty = dv.getInt16(off + 18, true) * SCALE;
+    const tz = dv.getInt16(off + 20, true) * SCALE;
+    const seed = dv.getUint8(off + 22) / 255;
+    const melanin = (dv.getUint8(off + 23) / 255) * 2.5;
+    const packedInfo = flags + seed * 0.999;
+
+    const g = i * 12;
+    gpuData[g] = rx;
+    gpuData[g + 1] = ry;
+    gpuData[g + 2] = rz;
+    gpuData[g + 3] = vIdx;
+
+    gpuData[g + 4] = mx;
+    gpuData[g + 5] = my;
+    gpuData[g + 6] = mz;
+    gpuData[g + 7] = radM;
+
+    gpuData[g + 8] = tx;
+    gpuData[g + 9] = ty;
+    gpuData[g + 10] = tz;
+    gpuData[g + 11] = packedInfo + Math.round(melanin * 40) * 1024;
+    off += 28;
+  }
+  return { strandCount: count, gpuData };
+}
+
+async function fetchBinary(name: string): Promise<ArrayBuffer> {
+  const res = await fetch(`${ASSET_BASE}/${name}`);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch ${name}: ${res.status}`);
+  }
+  return res.arrayBuffer();
+}
+
+async function fetchBitmap(name: string): Promise<ImageBitmap> {
+  const res = await fetch(`${ASSET_BASE}/${name}`);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch ${name}: ${res.status}`);
+  }
+  const blob = await res.blob();
+  return createImageBitmap(blob, {
+    premultiplyAlpha: "none",
+    colorSpaceConversion: "none",
+  });
+}
+
+let cachedPromise: Promise<NobodyAssets> | null = null;
+
+export function loadNobodyAssets(): Promise<NobodyAssets> {
+  if (cachedPromise) return cachedPromise;
+  cachedPromise = Promise.all([
+    fetchBinary("head.bin"),
+    fetchBinary("shirt.bin"),
+    fetchBinary("mouth.bin"),
+    fetchBinary("hair.bin"),
+    fetchBitmap("skin-albedo-8.webp"),
+    fetchBitmap("skin-albedo-24.webp"),
+    fetchBitmap("skin-albedo-58.webp"),
+    fetchBitmap("skin-albedo-90.webp"),
+    fetchBitmap("skin-detail-8.webp"),
+    fetchBitmap("skin-detail-24.webp"),
+    fetchBitmap("skin-detail-58.webp"),
+    fetchBitmap("skin-detail-90.webp"),
+    fetchBitmap("hair-root-mask.webp"),
+    fetchBitmap("eye-iris-l.webp"),
+    fetchBitmap("eye-iris-r.webp"),
+    fetchBitmap("eye-sclera.webp"),
+    fetchBitmap("eye-caustic.webp"),
+  ])
+    .then(
+      ([
+        headBuf,
+        shirtBuf,
+        mouthBuf,
+        hairBuf,
+        alb8,
+        alb24,
+        alb58,
+        alb90,
+        det8,
+        det24,
+        det58,
+        det90,
+        hairRootMask,
+        eyeIrisLeft,
+        eyeIrisRight,
+        eyeSclera,
+        eyeCaustic,
+      ]) => ({
+        head: parseHeadBin(headBuf),
+        shirt: parseShirtBin(shirtBuf),
+        mouth: parseMouthBin(mouthBuf),
+        hair: parseHairBin(hairBuf),
+        skinAlbedo: [alb8, alb24, alb58, alb90] as const,
+        skinDetail: [det8, det24, det58, det90] as const,
+        hairRootMask,
+        eyeIrisLeft,
+        eyeIrisRight,
+        eyeSclera,
+        eyeCaustic,
+      }),
+    )
+    .catch((err: unknown) => {
+      cachedPromise = null;
+      throw err;
+    });
+  return cachedPromise;
+}

@@ -1,74 +1,87 @@
-struct ParticleUniforms {
-  viewProj: mat4x4<f32>,
-  camRight: vec4<f32>,
-  camUp: vec4<f32>,
-  params: vec4<f32>,
+struct SceneUniforms {
+  viewProj: mat4x4f,
+  lightViewProj: mat4x4f,
+  headMatrix: mat4x4f,
+  cameraPos: vec4f,
+  camRight: vec4f,
+  camUp: vec4f,
+  camFwd: vec4f,
+  ageWeights: vec4f,
+  keyCenter: vec4f,
+  keyHalfU: vec4f,
+  keyHalfV: vec4f,
+  keyRad: vec4f,
+  fillCenter: vec4f,
+  fillHalfU: vec4f,
+  fillHalfV: vec4f,
+  fillRad: vec4f,
+  rimCenter: vec4f,
+  rimHalfU: vec4f,
+  rimHalfV: vec4f,
+  rimRad: vec4f,
+  flashPos: vec4f,
+  flashDir: vec4f,
+  dryerPos: vec4f,
+  dryerDir: vec4f,
+  skinParams: vec4f,
+  envParams: vec4f,
+  renderParams: vec4f,
+  shirtScale: vec4f,
+  shirtOffset: vec4f,
 };
 
-@group(0) @binding(0) var<uniform> u: ParticleUniforms;
-@group(0) @binding(1) var<storage, read> particles: array<vec4<f32>>;
+struct Particle {
+  posSize: vec4f,
+  info: vec4f,
+};
 
-struct VertexOut {
-  @builtin(position) clipPos: vec4<f32>,
-  @location(0) quadUv: vec2<f32>,
+@group(0) @binding(0) var<uniform> S: SceneUniforms;
+@group(0) @binding(1) var<storage, read> particles: array<Particle>;
+
+struct VsOut {
+  @builtin(position) clipPos: vec4f,
+  @location(0) uv: vec2f,
   @location(1) kind: f32,
-  @location(2) alpha: f32,
+  @location(2) fade: f32,
 };
 
 @vertex
-fn vs_main(
-  @builtin(vertex_index) vid: u32,
-  @builtin(instance_index) iid: u32,
-) -> VertexOut {
-  var corners = array<vec2<f32>, 6>(
-    vec2<f32>(-1.0, -1.0),
-    vec2<f32>(1.0, -1.0),
-    vec2<f32>(-1.0, 1.0),
-    vec2<f32>(1.0, -1.0),
-    vec2<f32>(1.0, 1.0),
-    vec2<f32>(-1.0, 1.0),
-  );
-
-  let p0 = particles[iid * 2u];
-  let p1 = particles[iid * 2u + 1u];
-  let corner = corners[vid];
-
-  let worldPos =
-    p0.xyz +
-    (u.camRight.xyz * corner.x + u.camUp.xyz * corner.y) * p0.w;
-
-  var out: VertexOut;
-  out.clipPos = u.viewProj * vec4<f32>(worldPos, 1.0);
-  out.quadUv = corner;
-  out.kind = p1.x;
-  out.alpha = p1.y;
+fn vs_main(@builtin(vertex_index) vid: u32, @builtin(instance_index) inst: u32) -> VsOut {
+  let quad = array<vec2f, 6>(
+    vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0),
+    vec2f(1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, 1.0)
+  )[vid];
+  let p = particles[inst];
+  let size = p.posSize.w;
+  let wp = p.posSize.xyz + (S.camRight.xyz * quad.x + S.camUp.xyz * quad.y) * size;
+  var out: VsOut;
+  out.clipPos = S.viewProj * vec4f(wp, 1.0);
+  out.uv = quad;
+  out.kind = p.info.x;
+  out.fade = p.info.y;
   return out;
 }
 
 @fragment
-fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-  let r = length(in.quadUv);
-  if (r > 1.0 || in.alpha <= 0.004) {
+fn fs_main(in: VsOut) -> @location(0) vec4f {
+  let r = length(in.uv);
+  if (r > 1.0 || in.fade < 0.005) {
     discard;
   }
 
-  var col = vec3<f32>(0.92, 0.96, 1.0);
-  var a = 0.0;
-
+  let flashDim = 1.0 - 0.55 * S.flashPos.w;
   if (in.kind < 0.5) {
-    let rim = 1.0 - smoothstep(0.55, 1.0, r);
-    let glint = exp(-dot(in.quadUv - vec2<f32>(-0.28, 0.3), in.quadUv - vec2<f32>(-0.28, 0.3)) * 18.0);
-    col = mix(vec3<f32>(0.68, 0.80, 0.92), vec3<f32>(1.0, 1.0, 1.0), glint);
-    a = rim * (0.45 + glint * 0.55) * in.alpha;
-  } else if (in.kind < 1.5) {
-    let soft = 1.0 - smoothstep(0.25, 1.0, r);
-    col = vec3<f32>(0.92, 0.95, 1.0);
-    a = soft * in.alpha;
-  } else {
-    let puff = pow(max(0.0, 1.0 - r * r), 2.2);
-    col = vec3<f32>(0.86, 0.90, 0.96);
-    a = puff * in.alpha;
+    let sphereMask = smoothstep(0.92, 0.25, r);
+    let spec = pow(clamp(1.0 - length(in.uv - vec2f(-0.28, 0.32)), 0.0, 1.0), 6.0);
+    let rim = smoothstep(0.35, 0.85, r) * sphereMask;
+    let col = (vec3f(0.38, 0.43, 0.48) * rim * 0.55 + vec3f(1.5, 1.52, 1.58) * spec) * flashDim;
+    return vec4f(col, (0.28 * sphereMask + 0.65 * spec) * in.fade);
   }
-
-  return vec4<f32>(col * a, a);
+  if (in.kind < 1.5) {
+    let flake = smoothstep(1.0, 0.15, r);
+    return vec4f(vec3f(0.88, 0.92, 0.98) * flashDim, flake * in.fade * 0.85);
+  }
+  let edge0 = max(1.0 - r * r, 0.0);
+  let puff = edge0 * edge0 * exp(-r * r * 2.2);
+  return vec4f(vec3f(0.36, 0.40, 0.45) * flashDim, puff * in.fade * 0.14);
 }

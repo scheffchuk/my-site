@@ -1,69 +1,72 @@
-struct BackdropUniforms {
-  params: vec4<f32>,
-  flash: vec4<f32>,
+struct SceneUniforms {
+  viewProj: mat4x4f,
+  lightViewProj: mat4x4f,
+  headMatrix: mat4x4f,
+  cameraPos: vec4f,
+  camRight: vec4f,
+  camUp: vec4f,
+  camFwd: vec4f,
+  ageWeights: vec4f,
+  keyCenter: vec4f,
+  keyHalfU: vec4f,
+  keyHalfV: vec4f,
+  keyRad: vec4f,
+  fillCenter: vec4f,
+  fillHalfU: vec4f,
+  fillHalfV: vec4f,
+  fillRad: vec4f,
+  rimCenter: vec4f,
+  rimHalfU: vec4f,
+  rimHalfV: vec4f,
+  rimRad: vec4f,
+  flashPos: vec4f,
+  flashDir: vec4f,
+  dryerPos: vec4f,
+  dryerDir: vec4f,
+  skinParams: vec4f,
+  envParams: vec4f,
+  renderParams: vec4f,
+  shirtScale: vec4f,
+  shirtOffset: vec4f,
 };
 
-@group(0) @binding(0) var<uniform> u: BackdropUniforms;
+@group(0) @binding(0) var<uniform> S: SceneUniforms;
 
-struct VertexOut {
-  @builtin(position) pos: vec4<f32>,
-  @location(0) uv: vec2<f32>,
+struct VsOut {
+  @builtin(position) clipPos: vec4f,
+  @location(0) ndc: vec2f,
 };
 
 @vertex
-fn vs_main(@builtin(vertex_index) vid: u32) -> VertexOut {
-  var positions = array<vec2<f32>, 3>(
-    vec2<f32>(-1.0, -1.0),
-    vec2<f32>(3.0, -1.0),
-    vec2<f32>(-1.0, 3.0),
-  );
-  let p = positions[vid];
-  var out: VertexOut;
-  out.pos = vec4<f32>(p, 0.9999, 1.0);
-  out.uv = p * 0.5 + 0.5;
+fn vs_main(@builtin(vertex_index) vid: u32) -> VsOut {
+  let p = vec2f(f32((vid << 1u) & 2u), f32(vid & 2u)) * 2.0 - 1.0;
+  var out: VsOut;
+  out.clipPos = vec4f(p, 0.9999, 1.0);
+  out.ndc = p;
   return out;
 }
 
-fn hash21(p: vec2<f32>) -> f32 {
-  var q = fract(vec3<f32>(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
+fn studioBackdrop(origin: vec3f, rayDir: vec3f) -> vec3f {
+  let focusPt = vec3f(0.0, -0.01, 0.05);
+  let t = (dot(focusPt - origin, S.camFwd.xyz) + 1.5) / max(dot(rayDir, S.camFwd.xyz), 0.05);
+  let q = origin + t * rayDir - focusPt;
+  let r = (vec2f(dot(q, S.camRight.xyz), dot(q, S.camUp.xyz)) - vec2f(0.44, -0.144)) / vec2f(0.74, 0.50);
+  let darkCol = vec3f(0.974, 1.0, 1.091) * (0.0164 + 0.0309 * exp(-dot(r, r)));
+  let flashDim = 1.0 - 0.80 * S.flashPos.w;
+  let lightBoost = mix(1.45, 1.0, S.camFwd.w);
+  let baseCol = darkCol * lightBoost * flashDim;
+  let coldTint = mix(vec3f(1.0), vec3f(0.92, 0.97, 1.12), S.envParams.z * 0.55);
+  let heatTint = mix(vec3f(1.0), vec3f(1.08, 0.97, 0.90), S.envParams.w * 0.45);
+  return baseCol * coldTint * heatTint;
 }
 
 @fragment
-fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-  let isDark = u.params.x;
-  let cold = u.params.y;
-  let heat = u.params.z;
-  let timeSec = u.params.w;
-
-  let centered = (in.uv - vec2<f32>(0.5, 0.48)) * vec2<f32>(1.25, 1.0);
-  let dist = length(centered);
-  let vignette = smoothstep(0.05, 1.05, dist);
-
-  let darkCenter = vec3<f32>(0.052, 0.054, 0.060);
-  let darkEdge = vec3<f32>(0.011, 0.012, 0.015);
-  let lightCenter = vec3<f32>(0.78, 0.77, 0.75);
-  let lightEdge = vec3<f32>(0.58, 0.57, 0.55);
-
-  let darkBg = mix(darkCenter, darkEdge, vignette);
-  let lightBg = mix(lightCenter, lightEdge, vignette);
-  var col = mix(lightBg, darkBg, isDark);
-
-  let coldTint = mix(vec3<f32>(0.0, 0.012, 0.028), vec3<f32>(0.0, 0.008, 0.018), isDark);
-  let heatTint = mix(vec3<f32>(0.022, 0.010, 0.0), vec3<f32>(0.016, 0.007, 0.0), isDark);
-  col += coldTint * cold * (1.0 - vignette * 0.5);
-  col += heatTint * heat * (1.0 - vignette * 0.5);
-
-  let flashOn = u.flash.w;
-  if (flashOn > 0.01) {
-    let flashUv = vec2<f32>(u.flash.x * 0.5 + 0.5, 0.5 - u.flash.y * 0.5);
-    let fd = length((in.uv - flashUv) * vec2<f32>(1.4, 1.0));
-    let glow = exp(-fd * fd * 9.0) * 0.14 * flashOn;
-    col += vec3<f32>(1.0, 0.84, 0.64) * glow;
-  }
-
-  let grain = (hash21(in.pos.xy + fract(timeSec * 13.7)) - 0.5) * 0.008;
-  col = max(col + grain, vec3<f32>(0.0));
-  return vec4<f32>(col, 1.0);
+fn fs_main(in: VsOut) -> @location(0) vec4f {
+  let tanHalf = S.cameraPos.w;
+  let aspect = S.camRight.w;
+  let dir = normalize(
+    S.camFwd.xyz + tanHalf * (in.ndc.x * aspect * S.camRight.xyz + in.ndc.y * S.camUp.xyz)
+  );
+  let col = studioBackdrop(S.cameraPos.xyz, dir);
+  return vec4f(col, 0.0);
 }

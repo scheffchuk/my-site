@@ -7,8 +7,9 @@ import {
   smoothstep,
   STUDIO_FLUX_DEFAULT,
 } from "./data";
-import { LEFT_EYE_CENTER_M, RIGHT_EYE_CENTER_M } from "./geometry";
 import type { AgeMetrics, NobodyKnobs, NobodyToolId } from "./types";
+
+const EYE_MID_M = [0.0005, 0.0158, 0.0746] as const;
 
 export const MAX_PARTICLES = 384;
 export const PARTICLE_FLOATS = 8;
@@ -58,6 +59,7 @@ export interface SimulationSnapshot {
   coldFactor: number;
   heatFactor: number;
   shiverPhase: number;
+  breatheLevel: number;
   ageMetrics: AgeMetrics;
   activeParticles: number;
   particleData: Float32Array<ArrayBuffer>;
@@ -232,7 +234,7 @@ export class NobodySimulation {
       vx: (dx / len) * speed,
       vy: (dy / len) * speed + 0.14,
       vz: (dz / len) * speed,
-      size: 0.0022 + this.rand() * 0.0034,
+      size: 0.0012 + this.rand() * 0.0019,
       life: 0,
       maxLife: 0.45 + this.rand() * 0.45,
       kind: 0,
@@ -353,12 +355,9 @@ export class NobodySimulation {
       this.timeSec - this.lastPointerMoveSec < 2.6;
 
     if (trackingLive && this.pointerWorld) {
-      const eyeMidX = (LEFT_EYE_CENTER_M[0] + RIGHT_EYE_CENTER_M[0]) * 0.5;
-      const eyeMidY = (LEFT_EYE_CENTER_M[1] + RIGHT_EYE_CENTER_M[1]) * 0.5;
-      const eyeMidZ = (LEFT_EYE_CENTER_M[2] + RIGHT_EYE_CENTER_M[2]) * 0.5;
-      const gx = this.pointerWorld[0] - eyeMidX;
-      const gy = this.pointerWorld[1] - eyeMidY;
-      const gz = Math.max(0.2, this.pointerWorld[2] - eyeMidZ);
+      const gx = this.pointerWorld[0] - EYE_MID_M[0];
+      const gy = this.pointerWorld[1] - EYE_MID_M[1];
+      const gz = Math.max(0.2, this.pointerWorld[2] - EYE_MID_M[2]);
       this.desiredGazeYaw = clamp(Math.atan2(gx, gz), -0.46, 0.46);
       this.desiredGazePitch = clamp(
         Math.atan2(gy, Math.hypot(gx, gz)),
@@ -579,9 +578,9 @@ export class NobodySimulation {
       }
       this.breathPhase = (this.breathPhase + safeDt * 0.32) % 1;
       if (
-        this.breathPhase > 0.45 &&
-        this.breathPhase < 0.85 &&
-        this.rand() < 0.6
+        this.breathPhase > 0.5 &&
+        this.breathPhase < 0.82 &&
+        this.rand() < 0.24
       ) {
         this.spawnBreathPuff();
       }
@@ -676,6 +675,9 @@ export class NobodySimulation {
       coldFactor,
       heatFactor,
       shiverPhase: this.timeSec * 36,
+      breatheLevel: reducedMotion
+        ? 0
+        : Math.sin(this.timeSec * 0.24 * Math.PI * 2),
       ageMetrics,
       activeParticles: writeIdx,
       particleData: this.particleData,

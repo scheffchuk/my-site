@@ -76,22 +76,22 @@ export function NobodyHud({
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10">
-      <div className="pointer-events-auto absolute top-1/2 left-4 hidden -translate-y-1/2 flex-col items-center gap-2.5 sm:flex">
+      <div className="border-foreground/12 bg-background/55 pointer-events-auto absolute top-1/2 left-4 hidden -translate-y-1/2 flex-col items-center gap-2 rounded-full border px-1.5 py-2.5 backdrop-blur-md sm:flex">
         <button
           type="button"
           onClick={() => onTemperatureChange(MAX_TEMP_C)}
           aria-label="Warm room to 45°C"
           title="Hot (45°C)"
-          className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
+          className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
             isHot
               ? "text-accent-chrome"
-              : "text-foreground/45 hover:text-foreground/85"
+              : "text-foreground/60 hover:text-foreground"
           }`}
         >
           <Sun className="h-4 w-4" />
         </button>
 
-        <div className="border-foreground/12 bg-background/45 flex flex-col items-center rounded-full border px-2 py-3 backdrop-blur-md">
+        <div className="flex flex-col items-center px-0.5 py-1">
           <Slider
             orientation="vertical"
             min={MIN_TEMP_C}
@@ -121,10 +121,10 @@ export function NobodyHud({
           onClick={() => onTemperatureChange(MIN_TEMP_C)}
           aria-label="Chill room to -15°C"
           title="Cold (-15°C)"
-          className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
+          className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
             isCold
               ? "text-accent-chrome"
-              : "text-foreground/45 hover:text-foreground/85"
+              : "text-foreground/60 hover:text-foreground"
           }`}
         >
           <Snowflake className="h-4 w-4" />
@@ -135,7 +135,7 @@ export function NobodyHud({
           onClick={() => onTemperatureChange(ROOM_TEMP_C)}
           title="Reset to room temperature (21°C)"
           aria-label={`Room temperature ${roundedTemp}°C, click to reset to 21°C`}
-          className="text-foreground/65 hover:text-foreground rounded-full px-2 py-0.5 font-mono text-[11px] tabular-nums transition-colors"
+          className="text-foreground/75 hover:text-foreground rounded-full px-1 py-0.5 font-mono text-[10px] tabular-nums transition-colors"
         >
           {roundedTemp}°C
         </button>

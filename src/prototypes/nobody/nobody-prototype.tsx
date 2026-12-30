@@ -6,11 +6,7 @@ import { useTheme } from "next-themes";
 import { useCallback, useEffect, useState } from "react";
 import {
   createRandomNobodyKnobs,
-  DEFAULT_NOBODY_KNOBS,
-  MAX_AGE,
-  MAX_TEMP_C,
-  MIN_AGE,
-  MIN_TEMP_C,
+  NOBODY_DIALKIT_SCHEMA,
   parseDisplayMode,
   parseToolId,
 } from "./data";
@@ -30,97 +26,39 @@ export default function NobodyPrototype() {
     return () => observer.disconnect();
   }, [resolvedTheme]);
 
-  const controller = useDialKitController(
-    "Nobody",
-    {
-      age: [DEFAULT_NOBODY_KNOBS.age, MIN_AGE, MAX_AGE, 1],
-      temperature: [
-        DEFAULT_NOBODY_KNOBS.temperature,
-        MIN_TEMP_C,
-        MAX_TEMP_C,
-        1,
-      ],
-      tool: {
-        type: "select",
-        options: [
-          { value: "hand", label: "Hand (Pull cheek)" },
-          { value: "flashlight", label: "Flashlight (1)" },
-          { value: "water", label: "Splash water (2)" },
-          { value: "dryer", label: "Hair dryer (3)" },
-        ],
-        default: DEFAULT_NOBODY_KNOBS.tool,
-      },
-      displayMode: {
-        type: "select",
-        options: [
-          { value: "portrait", label: "Studio Portrait" },
-          { value: "clay", label: "Clay Sculpture" },
-          { value: "albedo", label: "Skin Albedo" },
-          { value: "wireframe", label: "Mesh Wireframe" },
-        ],
-        default: DEFAULT_NOBODY_KNOBS.displayMode,
-      },
-      skin: {
-        _collapsed: true,
-        melanin: [DEFAULT_NOBODY_KNOBS.melanin, 0.4, 2.2, 0.02],
-        bloodFlush: [DEFAULT_NOBODY_KNOBS.bloodFlush, 0.4, 2.0, 0.02],
-        sssStrength: [DEFAULT_NOBODY_KNOBS.sssStrength, 0, 1.8, 0.05],
-        poreDetail: [DEFAULT_NOBODY_KNOBS.poreDetail, 0, 2.0, 0.05],
-        wetness: [DEFAULT_NOBODY_KNOBS.wetness, 0, 1.0, 0.02],
-      },
-      lighting: {
-        _collapsed: true,
-        keyIntensity: [DEFAULT_NOBODY_KNOBS.keyIntensity, 0.2, 2.0, 0.05],
-        fillIntensity: [DEFAULT_NOBODY_KNOBS.fillIntensity, 0, 1.0, 0.02],
-        rimIntensity: [DEFAULT_NOBODY_KNOBS.rimIntensity, 0, 1.5, 0.02],
-        exposure: [DEFAULT_NOBODY_KNOBS.exposure, 0.7, 1.6, 0.02],
-      },
-      behavior: {
-        _collapsed: true,
-        gazeTracking: DEFAULT_NOBODY_KNOBS.gazeTracking,
-        softTissueStiffness: [
-          DEFAULT_NOBODY_KNOBS.softTissueStiffness,
-          0.4,
-          2.0,
-          0.05,
-        ],
-      },
-      randomize: { type: "action", label: "Randomize" },
-      reset: { type: "action", label: "Reset" },
+  const controller = useDialKitController("Nobody", NOBODY_DIALKIT_SCHEMA, {
+    persist: { key: "skill-hunter:nobody", storage: "localStorage" },
+    onAction: (action) => {
+      if (action === "randomize") {
+        const next = createRandomNobodyKnobs();
+        controller.setValues({
+          age: next.age,
+          temperature: next.temperature,
+          tool: next.tool,
+          displayMode: next.displayMode,
+          skin: {
+            melanin: next.melanin,
+            bloodFlush: next.bloodFlush,
+            sssStrength: next.sssStrength,
+            poreDetail: next.poreDetail,
+            wetness: next.wetness,
+          },
+          lighting: {
+            keyIntensity: next.keyIntensity,
+            fillIntensity: next.fillIntensity,
+            rimIntensity: next.rimIntensity,
+            exposure: next.exposure,
+          },
+          behavior: {
+            gazeTracking: next.gazeTracking,
+            softTissueStiffness: next.softTissueStiffness,
+          },
+        });
+      } else if (action === "reset") {
+        controller.resetValues();
+      }
     },
-    {
-      persist: {
-        key: "skill-hunter:nobody",
-        storage: "localStorage",
-      },
-      onAction: (action) => {
-        if (action === "randomize") {
-          const next = createRandomNobodyKnobs();
-          controller.setValues({
-            age: next.age,
-            temperature: next.temperature,
-            tool: next.tool,
-            displayMode: next.displayMode,
-            skin: {
-              melanin: next.melanin,
-              bloodFlush: next.bloodFlush,
-              sssStrength: next.sssStrength,
-              poreDetail: next.poreDetail,
-              wetness: next.wetness,
-            },
-            lighting: {
-              keyIntensity: next.keyIntensity,
-              fillIntensity: next.fillIntensity,
-              rimIntensity: next.rimIntensity,
-              exposure: next.exposure,
-            },
-          });
-        } else if (action === "reset") {
-          controller.resetValues();
-        }
-      },
-    },
-  );
+  });
 
   const raw = controller.values;
   const knobs: NobodyKnobs = {

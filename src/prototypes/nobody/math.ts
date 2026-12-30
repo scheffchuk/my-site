@@ -1,23 +1,30 @@
-import { clamp } from "./data";
-import { LEFT_EYE_CENTER_M, RIGHT_EYE_CENTER_M } from "./geometry";
+import type { Vec3 } from "./types";
 
-export type Vec3 = [number, number, number];
+export type { Vec3 };
 
-export function normalize3(x: number, y: number, z: number): Vec3 {
-  const len = Math.hypot(x, y, z) || 1;
-  return [x / len, y / len, z / len];
+export function normalize3(v: Vec3): Vec3 {
+  const len = Math.hypot(v[0], v[1], v[2]);
+  if (len < 1e-8) return [0, 0, 1];
+  return [v[0] / len, v[1] / len, v[2] / len];
+}
+
+export function cross3(a: Vec3, b: Vec3): Vec3 {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+}
+
+function dot3(a: Vec3, b: Vec3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
 export function eulerYxzMatrix(
   yaw: number,
   pitch: number,
   roll: number,
-  tx: number,
-  ty: number,
-  tz: number,
-  scale: number,
-  out: Float32Array,
-): Float32Array {
+): Float32Array<ArrayBuffer> {
   const cy = Math.cos(yaw);
   const sy = Math.sin(yaw);
   const cx = Math.cos(pitch);
@@ -25,45 +32,43 @@ export function eulerYxzMatrix(
   const cz = Math.cos(roll);
   const sz = Math.sin(roll);
 
-  const m00 = (cy * cz + sy * sx * sz) * scale;
-  const m01 = sz * cx * scale;
-  const m02 = (-sy * cz + cy * sx * sz) * scale;
+  const m00 = cy * cz + sy * sx * sz;
+  const m01 = cz * sy * sx - cy * sz;
+  const m02 = cx * sy;
 
-  const m10 = (-cy * sz + sy * sx * cz) * scale;
-  const m11 = cz * cx * scale;
-  const m12 = (sy * sz + cy * sx * cz) * scale;
+  const m10 = cx * sz;
+  const m11 = cx * cz;
+  const m12 = -sx;
 
-  const m20 = sy * cx * scale;
-  const m21 = -sx * scale;
-  const m22 = cy * cx * scale;
+  const m20 = cy * sx * sz - cz * sy;
+  const m21 = cy * cz * sx + sy * sz;
+  const m22 = cy * cx;
 
-  out[0] = m00;
-  out[1] = m01;
-  out[2] = m02;
-  out[3] = 0;
-
-  out[4] = m10;
-  out[5] = m11;
-  out[6] = m12;
-  out[7] = 0;
-
-  out[8] = m20;
-  out[9] = m21;
-  out[10] = m22;
-  out[11] = 0;
-
-  out[12] = tx;
-  out[13] = ty;
-  out[14] = tz;
-  out[15] = 1;
-  return out;
+  return new Float32Array([
+    m00,
+    m10,
+    m20,
+    0,
+    m01,
+    m11,
+    m21,
+    0,
+    m02,
+    m12,
+    m22,
+    0,
+    0,
+    0,
+    0,
+    1,
+  ]);
 }
 
-function mulMat4(
+export function multiplyMat4(
   a: Float32Array,
   b: Float32Array,
-  out: Float32Array,
-): Float32Array {
+): Float32Array<ArrayBuffer> {
+  const out = new Float32Array(new ArrayBuffer(64));
   for (let col = 0; col < 4; col++) {
     const b0 = b[col * 4];
     const b1 = b[col * 4 + 1];
@@ -77,99 +82,139 @@ function mulMat4(
   return out;
 }
 
-export function computeStudioLightDirs(
-  camYaw: number,
-  camPitch: number,
-): {
-  key: Vec3;
-  fill: Vec3;
-  rim: Vec3;
-} {
-  const dirFromDeg = (azDeg: number, elDeg: number): Vec3 => {
-    const az = (azDeg * Math.PI) / 180;
-    const el = (elDeg * Math.PI) / 180;
-    return [
-      Math.sin(az) * Math.cos(el),
-      Math.sin(el),
-      Math.cos(az) * Math.cos(el),
-    ];
-  };
+export function lookAtMatrix(
+  eye: Vec3,
+  target: Vec3,
+  up: Vec3,
+): Float32Array<ArrayBuffer> {
+  const f = normalize3([
+    target[0] - eye[0],
+    target[1] - eye[1],
+    target[2] - eye[2],
+  ]);
+  const s = normalize3(cross3(f, up));
+  const u = cross3(s, f);
+  return new Float32Array([
+    s[0],
+    u[0],
+    -f[0],
+    0,
+    s[1],
+    u[1],
+    -f[1],
+    0,
+    s[2],
+    u[2],
+    -f[2],
+    0,
+    -dot3(s, eye),
+    -dot3(u, eye),
+    dot3(f, eye),
+    1,
+  ]);
+}
 
-  const yawDeg = (camYaw * 180) / Math.PI;
-  const pitchDeg = (camPitch * 180) / Math.PI;
+export function perspectiveMatrix(
+  fovYRad: number,
+  aspect: number,
+  near: number,
+  far: number,
+): Float32Array<ArrayBuffer> {
+  const f = 1 / Math.tan(fovYRad * 0.5);
+  const nf = 1 / (near - far);
+  return new Float32Array([
+    f / aspect,
+    0,
+    0,
+    0,
+    0,
+    f,
+    0,
+    0,
+    0,
+    0,
+    far * nf,
+    -1,
+    0,
+    0,
+    near * far * nf,
+    0,
+  ]);
+}
 
-  return {
-    key: dirFromDeg(-44 + yawDeg * 0.72, 41 + pitchDeg * 0.25),
-    fill: dirFromDeg(87 + yawDeg * 0.82, 16 + pitchDeg * 0.45),
-    rim: dirFromDeg(131 + yawDeg * 0.76, 28 + pitchDeg * 0.8),
-  };
+export function orthoMatrix(
+  left: number,
+  right: number,
+  bottom: number,
+  top: number,
+  near: number,
+  far: number,
+): Float32Array<ArrayBuffer> {
+  const lr = 1 / (left - right);
+  const bt = 1 / (bottom - top);
+  const nf = 1 / (near - far);
+  return new Float32Array([
+    -2 * lr,
+    0,
+    0,
+    0,
+    0,
+    -2 * bt,
+    0,
+    0,
+    0,
+    0,
+    nf,
+    0,
+    (left + right) * lr,
+    (top + bottom) * bt,
+    near * nf,
+    1,
+  ]);
+}
+
+function transformPoint3(m: Float32Array, p: Vec3): Vec3 {
+  return [
+    m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
+    m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+    m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
+  ];
 }
 
 export function computeEyeTransform(
-  side: 1 | -1,
-  headModel: Float32Array,
-  headNormalMat: Float32Array,
+  headMatrix: Float32Array,
+  eyeCenter: Vec3,
   gazeYaw: number,
   gazePitch: number,
-  interpupillaryM: number,
-  headScale: number,
-  outModel: Float32Array,
-  outNormal: Float32Array,
-): void {
-  const base = side > 0 ? LEFT_EYE_CENTER_M : RIGHT_EYE_CENTER_M;
-  const halfIpd = interpupillaryM * 0.5;
-  const cx = side * halfIpd * (headScale / 1.0);
-  const cy = base[1] * headScale;
-  const cz = base[2] * headScale;
+): Float32Array<ArrayBuffer> {
+  const worldCenter = transformPoint3(headMatrix, eyeCenter);
+  const gazeRot = eulerYxzMatrix(gazeYaw, gazePitch, 0);
+  const rot = multiplyMat4(headMatrix, gazeRot);
+  rot[12] = worldCenter[0];
+  rot[13] = worldCenter[1];
+  rot[14] = worldCenter[2];
+  return rot;
+}
 
-  const kappaYaw = side * 0.045;
-  const localEye = new Float32Array(16);
-  const localNormal = new Float32Array(16);
-
-  eulerYxzMatrix(
-    clamp(gazeYaw * 0.78 + kappaYaw, -0.5, 0.5),
-    clamp(-gazePitch * 0.78, -0.35, 0.35),
-    0,
-    cx,
-    cy,
-    cz,
-    headScale,
-    localEye,
-  );
-  eulerYxzMatrix(
-    clamp(gazeYaw * 0.78 + kappaYaw, -0.5, 0.5),
-    clamp(-gazePitch * 0.78, -0.35, 0.35),
-    0,
-    0,
-    0,
-    0,
-    1,
-    localNormal,
-  );
-
-  mulMat4(headModel, localEye, outModel);
-  mulMat4(headNormalMat, localNormal, outNormal);
+export interface EllipsoidHit {
+  point: Vec3;
+  normal: Vec3;
+  distance: number;
+  isFace: boolean;
 }
 
 export function intersectHeadEllipsoid(
   rayOrigin: Vec3,
   rayDir: Vec3,
-  headScale = 1,
-): { point: Vec3; distance: number; isFace: boolean } | null {
-  const cx = 0;
-  const cy = 0.008 * headScale;
-  const cz = 0.012 * headScale;
-  const rx = 0.082 * headScale;
-  const ry = 0.116 * headScale;
-  const rz = 0.104 * headScale;
-
-  const ox = (rayOrigin[0] - cx) / rx;
-  const oy = (rayOrigin[1] - cy) / ry;
-  const oz = (rayOrigin[2] - cz) / rz;
-
-  const dx = rayDir[0] / rx;
-  const dy = rayDir[1] / ry;
-  const dz = rayDir[2] / rz;
+): EllipsoidHit | null {
+  const center: Vec3 = [0, 0.0, 0.008];
+  const radii: Vec3 = [0.088, 0.118, 0.104];
+  const ox = (rayOrigin[0] - center[0]) / radii[0];
+  const oy = (rayOrigin[1] - center[1]) / radii[1];
+  const oz = (rayOrigin[2] - center[2]) / radii[2];
+  const dx = rayDir[0] / radii[0];
+  const dy = rayDir[1] / radii[1];
+  const dz = rayDir[2] / radii[2];
 
   const a = dx * dx + dy * dy + dz * dz;
   const b = 2 * (ox * dx + oy * dy + oz * dz);
@@ -177,13 +222,27 @@ export function intersectHeadEllipsoid(
   const disc = b * b - 4 * a * c;
   if (disc < 0) return null;
 
-  const t = (-b - Math.sqrt(disc)) / (2 * a);
-  if (t <= 0) return null;
+  const sqrtD = Math.sqrt(disc);
+  const t0 = (-b - sqrtD) / (2 * a);
+  const t1 = (-b + sqrtD) / (2 * a);
+  const t = t0 > 0.01 ? t0 : t1 > 0.01 ? t1 : -1;
+  if (t < 0) return null;
 
   const px = rayOrigin[0] + rayDir[0] * t;
   const py = rayOrigin[1] + rayDir[1] * t;
   const pz = rayOrigin[2] + rayDir[2] * t;
 
-  const isFace = pz > 0.025 && py > -0.105 && py < 0.095;
-  return { point: [px, py, pz], distance: t, isFace };
+  const normal = normalize3([
+    (px - center[0]) / (radii[0] * radii[0]),
+    (py - center[1]) / (radii[1] * radii[1]),
+    (pz - center[2]) / (radii[2] * radii[2]),
+  ]);
+
+  const isFace = pz > 0.032 && py > -0.1 && py < 0.068 && Math.abs(px) < 0.082;
+  return {
+    point: [px, py, pz],
+    normal,
+    distance: t,
+    isFace,
+  };
 }
