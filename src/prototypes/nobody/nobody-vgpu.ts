@@ -163,7 +163,9 @@ export function mountNobodyVgpu({
   let cssWidth = 960;
   let cssHeight = 640;
   let lastTimeMs = 0;
-  let gpuBusy = false;
+  let inFlight = 0;
+  let resizePending = false;
+  let wetCooldownSec = 0;
 
   const reducedMotionQuery = window.matchMedia(
     "(prefers-reduced-motion: reduce)",
@@ -186,9 +188,13 @@ export function mountNobodyVgpu({
   const tick = (nowMs: number) => {
     rafId = 0;
     if (disposed || !isVisible || !gpu || gpu.disposed) return;
-    if (gpuBusy) {
+    if (inFlight > 0) {
       rafId = requestAnimationFrame(tick);
       return;
+    }
+    if (resizePending) {
+      resizePending = false;
+      syncSize();
     }
     const dt =
       lastTimeMs === 0
@@ -208,8 +214,10 @@ export function mountNobodyVgpu({
   };
 
   const resizeObserver = new ResizeObserver(() => {
-    syncSize();
-    if (gpu && !gpu.disposed && isVisible) {
+    resizePending = true;
+    if (inFlight === 0 && gpu && !gpu.disposed && isVisible) {
+      resizePending = false;
+      syncSize();
       renderFrame(1 / 60);
     }
   });
@@ -1111,9 +1119,10 @@ export function mountNobodyVgpu({
         projJittered[9] += jyNdc;
         const viewProjection = multiplyMat4(projJittered, viewMat);
 
-        const camSig = `${snap.yaw.toFixed(4)}|${snap.pitch.toFixed(4)}|${snap.distance.toFixed(4)}|${snap.headYaw.toFixed(3)}|${snap.headPitch.toFixed(3)}|${knobs.age}|${knobs.displayMode}|${snap.pullActive}`;
+        const camSig = `${snap.yaw.toFixed(4)}|${snap.pitch.toFixed(4)}|${snap.distance.toFixed(4)}|${snap.headYaw.toFixed(3)}|${snap.headPitch.toFixed(3)}|${knobs.age}|${knobs.displayMode}|${snap.pullActive}|${snap.pullDelta[0].toFixed(3)}|${snap.pullDelta[1].toFixed(3)}|${snap.pullDelta[2].toFixed(3)}`;
         const isMoving =
           camSig !== lastCamSig ||
+          snap.pullActive > 0.5 ||
           snap.blink > 0.02 ||
           snap.flashlightOn > 0.5 ||
           snap.dryerOn > 0.5 ||
@@ -1340,12 +1349,17 @@ export function mountNobodyVgpu({
           );
         }
 
-        const wetActive =
+        const wetSourceLive =
           snap.wetness > 0.005 ||
           snap.sweat > 0.005 ||
           snap.dryerOn > 0.5 ||
-          snap.activeParticles > 0 ||
-          frameIndex < 2;
+          snap.activeParticles > 0;
+        if (wetSourceLive) {
+          wetCooldownSec = 16;
+        } else if (wetCooldownSec > 0) {
+          wetCooldownSec = Math.max(0, wetCooldownSec - dt);
+        }
+        const wetActive = wetSourceLive || wetCooldownSec > 0 || frameIndex < 2;
         const wetOutTex = wetActive
           ? wetPing
             ? wetTexA
@@ -1363,13 +1377,13 @@ export function mountNobodyVgpu({
         const screenWgX = Math.ceil(pxW / 8);
         const screenWgY = Math.ceil(pxH / 8);
 
-        const lightingSig = `${snap.yaw.toFixed(3)}|${snap.pitch.toFixed(3)}|${snap.headYaw.toFixed(3)}|${snap.headPitch.toFixed(3)}|${snap.headRoll.toFixed(3)}|${knobs.age}|${snap.blink.toFixed(2)}|${snap.squint.toFixed(2)}|${snap.pullActive}|${snap.pullDelta[0].toFixed(3)}|${snap.pullDelta[1].toFixed(3)}|${snap.flashlightOn}|${snap.flashlightPos[0].toFixed(2)}|${snap.flashlightPos[1].toFixed(2)}|${knobs.melanin}|${knobs.bloodFlush}|${knobs.keyIntensity}|${knobs.fillIntensity}|${knobs.rimIntensity}`;
+        const lightingSig = `${snap.yaw.toFixed(3)}|${snap.pitch.toFixed(3)}|${snap.headYaw.toFixed(3)}|${snap.headPitch.toFixed(3)}|${snap.headRoll.toFixed(3)}|${knobs.age}|${snap.blink.toFixed(2)}|${snap.squint.toFixed(2)}|${snap.pullActive}|${snap.pullDelta[0].toFixed(3)}|${snap.pullDelta[1].toFixed(3)}|${snap.pullDelta[2].toFixed(3)}|${snap.flashlightOn}|${snap.flashlightPos[0].toFixed(3)}|${snap.flashlightPos[1].toFixed(3)}|${snap.flashlightPos[2].toFixed(3)}|${knobs.melanin}|${knobs.bloodFlush}|${knobs.keyIntensity}|${knobs.fillIntensity}|${knobs.rimIntensity}`;
         const lightingDirty = lightingSig !== lastLightingSig;
         if (lightingDirty) {
           lastLightingSig = lightingSig;
         }
 
-        gpuBusy = true;
+        inFlight += 1;
         frame(gpu, (f) => {
           f.computePass({ label: "head-deform" }, (pass) => {
             pass.dispatch(deformCompute, deformWorkgroups);
@@ -1466,9 +1480,13 @@ export function mountNobodyVgpu({
             pass.draw(postDraw);
           });
         });
-        void gpu.gpu.queue.onSubmittedWorkDone().finally(() => {
-          gpuBusy = false;
-        });
+        const onWorkDone = () => {
+          inFlight = Math.max(0, inFlight - 1);
+          if (inFlight === 0 && resizePending && !disposed && isVisible && gpu && !gpu.disposed) {
+            scheduleTick();
+          }
+        };
+        gpu.gpu.queue.onSubmittedWorkDone().then(onWorkDone, onWorkDone);
 
         prevViewProj = new Float32Array(viewProjection);
         if (wetActive) {
@@ -1498,6 +1516,9 @@ export function mountNobodyVgpu({
 
   return {
     setKnobs(next: NobodyKnobs) {
+      if (next.wetness < knobs.wetness || next.temperature < knobs.temperature) {
+        wetCooldownSec = Math.max(wetCooldownSec, 16);
+      }
       knobs = { ...next };
       resetTemporalHistory();
     },

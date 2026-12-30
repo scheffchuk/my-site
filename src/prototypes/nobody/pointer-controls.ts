@@ -48,9 +48,7 @@ export function attachNobodyPointerControls({
     if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
     try {
       canvas.setPointerCapture(e.pointerId);
-    } catch {
-      void 0;
-    }
+    } catch {}
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     if (activePointers.size === 2) {

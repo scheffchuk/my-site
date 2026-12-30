@@ -311,6 +311,13 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
   let shadedSclera = (scleraCol / PI) * (scleraLight + flashE) * socketShadow;
   let baseEye = mix(shadedIris, shadedSclera, isSclera);
 
+  if (displayMode == 2u) {
+    return vec4f(mix(irisCol, scleraCol, isSclera), coc);
+  }
+  if (displayMode == 3u) {
+    return vec4f(mix(irisCol, scleraCol, isSclera) * 0.20, coc);
+  }
+
   let R = reflect(-V, N);
   let catchSoft = mix(0.045, 0.24, isSclera);
   let cKey = softboxCatchlight(
@@ -321,7 +328,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
     in.worldPos,
     R,
     catchSoft,
-    !isLeft || true,
+    true,
     in.socketPos,
     lids.x,
   );

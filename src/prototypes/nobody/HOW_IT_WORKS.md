@@ -1,6 +1,6 @@
 # Nobody
 
-An interactive 3D studio portrait rendered in WebGPU with `vgpu`, adapting MIT-licensed anatomical portrait assets from `EddizEge/nobody` into a real-time 20-shader compute and multi-pass WebGPU pipeline featuring 16-view softbox shadows, 6-band Christensen-Burley UV-space subsurface scattering, parallax-raymarched refracted eyes, Chiang 2016 3D LUT hair across 118,068 strands, and a photographic camera chain.
+An interactive 3D studio portrait rendered in WebGPU with `vgpu`, adapting MIT-licensed anatomical portrait assets from `EddizEge/nobody` into a real-time 20-shader compute and multi-pass WebGPU pipeline featuring 16-view softbox shadows, 7-band Christensen-Burley UV-space subsurface scattering, parallax-raymarched refracted eyes, Chiang 2016 3D LUT hair across 118,068 strands, and a photographic camera chain.
 
 ## Pipeline
 
@@ -14,14 +14,14 @@ Pointer / Tools / Age & Temp ──▶ Simulation (Gaze, Blink, Pupil Reflex, So
                       ▼                        ├──▶ 2. Instanced 16-view shadow atlas (1024×1024 depth32float: 12 Key + 4 Rim views)
           GPU Storage & Texture Arrays         ├──▶ 3. UV G-buffer (512×512 MRT) + ping-pong GPU UV wetness/rivulet simulation
                                                ├──▶ 4. UV lighting + shadow-atlas thickness ear/nose Beer-Lambert + 4-scale separable SSS
-                                               ├──▶ 5. HDR 4× MSAA pass: studio backdrop, mouth, 6-band Burley + dual-lobe LTC skin,
+                                               ├──▶ 5. HDR 4× MSAA pass: studio backdrop, mouth, 7-band Burley + dual-lobe LTC skin,
                                                │       10-step parallax eyes, matte cotton shirt, 2-pass 118k hair, particles
                                                └──▶ 6. Camera post: Halton TAA + 85mm f/5 golden-angle DoF + 5-level Jimenez bloom + film grain
 ```
 
 ## Key Details
 
-- **4-age GPU skin & 6-band Christensen-Burley UV-SSS**: A `vgpu` compute pass deforms all 27,841 head vertices and smooth UV tangents across four anchor ages (`8`, `24`, `58`, `90`), combining age morphs, eyelid blink deltas, breathing, cold shivering, and soft-tissue cheek pulling with local blanching and flush. Pose-cached 16-view softbox visibility, Beer-Lambert ear/nose tissue thickness, and 4 cascaded millimeter-scaled Gaussian UV-space blurs (`0.5 / 1.0 / 2.0 / 4.0 mm`) combine with 3 fine surface bands (`WD/WA/WB`) and dual-lobe Heitz LTC specular with Tokuyoshi-Kaplanyan curvature anti-aliasing plus dynamic GPU UV-space water film and droplet beading.
+- **4-age GPU skin & 7-band Christensen-Burley UV-SSS**: A `vgpu` compute pass deforms all 27,841 head vertices and smooth UV tangents across four anchor ages (`8`, `24`, `58`, `90`), combining age morphs, eyelid blink deltas, breathing, cold shivering, and soft-tissue cheek pulling with local blanching and flush. Pose-cached 16-view softbox visibility, Beer-Lambert ear/nose tissue thickness, and 4 cascaded millimeter-scaled Gaussian UV-space blurs (`0.5 / 1.0 / 2.0 / 4.0 mm`) combine with 3 fine surface bands (`WD/WA/WB`) and dual-lobe Heitz LTC specular with Tokuyoshi-Kaplanyan curvature anti-aliasing plus dynamic GPU UV-space water film and droplet beading.
 - **Parallax-raymarched eyes & 118k Chiang 2016 hair strands**: Eyeballs track the cursor with micro-saccades, Snell corneal refraction (`IOR 1.336`), 10-step refracted parallax raymarching into per-eye iris heightmaps with 4-step relief self-shadowing, Watson-Yellott pupil reflex, corneal caustics, red sclera veins, wet lower-lid tear meniscus, and eyelash-combed softbox catchlights. All 118,068 scalp, beard, brow, and eyelash strands render as 2-segment quadratic Bézier ribbons shaded via precomputed Chiang 2016 3D azimuthal + dual-scattering albedo LUTs in a 2-pass depth-core + anti-aliased fringe pipeline anchored live to the deformed head.
 - **Photographic camera chain & progressive fallbacks**: Sub-pixel Halton 2/3 jitter feeds YCoCg variance-clipped TAA, signed circle-of-confusion 85mm f/5 bokeh depth of field, a 5-level Jimenez 2014 downsample/upsample bloom pyramid, a filmic tone curve with luminance-only unsharp mask, and organic 1.1px/2px sensor grain. Falls back cleanly to a matching Three.js WebGL2 shader pipeline loading the same baked assets when WebGPU is unavailable, and degrades to a static SVG portrait if WebGL is disabled.
 

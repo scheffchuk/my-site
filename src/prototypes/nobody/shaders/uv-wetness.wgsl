@@ -56,7 +56,7 @@ fn cs_main(@builtin(global_invocation_id) id: vec3u) {
     let rivMask = smoothstep(0.54, 0.84, rivNoise) * splashMask;
     pool = min(1.0, pool + targetWet * rivMask * dt * 2.4);
   } else {
-    let evap = (0.045 + 0.06 * S.envParams.w) * dt;
+    let evap = (0.08 + 0.06 * S.envParams.w) * dt;
     film = max(targetWet, film - evap);
     pool = max(0.0, pool - evap * 1.45);
   }
