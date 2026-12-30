@@ -40,6 +40,24 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: "/prototypes/nobody/engine/:file(.*\\.js)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
+      {
+        source: "/prototypes/nobody/engine/manifest.json",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=0, must-revalidate",
+          },
+        ],
+      },
+      {
         source: "/prototypes/vinyl-turntable/everything-in-its-right-place.mp3",
         headers: [
           {

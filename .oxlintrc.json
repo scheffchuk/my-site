@@ -155,6 +155,7 @@
   "ignorePatterns": [
     "convex/_generated/**",
     "public/prototypes/hunters-dream/basis/**",
+    "public/prototypes/nobody/engine/**",
     "src/components/ui/**",
     "components/ui/**",
     "tools/oxlint/**",

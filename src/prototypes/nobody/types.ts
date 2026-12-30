@@ -2,7 +2,24 @@ export type NobodyToolId = "hand" | "flashlight" | "water" | "dryer";
 
 export type NobodyDisplayMode = "portrait" | "clay" | "albedo" | "wireframe";
 
+export type NobodyQualityMode = "auto" | "full" | "light";
+
 export type NobodyBackend = "webgpu" | "webgl" | "static";
+
+type NobodyEnginePhase = "booting" | "silhouette" | "revealing" | "ready";
+
+export interface NobodyEngineStatus {
+  phase: NobodyEnginePhase;
+  progress: number;
+  stageLabel: string;
+  isLightMode: boolean;
+  isCachedBoot: boolean;
+  touchReady: boolean;
+  ageReady: boolean;
+  ageRange: readonly [number, number];
+  availableTools: readonly NobodyToolId[];
+  pendingTools: readonly NobodyToolId[];
+}
 
 export type Vec3 = [number, number, number];
 
@@ -10,6 +27,8 @@ export interface NobodyKnobs {
   age: number;
   temperature: number;
   tool: NobodyToolId;
+  qualityMode: NobodyQualityMode;
+  audioEnabled: boolean;
   displayMode: NobodyDisplayMode;
   melanin: number;
   bloodFlush: number;
@@ -99,6 +118,7 @@ export interface NobodyAssets {
 export interface NobodyRendererHandle {
   setKnobs: (knobs: NobodyKnobs) => void;
   setAppearance: (isDark: boolean) => void;
+  setAgeDragging?: (dragging: boolean) => void;
   resetCamera: () => void;
   dispose: () => void;
 }
