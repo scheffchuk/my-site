@@ -297,20 +297,11 @@ export function computeAgeMetrics(displayAge: number): AgeMetrics {
   return {
     weights,
     internalAge,
-    youngBlend: weights[0] + weights[1] * 0.6,
-    oldBlend: weights[3],
-    wrinkleDepth: mix4(weights, [0.0, 0.1, 1.0, 1.6]),
-    sag: mix4(weights, [0.0, 0.08, 1.0, 2.2]),
-    headScale: mix4(weights, [0.9, 1.0, 1.0, 1.0]),
     shirtScale,
     shirtOffset,
-    interpupillaryM: mix4(weights, [0.0579, 0.0638, 0.0638, 0.0638]),
-    eyelidDroopM: mix4(weights, [-0.0016, 0.0, 0.0, 0.001]),
     hairSilvering: mix4(weights, [0.0, 0.02, 0.45, 0.94]),
-    hairlineRecede: mix4(weights, [0.0, 0.08, 0.58, 0.95]),
     stubbleDensity: mix4(weights, [0.0, 0.42, 0.88, 0.55]),
     reboundScale: mix4(weights, [0.6, 0.85, 1.0, 6.0]),
-    grabStrengthScale: mix4(weights, [0.4, 1.0, 1.0, 0.9]),
   };
 }
 

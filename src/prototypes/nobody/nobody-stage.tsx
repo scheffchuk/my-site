@@ -162,8 +162,8 @@ export function NobodyStage({ knobs, isDark, onPatchKnobs }: NobodyStageProps) {
       {backend === "webgpu" ? (
         <canvas
           ref={canvasRef}
-          aria-label="Nobody interactive 3D procedural portrait"
-          className={`block h-full w-full touch-none transition-opacity duration-300 ${cursorClass} ${
+          aria-label="Nobody interactive 3D portrait"
+          className={`absolute inset-0 block h-full w-full touch-none transition-opacity duration-300 ${cursorClass} ${
             gpuReady ? "opacity-100" : "opacity-0"
           }`}
         />

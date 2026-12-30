@@ -77,7 +77,7 @@ export function NobodyWebGLFallback({
     <div ref={containerRef} className="absolute inset-0">
       <canvas
         ref={canvasRef}
-        aria-label="Nobody interactive 3D procedural portrait"
+        aria-label="Nobody interactive 3D portrait"
         className="block h-full w-full touch-none"
       />
     </div>

@@ -63,6 +63,18 @@ export function attachNobodyPointerControls({
     lastY = e.clientY;
     const knobs = getKnobs();
     const ray = computeWorldRay(e.clientX, e.clientY);
+    if (ray) {
+      const lookDepth = Math.max(0.4, sim.distance - 0.12);
+      sim.setPointerLookTarget(
+        [
+          ray.origin[0] + ray.dir[0] * lookDepth,
+          ray.origin[1] + ray.dir[1] * lookDepth,
+          ray.origin[2] + ray.dir[2] * lookDepth,
+        ],
+        ray.ndcX,
+        ray.ndcY,
+      );
+    }
 
     if (e.button === 2 || e.button === 1) {
       mode = "orbit";

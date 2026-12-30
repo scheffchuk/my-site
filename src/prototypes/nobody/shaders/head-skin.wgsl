@@ -269,7 +269,10 @@ fn studioBackdrop(origin: vec3f, rayDir: vec3f) -> vec3f {
   let darkCol = vec3f(0.974, 1.0, 1.091) * (0.0164 + 0.0309 * exp(-dot(r, r)));
   let flashDim = 1.0 - 0.80 * S.flashPos.w;
   let lightBoost = mix(1.45, 1.0, S.camFwd.w);
-  return darkCol * lightBoost * flashDim;
+  let baseCol = darkCol * lightBoost * flashDim;
+  let coldTint = mix(vec3f(1.0), vec3f(0.92, 0.97, 1.12), S.envParams.z * 0.55);
+  let heatTint = mix(vec3f(1.0), vec3f(1.08, 0.97, 0.90), S.envParams.w * 0.45);
+  return baseCol * coldTint * heatTint;
 }
 
 @fragment

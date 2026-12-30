@@ -333,6 +333,8 @@ void main() {
   vec3 qb = uCameraPos.xyz + tb * bgDir - focusPt;
   vec2 rb = (vec2(dot(qb, uCamRight.xyz), dot(qb, uCamUp.xyz)) - vec2(0.44, -0.144)) / vec2(0.74, 0.50);
   vec3 bg = vec3(0.974, 1.0, 1.091) * (0.0164 + 0.0309 * exp(-dot(rb, rb))) * mix(1.45, 1.0, uCamFwd.w) * (1.0 - 0.80 * uFlashPos.w);
+  bg *= mix(vec3(1.0), vec3(0.92, 0.97, 1.12), uEnvParams.z * 0.55);
+  bg *= mix(vec3(1.0), vec3(1.08, 0.97, 0.90), uEnvParams.w * 0.45);
 
   float cut = smoothstep(-0.235, -0.185, vWorldPos.y);
   col = mix(bg, col, cut);
@@ -481,6 +483,9 @@ in vec4 aD8Rib;
 uniform mat4 uHeadMatrix;
 uniform vec4 uShirtScale;
 uniform vec4 uShirtOffset;
+uniform vec4 uDryerPos;
+uniform vec4 uDryerDir;
+uniform vec4 uCamUp;
 out vec3 vWorldPos;
 out vec3 vWorldNorm;
 out vec2 vUv;
@@ -493,6 +498,13 @@ void main() {
   p.z += uShirtOffset.w * 0.0026 * chest;
   vec3 n = normalize(normal / uShirtScale.xyz);
   p += n * (0.0024 * (1.0 - smoothstep(-0.175, -0.13, p.y)));
+  if (uDryerPos.w > 0.5) {
+    vec3 toP = p - uDryerPos.xyz;
+    float dist = length(toP);
+    float cone = (1.0 - smoothstep(0.04, 0.32, dist)) * smoothstep(0.15, 0.85, dot(normalize(toP + vec3(1e-6)), uDryerDir.xyz));
+    float wave = sin(p.x * 52.0 - p.y * 44.0 - uCamUp.w * 26.0) * 0.0026 * cone * chest;
+    p += n * wave;
+  }
   vWorldPos = (uHeadMatrix * vec4(p, 1.0)).xyz;
   vWorldNorm = normalize((uHeadMatrix * vec4(n, 0.0)).xyz);
   vUv = uv;
@@ -546,6 +558,8 @@ void main() {
   vec3 qb = uCameraPos.xyz + tb * bgDir - focusPt;
   vec2 rb = (vec2(dot(qb, uCamRight.xyz), dot(qb, uCamUp.xyz)) - vec2(0.44, -0.144)) / vec2(0.74, 0.50);
   vec3 bg = vec3(0.974, 1.0, 1.091) * (0.0164 + 0.0309 * exp(-dot(rb, rb))) * mix(1.45, 1.0, uCamFwd.w) * (1.0 - 0.80 * uFlashOn);
+  bg *= mix(vec3(1.0), vec3(0.92, 0.97, 1.12), uEnvParams.z * 0.55);
+  bg *= mix(vec3(1.0), vec3(1.08, 0.97, 0.90), uEnvParams.w * 0.45);
 
   float fade = smoothstep(-0.34, -0.22, vWorldPos.y);
   col = mix(bg, col, fade);
@@ -554,30 +568,122 @@ void main() {
 `;
 
 export const WEBGL_HAIR_VS = `
-in vec3 aTangent;
+in vec3 aDelta8;
+in vec3 aDelta24;
+in vec3 aDelta90;
+in vec3 aDeltaBlink;
+in vec4 aRootOff;
+in vec4 aTipOff;
 in vec4 aHairInfo;
+
 uniform mat4 uHeadMatrix;
 uniform vec4 uAgeWeights;
+uniform vec4 uPullAnchor;
+uniform vec4 uPullDelta;
+uniform vec4 uAnimParams;
+uniform vec4 uDryerPos;
+uniform vec4 uDryerDir;
+uniform vec4 uCamUp;
 uniform vec4 uRenderParams;
+
 out vec3 vWorldPos;
 out vec3 vTangent;
-out vec4 vHairInfo;
+out vec4 vHairProps;
+out vec2 vHairMeta;
 
 void main() {
-  float ageBand = floor(aHairInfo.y + 0.5);
+  int flags = int(aHairInfo.y + 0.5);
+  int tur = flags & 15;
+  int ageBand = (flags >> 4) & 7;
+  int isGray58 = (flags >> 7) & 1;
   float seed = aHairInfo.z;
-  float keep = 1.0;
-  if (ageBand > 0.5 && ageBand < 1.5) {
-    keep = seed <= clamp(uAgeWeights.x * 1.15 + uAgeWeights.y * 0.92 + uAgeWeights.z * 0.04, 0.0, 1.0) ? 1.0 : 0.0;
-  } else if (ageBand > 1.5) {
-    keep = seed <= uRenderParams.w ? 1.0 : 0.0;
+  float melanin = aHairInfo.w;
+
+  vec3 p = position
+    + uAgeWeights.x * aDelta8
+    + uAgeWeights.y * aDelta24
+    + uAgeWeights.w * aDelta90
+    + clamp(uAnimParams.x, 0.0, 1.0) * aDeltaBlink;
+
+  float shoulderF = 1.0 - smoothstep(-0.20, -0.10, p.y);
+  p.y += uAnimParams.y * 0.0022 * shoulderF;
+  p.z += uAnimParams.y * 0.0018 * shoulderF;
+  if (uAnimParams.w > 0.05) {
+    p.y += sin(uAnimParams.z) * 0.00055 * aRootOff.w * uAnimParams.w;
   }
-  float scale = mix(1.0, 0.90, uAgeWeights.x);
-  vec3 wp = (uHeadMatrix * vec4(position * scale, 1.0)).xyz;
+
+  float keep = 1.0;
+  if (ageBand == 1) {
+    float youngKeep = clamp(uAgeWeights.x * 1.15 + uAgeWeights.y * 0.92 + uAgeWeights.z * 0.04, 0.0, 1.0);
+    if (seed > youngKeep) keep = 0.0;
+  } else if (ageBand == 2) {
+    if (seed > uRenderParams.w) keep = 0.0;
+  } else if (tur == 0 && uAgeWeights.w > 0.05) {
+    float crown = smoothstep(0.055, 0.115, p.y) * smoothstep(-0.04, 0.06, p.z);
+    float thinProb = 1.0 - uAgeWeights.w * (0.28 + 0.56 * crown);
+    if (seed > thinProb) keep = 0.0;
+  }
+
+  if (keep < 0.5) {
+    vWorldPos = vec3(0.0);
+    vTangent = vec3(0.0, 1.0, 0.0);
+    vHairProps = vec4(0.0);
+    vHairMeta = vec2(0.0, 0.0);
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+
+  vec3 wpAnchor = (uHeadMatrix * vec4(p, 1.0)).xyz;
+  if (uPullAnchor.w > 0.5) {
+    vec3 diff = wpAnchor - uPullAnchor.xyz;
+    float sigma = 0.036;
+    float falloff = exp(-dot(diff, diff) / (2.0 * sigma * sigma)) * (0.2 + 0.8 * aTipOff.w);
+    wpAnchor += uPullDelta.xyz * falloff;
+  }
+
+  mat3 headRot = mat3(uHeadMatrix);
+  float ageScale = mix(1.0, 0.90, uAgeWeights.x);
+  float ageApprox = 8.0 * uAgeWeights.x + 24.0 * uAgeWeights.y + 58.0 * uAgeWeights.z + 90.0 * uAgeWeights.w;
+
+  vec3 pRoot = wpAnchor + (headRot * aRootOff.xyz) * ageScale;
+  float isCrown = smoothstep(0.052, 0.082, p.y);
+  float youngGrow = 1.0 + (uAgeWeights.x * 0.20 + uAgeWeights.y * 0.14) * (tur == 0 ? isCrown : 0.0);
+  float lenScale = tur == 1 ? mix(0.75, 1.0, smoothstep(14.0, 32.0, ageApprox)) : youngGrow;
+  vec3 pTip = pRoot + (headRot * aTipOff.xyz) * ageScale * lenScale;
+
+  if (uDryerPos.w > 0.5) {
+    vec3 toH = pRoot - uDryerPos.xyz;
+    float dist = length(toH);
+    float cone = (1.0 - smoothstep(0.04, 0.32, dist)) * smoothstep(0.15, 0.85, dot(normalize(toH + vec3(1e-6)), uDryerDir.xyz));
+    float flutter = 0.65 + 0.35 * sin(uCamUp.w * 28.0 + seed * 40.0 + pRoot.x * 65.0);
+    float bendLen = length(aTipOff.xyz) * cone * flutter * (tur == 1 ? 0.35 : 0.9);
+    pTip += uDryerDir.xyz * bendLen * 1.15;
+  }
+
+  vec3 wp = mix(pRoot, pTip, aHairInfo.x);
+  vec3 tang = normalize(pTip - pRoot + vec3(1e-7, 0.0, 0.0));
+
+  float grayness = 0.0;
+  float baseGray58 = isGray58 == 1 ? 1.0 : 0.0;
+  if (tur == 0) {
+    float midGray = baseGray58 * smoothstep(32.0, 56.0, ageApprox);
+    float oldGray = smoothstep(0.08, 0.82, uAgeWeights.w * 1.15 + (seed - 0.5) * 0.35);
+    grayness = max(midGray * 0.78, oldGray * uAgeWeights.w);
+  } else if (tur == 1) {
+    float midBeard = baseGray58 * smoothstep(36.0, 58.0, ageApprox) * 0.72;
+    grayness = mix(midBeard, 0.88, uAgeWeights.w);
+  } else if (tur == 2) {
+    float midBrow = (seed < 0.24 && ageApprox > 48.0) ? 0.55 : 0.0;
+    grayness = mix(midBrow, 0.78, uAgeWeights.w);
+  } else {
+    grayness = uAgeWeights.w * 0.25;
+  }
+
   vWorldPos = wp;
-  vTangent = normalize((uHeadMatrix * vec4(aTangent, 0.0)).xyz);
-  vHairInfo = vec4(aHairInfo.x, keep, aHairInfo.z, aHairInfo.w);
-  gl_Position = keep > 0.5 ? (projectionMatrix * viewMatrix * vec4(wp, 1.0)) : vec4(2.0, 2.0, 2.0, 1.0);
+  vTangent = tang;
+  vHairProps = vec4(melanin, grayness, seed, float(tur));
+  vHairMeta = vec2(aHairInfo.x, keep);
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }
 `;
 
@@ -585,7 +691,8 @@ export const WEBGL_HAIR_FS = `
 precision highp float;
 in vec3 vWorldPos;
 in vec3 vTangent;
-in vec4 vHairInfo;
+in vec4 vHairProps;
+in vec2 vHairMeta;
 out vec4 fragColor;
 
 uniform vec4 uCameraPos;
@@ -594,21 +701,38 @@ uniform vec4 uKeyCenter;
 uniform vec4 uKeyRad;
 uniform vec4 uRimCenter;
 uniform vec4 uRimRad;
+uniform vec4 uFlashPos;
+uniform vec4 uFlashDir;
+uniform vec4 uEnvParams;
 uniform vec4 uRenderParams;
 
 ${FILM_GLSL}
 
 void main() {
-  if (vHairInfo.y < 0.5) discard;
+  if (vHairMeta.y < 0.5) discard;
   vec3 T = normalize(vTangent);
   vec3 V = normalize(uCameraPos.xyz - vWorldPos);
   vec3 lKey = normalize(uKeyCenter.xyz - vWorldPos);
   vec3 lRim = normalize(uRimCenter.xyz - vWorldPos);
 
-  float gray = clamp(mix(vHairInfo.w * 0.72, 0.88, uAgeWeights.w) * smoothstep(0.25, 0.88, uRenderParams.z + vHairInfo.z * 0.35), 0.0, 1.0);
-  vec3 darkCol = vec3(0.024, 0.017, 0.012);
-  vec3 silverCol = mix(vec3(0.165, 0.158, 0.148), vec3(0.28, 0.27, 0.255), uAgeWeights.w);
-  vec3 baseCol = mix(darkCol, silverCol, gray);
+  float melanin = vHairProps.x;
+  float gray = vHairProps.y;
+  float seed = vHairProps.z;
+  int tur = int(vHairProps.w + 0.5);
+  float t = vHairMeta.x;
+
+  vec3 darkBrown = vec3(0.028, 0.020, 0.014) * (0.72 + 0.55 * (1.0 - clamp(melanin / 2.2, 0.0, 1.0)));
+  vec3 youthWarm = mix(darkBrown, vec3(0.052, 0.035, 0.021), uAgeWeights.x * 0.72);
+  vec3 silverMid = mix(vec3(0.19, 0.182, 0.172), vec3(0.38, 0.37, 0.35), uAgeWeights.w);
+  vec3 silverCol = silverMid * (0.72 + 0.48 * seed);
+  vec3 baseCol = mix(youthWarm, silverCol, gray);
+
+  if (tur == 3 || tur == 4) {
+    baseCol *= 0.42;
+  } else if (tur == 2) {
+    baseCol = mix(baseCol * 0.80, silverCol * 0.65, gray * 0.72);
+  }
+  baseCol *= mix(1.0, 0.52, uEnvParams.x);
 
   float sinK = dot(T, lKey);
   float sinV = dot(T, V);
@@ -618,8 +742,77 @@ void main() {
 
   float sinR = dot(T, lRim);
   float cosR = sqrt(max(1.0 - sinR * sinR, 0.001));
-  vec3 col = baseCol * (uKeyRad.rgb * (0.18 * cosK + 0.10) + uRimRad.rgb * (0.20 * cosR) + vec3(0.022))
+  vec3 col = baseCol * (uKeyRad.rgb * (0.18 * cosK + 0.10) + uRimRad.rgb * (0.20 * cosR) + vec3(0.022) * (1.0 - 0.78 * uFlashPos.w))
     + vec3(0.042 + 0.035 * gray) * specK * uKeyRad.rgb;
-  fragColor = vec4(filmTone(col, uRenderParams.y), 0.76);
+
+  if (uFlashPos.w > 0.5) {
+    vec3 toF = uFlashPos.xyz - vWorldPos;
+    float fDist2 = dot(toF, toF) + 0.048;
+    vec3 fL = toF / sqrt(fDist2);
+    float spot = smoothstep(0.52, 0.92, dot(-fL, uFlashDir.xyz));
+    float sinF = dot(T, fL);
+    float cosF = sqrt(max(1.0 - sinF * sinF, 0.001));
+    col += vec3(1.22, 1.12, 0.98) * spot * baseCol * (0.45 * cosF + 0.15) * 0.068 / fDist2;
+  }
+
+  vec3 rootShadow = mix(vec3(0.32, 0.28, 0.25), vec3(1.0), smoothstep(0.0, 0.78, t));
+  col *= rootShadow * (0.68 + 0.62 * seed);
+
+  float alpha = mix(0.86, 0.52, t * t) * (tur == 1 ? 0.68 : 1.0);
+  fragColor = vec4(filmTone(col, uRenderParams.y), alpha);
+}
+`;
+
+export const WEBGL_PARTICLE_VS = `
+in float aSize;
+in vec2 aInfo;
+uniform vec4 uCameraPos;
+uniform float uViewportH;
+out float vKind;
+out float vFade;
+
+void main() {
+  vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mvPos;
+  float depth = max(-mvPos.z, 0.08);
+  gl_PointSize = clamp((aSize / max(depth * uCameraPos.w, 0.04)) * uViewportH, 2.0, 140.0);
+  vKind = aInfo.x;
+  vFade = aInfo.y;
+}
+`;
+
+export const WEBGL_PARTICLE_FS = `
+precision highp float;
+in float vKind;
+in float vFade;
+out vec4 fragColor;
+
+uniform vec4 uRenderParams;
+uniform float uFlashOn;
+
+${FILM_GLSL}
+
+void main() {
+  vec2 uv = vec2(gl_PointCoord.x * 2.0 - 1.0, 1.0 - gl_PointCoord.y * 2.0);
+  float r = length(uv);
+  if (r > 1.0 || vFade < 0.005) discard;
+
+  float flashDim = 1.0 - 0.55 * uFlashOn;
+  if (vKind < 0.5) {
+    float sphereMask = 1.0 - smoothstep(0.25, 0.92, r);
+    float spec = pow(clamp(1.0 - length(uv - vec2(-0.28, 0.32)), 0.0, 1.0), 6.0);
+    float rim = smoothstep(0.35, 0.85, r) * sphereMask;
+    vec3 col = (vec3(0.38, 0.43, 0.48) * rim * 0.55 + vec3(1.5, 1.52, 1.58) * spec) * flashDim;
+    fragColor = vec4(filmTone(col, uRenderParams.y), (0.28 * sphereMask + 0.65 * spec) * vFade);
+    return;
+  }
+  if (vKind < 1.5) {
+    float flake = 1.0 - smoothstep(0.15, 1.0, r);
+    fragColor = vec4(filmTone(vec3(0.88, 0.92, 0.98) * flashDim, uRenderParams.y), flake * vFade * 0.85);
+    return;
+  }
+  float edge0 = max(1.0 - r * r, 0.0);
+  float puff = edge0 * edge0 * exp(-r * r * 2.2);
+  fragColor = vec4(filmTone(vec3(0.36, 0.40, 0.45) * flashDim, uRenderParams.y), puff * vFade * 0.14);
 }
 `;

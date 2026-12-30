@@ -1,3 +1,4 @@
+import { cross3, normalize3 } from "./math";
 import type { NobodyKnobs, Vec3 } from "./types";
 
 const LTC_TABLE_BASE64 =
@@ -27,19 +28,6 @@ function add3(a: Vec3, b: Vec3, scale = 1): Vec3 {
 
 function scale3(a: Vec3, s: number): Vec3 {
   return [a[0] * s, a[1] * s, a[2] * s];
-}
-
-function cross3(a: Vec3, b: Vec3): Vec3 {
-  return [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ];
-}
-
-function unit3(a: Vec3): Vec3 {
-  const l = Math.hypot(a[0], a[1], a[2]) || 1;
-  return [a[0] / l, a[1] / l, a[2] / l];
 }
 
 function rectFaceFormFactor(w: number, h: number, dist: number): number {
@@ -83,7 +71,7 @@ function makeSoftbox(
     Math.cos(y) * Math.cos(e),
   ];
   const center = add3(STUDIO_TARGET, d, dist);
-  const uDir = unit3(cross3([0, 1, 0], d));
+  const uDir = normalize3(cross3([0, 1, 0], d));
   const vDir = cross3(d, uDir);
   const tint = kelvinTint(tempK);
   const form =

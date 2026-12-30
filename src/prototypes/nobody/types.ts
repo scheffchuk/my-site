@@ -27,30 +27,18 @@ export interface NobodyKnobs {
 export interface AgeMetrics {
   weights: readonly [number, number, number, number];
   internalAge: number;
-  youngBlend: number;
-  oldBlend: number;
-  wrinkleDepth: number;
-  sag: number;
-  headScale: number;
   shirtScale: readonly [number, number, number];
   shirtOffset: readonly [number, number, number];
-  interpupillaryM: number;
-  eyelidDroopM: number;
   hairSilvering: number;
-  hairlineRecede: number;
   stubbleDensity: number;
   reboundScale: number;
-  grabStrengthScale: number;
 }
 
 export interface HeadMeta {
-  version: number;
   vertexCount: number;
   indexCount: number;
   eyeRadius: number;
   eyes: Record<"8" | "24" | "58" | "90", [Vec3, Vec3]>;
-  shirtScale: [Vec3, Vec3, Vec3, Vec3];
-  shirtOffset: [Vec3, Vec3, Vec3, Vec3];
 }
 
 export interface HeadMeshAsset {
@@ -58,7 +46,6 @@ export interface HeadMeshAsset {
   vertexCount: number;
   indexCount: number;
   indices: Uint32Array<ArrayBuffer>;
-  indicesU16: Uint16Array<ArrayBuffer>;
   gpuBaseData: Float32Array<ArrayBuffer>;
   pos58: Float32Array<ArrayBuffer>;
   delta8: Float32Array<ArrayBuffer>;
@@ -78,7 +65,6 @@ export interface ShirtMeshAsset {
   indexCount: number;
   gpuData: Float32Array<ArrayBuffer>;
   indices: Uint32Array<ArrayBuffer>;
-  indicesU16: Uint16Array<ArrayBuffer>;
 }
 
 export interface MouthMeshAsset {
@@ -86,7 +72,6 @@ export interface MouthMeshAsset {
   indexCount: number;
   gpuData: Float32Array<ArrayBuffer>;
   indices: Uint32Array<ArrayBuffer>;
-  indicesU16: Uint16Array<ArrayBuffer>;
 }
 
 export interface HairStrandsAsset {

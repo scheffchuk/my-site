@@ -141,11 +141,8 @@ function parseHeadBin(buffer: ArrayBuffer): HeadMeshAsset {
   }
 
   const indices = new Uint32Array(new ArrayBuffer(ni * 4));
-  const indicesU16 = new Uint16Array(new ArrayBuffer(ni * 2));
   for (let i = 0; i < ni; i++) {
-    const idx = dv.getUint16(off, true);
-    indices[i] = idx;
-    indicesU16[i] = idx;
+    indices[i] = dv.getUint16(off, true);
     off += 2;
   }
 
@@ -219,7 +216,6 @@ function parseHeadBin(buffer: ArrayBuffer): HeadMeshAsset {
     vertexCount: nv,
     indexCount: ni,
     indices,
-    indicesU16,
     gpuBaseData,
     pos58,
     delta8,
@@ -262,14 +258,11 @@ function parseShirtBin(buffer: ArrayBuffer): ShirtMeshAsset {
     off += 40;
   }
   const indices = new Uint32Array(new ArrayBuffer(ni * 4));
-  const indicesU16 = new Uint16Array(new ArrayBuffer(ni * 2));
   for (let i = 0; i < ni; i++) {
-    const idx = dv.getUint16(off, true);
-    indices[i] = idx;
-    indicesU16[i] = idx;
+    indices[i] = dv.getUint16(off, true);
     off += 2;
   }
-  return { vertexCount: nv, indexCount: ni, gpuData, indices, indicesU16 };
+  return { vertexCount: nv, indexCount: ni, gpuData, indices };
 }
 
 function parseMouthBin(buffer: ArrayBuffer): MouthMeshAsset {
@@ -293,14 +286,11 @@ function parseMouthBin(buffer: ArrayBuffer): MouthMeshAsset {
     off += 28;
   }
   const indices = new Uint32Array(new ArrayBuffer(ni * 4));
-  const indicesU16 = new Uint16Array(new ArrayBuffer(ni * 2));
   for (let i = 0; i < ni; i++) {
-    const idx = dv.getUint16(off, true);
-    indices[i] = idx;
-    indicesU16[i] = idx;
+    indices[i] = dv.getUint16(off, true);
     off += 2;
   }
-  return { vertexCount: nv, indexCount: ni, gpuData, indices, indicesU16 };
+  return { vertexCount: nv, indexCount: ni, gpuData, indices };
 }
 
 function parseHairBin(buffer: ArrayBuffer): HairStrandsAsset {
@@ -327,7 +317,7 @@ function parseHairBin(buffer: ArrayBuffer): HairStrandsAsset {
     const tz = dv.getInt16(off + 20, true) * SCALE;
     const seed = dv.getUint8(off + 22) / 255;
     const melanin = (dv.getUint8(off + 23) / 255) * 2.5;
-    const packedInfo = flags + seed * 0.999;
+    const packedInfo = flags + seed * 0.95;
 
     const g = i * 12;
     gpuData[g] = rx;
@@ -373,61 +363,72 @@ let cachedPromise: Promise<NobodyAssets> | null = null;
 
 export function loadNobodyAssets(): Promise<NobodyAssets> {
   if (cachedPromise) return cachedPromise;
-  cachedPromise = Promise.all([
-    fetchBinary("head.bin"),
-    fetchBinary("shirt.bin"),
-    fetchBinary("mouth.bin"),
-    fetchBinary("hair.bin"),
-    fetchBitmap("skin-albedo-8.webp"),
-    fetchBitmap("skin-albedo-24.webp"),
-    fetchBitmap("skin-albedo-58.webp"),
-    fetchBitmap("skin-albedo-90.webp"),
-    fetchBitmap("skin-detail-8.webp"),
-    fetchBitmap("skin-detail-24.webp"),
-    fetchBitmap("skin-detail-58.webp"),
-    fetchBitmap("skin-detail-90.webp"),
-    fetchBitmap("hair-root-mask.webp"),
-    fetchBitmap("eye-iris-l.webp"),
-    fetchBitmap("eye-iris-r.webp"),
-    fetchBitmap("eye-sclera.webp"),
-    fetchBitmap("eye-caustic.webp"),
-  ])
-    .then(
-      ([
-        headBuf,
-        shirtBuf,
-        mouthBuf,
-        hairBuf,
-        alb8,
-        alb24,
-        alb58,
-        alb90,
-        det8,
-        det24,
-        det58,
-        det90,
-        hairRootMask,
-        eyeIrisLeft,
-        eyeIrisRight,
-        eyeSclera,
-        eyeCaustic,
-      ]) => ({
-        head: parseHeadBin(headBuf),
-        shirt: parseShirtBin(shirtBuf),
-        mouth: parseMouthBin(mouthBuf),
-        hair: parseHairBin(hairBuf),
-        skinAlbedo: [alb8, alb24, alb58, alb90] as const,
-        skinDetail: [det8, det24, det58, det90] as const,
-        hairRootMask,
-        eyeIrisLeft,
-        eyeIrisRight,
-        eyeSclera,
-        eyeCaustic,
-      }),
-    )
-    .catch((err: unknown) => {
-      cachedPromise = null;
+  const binNames = ["head.bin", "shirt.bin", "mouth.bin", "hair.bin"] as const;
+  const imgNames = [
+    "skin-albedo-8.webp",
+    "skin-albedo-24.webp",
+    "skin-albedo-58.webp",
+    "skin-albedo-90.webp",
+    "skin-detail-8.webp",
+    "skin-detail-24.webp",
+    "skin-detail-58.webp",
+    "skin-detail-90.webp",
+    "hair-root-mask.webp",
+    "eye-iris-l.webp",
+    "eye-iris-r.webp",
+    "eye-sclera.webp",
+    "eye-caustic.webp",
+  ] as const;
+
+  cachedPromise = (async () => {
+    const settled = await Promise.allSettled([
+      ...binNames.map((n) => fetchBinary(n)),
+      ...imgNames.map((n) => fetchBitmap(n)),
+    ]);
+
+    const firstRejected = settled.find(
+      (r): r is PromiseRejectedResult => r.status === "rejected",
+    );
+    if (firstRejected) {
+      for (let i = binNames.length; i < settled.length; i++) {
+        const entry = settled[i];
+        if (entry && entry.status === "fulfilled") {
+          (entry.value as ImageBitmap).close();
+        }
+      }
+      throw firstRejected.reason;
+    }
+
+    const bins = settled
+      .slice(0, binNames.length)
+      .map((r) => (r as PromiseFulfilledResult<ArrayBuffer>).value);
+    const imgs = settled
+      .slice(binNames.length)
+      .map((r) => (r as PromiseFulfilledResult<ImageBitmap>).value);
+
+    try {
+      return {
+        head: parseHeadBin(bins[0]),
+        shirt: parseShirtBin(bins[1]),
+        mouth: parseMouthBin(bins[2]),
+        hair: parseHairBin(bins[3]),
+        skinAlbedo: [imgs[0], imgs[1], imgs[2], imgs[3]] as const,
+        skinDetail: [imgs[4], imgs[5], imgs[6], imgs[7]] as const,
+        hairRootMask: imgs[8],
+        eyeIrisLeft: imgs[9],
+        eyeIrisRight: imgs[10],
+        eyeSclera: imgs[11],
+        eyeCaustic: imgs[12],
+      };
+    } catch (err: unknown) {
+      for (const bmp of imgs) {
+        bmp.close();
+      }
       throw err;
-    });
+    }
+  })().catch((err: unknown) => {
+    cachedPromise = null;
+    throw err;
+  });
   return cachedPromise;
 }

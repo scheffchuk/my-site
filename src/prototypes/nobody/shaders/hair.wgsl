@@ -75,7 +75,7 @@ fn vs_main(@builtin(vertex_index) vid: u32) -> VsOut {
   let melanin = melaninBucket / 40.0;
   let rem = packed - melaninBucket * 1024.0;
   let flags = u32(floor(rem));
-  let seed = fract(rem);
+  let seed = clamp(fract(rem) / 0.95, 0.0, 1.0);
 
   let tur = flags & 15u;
   let ageBand = (flags >> 4u) & 7u;

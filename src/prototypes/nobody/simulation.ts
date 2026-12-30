@@ -3,7 +3,6 @@ import {
   clamp,
   computeAgeMetrics,
   computePupilRadiusMm,
-  ROOM_TEMP_C,
   smoothstep,
   STUDIO_FLUX_DEFAULT,
 } from "./data";
@@ -682,9 +681,5 @@ export class NobodySimulation {
       activeParticles: writeIdx,
       particleData: this.particleData,
     };
-  }
-
-  static roomTemperatureDefault(): number {
-    return ROOM_TEMP_C;
   }
 }

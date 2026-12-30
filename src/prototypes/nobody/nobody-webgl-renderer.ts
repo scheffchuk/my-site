@@ -2,7 +2,12 @@ import * as THREE from "three";
 import { loadNobodyAssets } from "./assets";
 import { CAMERA_DEFAULTS, displayModeIndex } from "./data";
 import { computeStudioSoftboxes } from "./ltc";
-import { computeEyeTransform, eulerYxzMatrix, normalize3 } from "./math";
+import {
+  computeEyeTransform,
+  eulerYxzMatrix,
+  interpolateEyeCenter,
+  normalize3,
+} from "./math";
 import {
   WEBGL_BACKDROP_FS,
   WEBGL_BACKDROP_VS,
@@ -12,17 +17,14 @@ import {
   WEBGL_HAIR_VS,
   WEBGL_HEAD_FS,
   WEBGL_HEAD_VS,
+  WEBGL_PARTICLE_FS,
+  WEBGL_PARTICLE_VS,
   WEBGL_SHIRT_FS,
   WEBGL_SHIRT_VS,
 } from "./nobody-webgl-shaders";
 import { attachNobodyPointerControls } from "./pointer-controls";
-import { NobodySimulation } from "./simulation";
-import type {
-  HeadMeta,
-  NobodyKnobs,
-  NobodyRendererHandle,
-  Vec3,
-} from "./types";
+import { MAX_PARTICLES, NobodySimulation, PARTICLE_FLOATS } from "./simulation";
+import type { NobodyKnobs, NobodyRendererHandle, Vec3 } from "./types";
 
 function bitmapToTexture(bitmap: ImageBitmap, wrapU = false): THREE.Texture {
   const tex = new THREE.Texture(bitmap);
@@ -34,22 +36,6 @@ function bitmapToTexture(bitmap: ImageBitmap, wrapU = false): THREE.Texture {
   tex.generateMipmaps = false;
   tex.needsUpdate = true;
   return tex;
-}
-
-function interpolateEyeCenter(
-  meta: HeadMeta,
-  w: readonly [number, number, number, number],
-  side: 0 | 1,
-): Vec3 {
-  const e8 = meta.eyes["8"][side];
-  const e24 = meta.eyes["24"][side];
-  const e58 = meta.eyes["58"][side];
-  const e90 = meta.eyes["90"][side];
-  return [
-    w[0] * e8[0] + w[1] * e24[0] + w[2] * e58[0] + w[3] * e90[0],
-    w[0] * e8[1] + w[1] * e24[1] + w[2] * e58[1] + w[3] * e90[1],
-    w[0] * e8[2] + w[1] * e24[2] + w[2] * e58[2] + w[3] * e90[2],
-  ];
 }
 
 export interface MountNobodyWebGLOptions {
@@ -129,6 +115,7 @@ export function mountNobodyWebGL({
   let lastCamFwd: Vec3 = [0, 0, -1];
   let lastAspect = 1.5;
   let lastTanHalfFov = Math.tan((CAMERA_DEFAULTS.fovDeg * Math.PI) / 360);
+  let lastViewportH = 640;
 
   const computeWorldRay = (clientX: number, clientY: number) => {
     const rect = renderer.domElement.getBoundingClientRect();
@@ -177,6 +164,7 @@ export function mountNobodyWebGL({
     camera.updateProjectionMatrix();
     lastAspect = aspect;
     lastTanHalfFov = Math.tan(fovRad * 0.5);
+    lastViewportH = h * renderer.getPixelRatio();
   };
 
   const tick = (nowMs: number) => {
@@ -262,6 +250,9 @@ export function mountNobodyWebGL({
         uFlashPos: { value: new THREE.Vector4(0, 0, 0.25, 0) },
         uFlashDir: { value: new THREE.Vector4(0, 0, -1, 0) },
         uFlashOn: { value: 0 },
+        uDryerPos: { value: new THREE.Vector4(0, 0, 0.24, 0) },
+        uDryerDir: { value: new THREE.Vector4(0, 0, -1, 0) },
+        uViewportH: { value: lastViewportH },
         uSkinParams: { value: new THREE.Vector4(1, 1, 1, 1) },
         uEnvParams: { value: new THREE.Vector4(0, 0, 0, 0) },
         uRenderParams: { value: new THREE.Vector4(0, 1.85, 0.45, 0.85) },
@@ -359,7 +350,11 @@ export function mountNobodyWebGL({
       scene.add(headMesh);
       resourcesToDispose.push(headGeo, headMat);
 
-      const eyeGeo = new THREE.SphereGeometry(0.0116, 32, 20);
+      const eyeGeo = new THREE.SphereGeometry(
+        assets.head.meta.eyeRadius,
+        32,
+        20,
+      );
       const leftEyeMat = new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
         vertexShader: WEBGL_EYE_VS,
@@ -427,54 +422,127 @@ export function mountNobodyWebGL({
       const hairStep = 2;
       const hairCount = Math.floor(assets.hair.strandCount / hairStep);
       const hairPos = new Float32Array(hairCount * 2 * 3);
-      const hairTan = new Float32Array(hairCount * 2 * 3);
+      const hairD8 = new Float32Array(hairCount * 2 * 3);
+      const hairD24 = new Float32Array(hairCount * 2 * 3);
+      const hairD90 = new Float32Array(hairCount * 2 * 3);
+      const hairDBlink = new Float32Array(hairCount * 2 * 3);
+      const hairRootOff = new Float32Array(hairCount * 2 * 4);
+      const hairTipOff = new Float32Array(hairCount * 2 * 4);
       const hairInfo = new Float32Array(hairCount * 2 * 4);
       for (let i = 0; i < hairCount; i++) {
         const g = i * hairStep * 12;
         const vIdx = Math.round(assets.hair.gpuData[g + 3]);
-        const rx = assets.head.pos58[vIdx * 3] + assets.hair.gpuData[g];
-        const ry = assets.head.pos58[vIdx * 3 + 1] + assets.hair.gpuData[g + 1];
-        const rz = assets.head.pos58[vIdx * 3 + 2] + assets.hair.gpuData[g + 2];
+        const v3 = vIdx * 3;
+        const v4 = vIdx * 4;
+        const px = assets.head.pos58[v3];
+        const py = assets.head.pos58[v3 + 1];
+        const pz = assets.head.pos58[v3 + 2];
+        const d8x = assets.head.delta8[v3];
+        const d8y = assets.head.delta8[v3 + 1];
+        const d8z = assets.head.delta8[v3 + 2];
+        const d24x = assets.head.delta24[v3];
+        const d24y = assets.head.delta24[v3 + 1];
+        const d24z = assets.head.delta24[v3 + 2];
+        const d90x = assets.head.delta90[v3];
+        const d90y = assets.head.delta90[v3 + 1];
+        const d90z = assets.head.delta90[v3 + 2];
+        const dbx = assets.head.deltaBlink[v3];
+        const dby = assets.head.deltaBlink[v3 + 1];
+        const dbz = assets.head.deltaBlink[v3 + 2];
+        const jawMask = assets.head.metaAttrs[v4 + 2];
+        const softness = assets.head.metaAttrs[v4 + 3];
+
+        const rx = assets.hair.gpuData[g];
+        const ry = assets.hair.gpuData[g + 1];
+        const rz = assets.hair.gpuData[g + 2];
         const tx = assets.hair.gpuData[g + 8];
         const ty = assets.hair.gpuData[g + 9];
         const tz = assets.hair.gpuData[g + 10];
-        const tl = Math.hypot(tx, ty, tz) || 1;
         const packed = assets.hair.gpuData[g + 11];
         const melB = Math.floor(packed / 1024);
+        const melanin = melB / 40;
         const rem = packed - melB * 1024;
         const flags = Math.floor(rem);
-        const seed = rem - flags;
-        const ageBand = (flags >> 4) & 7;
-        const isGray58 = (flags >> 7) & 1;
+        const seed = Math.min((rem - flags) / 0.95, 1);
 
         const o = i * 6;
-        hairPos[o] = rx;
-        hairPos[o + 1] = ry;
-        hairPos[o + 2] = rz;
-        hairPos[o + 3] = rx + tx;
-        hairPos[o + 4] = ry + ty;
-        hairPos[o + 5] = rz + tz;
+        hairPos[o] = px;
+        hairPos[o + 1] = py;
+        hairPos[o + 2] = pz;
+        hairPos[o + 3] = px;
+        hairPos[o + 4] = py;
+        hairPos[o + 5] = pz;
 
-        hairTan[o] = tx / tl;
-        hairTan[o + 1] = ty / tl;
-        hairTan[o + 2] = tz / tl;
-        hairTan[o + 3] = tx / tl;
-        hairTan[o + 4] = ty / tl;
-        hairTan[o + 5] = tz / tl;
+        hairD8[o] = d8x;
+        hairD8[o + 1] = d8y;
+        hairD8[o + 2] = d8z;
+        hairD8[o + 3] = d8x;
+        hairD8[o + 4] = d8y;
+        hairD8[o + 5] = d8z;
+
+        hairD24[o] = d24x;
+        hairD24[o + 1] = d24y;
+        hairD24[o + 2] = d24z;
+        hairD24[o + 3] = d24x;
+        hairD24[o + 4] = d24y;
+        hairD24[o + 5] = d24z;
+
+        hairD90[o] = d90x;
+        hairD90[o + 1] = d90y;
+        hairD90[o + 2] = d90z;
+        hairD90[o + 3] = d90x;
+        hairD90[o + 4] = d90y;
+        hairD90[o + 5] = d90z;
+
+        hairDBlink[o] = dbx;
+        hairDBlink[o + 1] = dby;
+        hairDBlink[o + 2] = dbz;
+        hairDBlink[o + 3] = dbx;
+        hairDBlink[o + 4] = dby;
+        hairDBlink[o + 5] = dbz;
 
         const io = i * 8;
+        hairRootOff[io] = rx;
+        hairRootOff[io + 1] = ry;
+        hairRootOff[io + 2] = rz;
+        hairRootOff[io + 3] = jawMask;
+        hairRootOff[io + 4] = rx;
+        hairRootOff[io + 5] = ry;
+        hairRootOff[io + 6] = rz;
+        hairRootOff[io + 7] = jawMask;
+
+        hairTipOff[io] = tx;
+        hairTipOff[io + 1] = ty;
+        hairTipOff[io + 2] = tz;
+        hairTipOff[io + 3] = softness;
+        hairTipOff[io + 4] = tx;
+        hairTipOff[io + 5] = ty;
+        hairTipOff[io + 6] = tz;
+        hairTipOff[io + 7] = softness;
+
         hairInfo[io] = 0;
-        hairInfo[io + 1] = ageBand;
+        hairInfo[io + 1] = flags;
         hairInfo[io + 2] = seed;
-        hairInfo[io + 3] = isGray58;
+        hairInfo[io + 3] = melanin;
         hairInfo[io + 4] = 1;
-        hairInfo[io + 5] = ageBand;
+        hairInfo[io + 5] = flags;
         hairInfo[io + 6] = seed;
-        hairInfo[io + 7] = isGray58;
+        hairInfo[io + 7] = melanin;
       }
       const hairGeo = new THREE.BufferGeometry();
       hairGeo.setAttribute("position", new THREE.BufferAttribute(hairPos, 3));
-      hairGeo.setAttribute("aTangent", new THREE.BufferAttribute(hairTan, 3));
+      hairGeo.setAttribute("aDelta8", new THREE.BufferAttribute(hairD8, 3));
+      hairGeo.setAttribute("aDelta24", new THREE.BufferAttribute(hairD24, 3));
+      hairGeo.setAttribute("aDelta90", new THREE.BufferAttribute(hairD90, 3));
+      hairGeo.setAttribute(
+        "aDeltaBlink",
+        new THREE.BufferAttribute(hairDBlink, 3),
+      );
+      hairGeo.setAttribute(
+        "aRootOff",
+        new THREE.BufferAttribute(hairRootOff, 4),
+      );
+      hairGeo.setAttribute("aTipOff", new THREE.BufferAttribute(hairTipOff, 4));
       hairGeo.setAttribute("aHairInfo", new THREE.BufferAttribute(hairInfo, 4));
       const hairMat = new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
@@ -487,6 +555,40 @@ export function mountNobodyWebGL({
       hairLines.frustumCulled = false;
       scene.add(hairLines);
       resourcesToDispose.push(hairGeo, hairMat);
+
+      const particlePosArr = new Float32Array(MAX_PARTICLES * 3);
+      const particleSizeArr = new Float32Array(MAX_PARTICLES);
+      const particleInfoArr = new Float32Array(MAX_PARTICLES * 2);
+      const particlePosAttr = new THREE.BufferAttribute(particlePosArr, 3);
+      const particleSizeAttr = new THREE.BufferAttribute(particleSizeArr, 1);
+      const particleInfoAttr = new THREE.BufferAttribute(particleInfoArr, 2);
+      particlePosAttr.setUsage(THREE.DynamicDrawUsage);
+      particleSizeAttr.setUsage(THREE.DynamicDrawUsage);
+      particleInfoAttr.setUsage(THREE.DynamicDrawUsage);
+      const particleGeo = new THREE.BufferGeometry();
+      particleGeo.setAttribute("position", particlePosAttr);
+      particleGeo.setAttribute("aSize", particleSizeAttr);
+      particleGeo.setAttribute("aInfo", particleInfoAttr);
+      particleGeo.setDrawRange(0, 0);
+      const particleMat = new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3,
+        vertexShader: WEBGL_PARTICLE_VS,
+        fragmentShader: WEBGL_PARTICLE_FS,
+        transparent: true,
+        depthWrite: false,
+        depthTest: true,
+        uniforms: {
+          uCameraPos: sharedUniforms.uCameraPos,
+          uViewportH: sharedUniforms.uViewportH,
+          uRenderParams: sharedUniforms.uRenderParams,
+          uFlashOn: sharedUniforms.uFlashOn,
+        },
+      });
+      const particlePoints = new THREE.Points(particleGeo, particleMat);
+      particlePoints.frustumCulled = false;
+      particlePoints.renderOrder = 10;
+      scene.add(particlePoints);
+      resourcesToDispose.push(particleGeo, particleMat);
 
       renderFrame = (dt = 1 / 60) => {
         if (disposed) return;
@@ -510,7 +612,7 @@ export function mountNobodyWebGL({
 
         const headMatArr = eulerYxzMatrix(
           snap.headYaw,
-          snap.headPitch,
+          -snap.headPitch,
           snap.headRoll,
         );
         sharedUniforms.uHeadMatrix.value.fromArray(headMatArr);
@@ -549,7 +651,7 @@ export function mountNobodyWebGL({
           snap.pullFlush,
         );
         sharedUniforms.uAnimParams.value.set(
-          snap.blink,
+          Math.min(1, snap.blink + snap.squint * 0.24),
           snap.breatheLevel,
           snap.shiverPhase,
           snap.coldFactor,
@@ -622,6 +724,19 @@ export function mountNobodyWebGL({
           0,
         );
         sharedUniforms.uFlashOn.value = snap.flashlightOn;
+        sharedUniforms.uDryerPos.value.set(
+          snap.dryerPos[0],
+          snap.dryerPos[1],
+          snap.dryerPos[2],
+          snap.dryerOn,
+        );
+        sharedUniforms.uDryerDir.value.set(
+          snap.dryerDir[0],
+          snap.dryerDir[1],
+          snap.dryerDir[2],
+          0,
+        );
+        sharedUniforms.uViewportH.value = lastViewportH;
         sharedUniforms.uSkinParams.value.set(
           knobs.melanin,
           knobs.bloodFlush,
@@ -673,6 +788,26 @@ export function mountNobodyWebGL({
         hairLines.visible = dispIdx === 0;
         headMat.wireframe = dispIdx === 3;
         shirtMat.wireframe = dispIdx === 3;
+
+        const pCount = Math.min(snap.activeParticles, MAX_PARTICLES);
+        if (pCount > 0) {
+          for (let i = 0; i < pCount; i++) {
+            const src = i * PARTICLE_FLOATS;
+            const p3 = i * 3;
+            const p2 = i * 2;
+            particlePosArr[p3] = snap.particleData[src];
+            particlePosArr[p3 + 1] = snap.particleData[src + 1];
+            particlePosArr[p3 + 2] = snap.particleData[src + 2];
+            particleSizeArr[i] = snap.particleData[src + 3];
+            particleInfoArr[p2] = snap.particleData[src + 4];
+            particleInfoArr[p2 + 1] = snap.particleData[src + 5];
+          }
+          particlePosAttr.needsUpdate = true;
+          particleSizeAttr.needsUpdate = true;
+          particleInfoAttr.needsUpdate = true;
+        }
+        particleGeo.setDrawRange(0, pCount);
+        particlePoints.visible = pCount > 0;
 
         renderer.render(scene, camera);
       };

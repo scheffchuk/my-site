@@ -19,6 +19,7 @@ import {
   computeEyeTransform,
   cross3,
   eulerYxzMatrix,
+  interpolateEyeCenter,
   lookAtMatrix,
   multiplyMat4,
   normalize3,
@@ -37,12 +38,7 @@ import postFilmShader from "./shaders/post-film.wgsl";
 import shadowShader from "./shaders/shadow.wgsl";
 import shirtShader from "./shaders/shirt.wgsl";
 import { MAX_PARTICLES, NobodySimulation, PARTICLE_FLOATS } from "./simulation";
-import type {
-  HeadMeta,
-  NobodyKnobs,
-  NobodyRendererHandle,
-  Vec3,
-} from "./types";
+import type { NobodyKnobs, NobodyRendererHandle, Vec3 } from "./types";
 
 function uploadBitmap2D(
   gpu: Gpu,
@@ -89,31 +85,6 @@ function uploadBitmapArray(
     );
   }
   return tex;
-}
-
-function interpolateEyeCenter(
-  meta: HeadMeta,
-  weights: readonly [number, number, number, number],
-  side: 0 | 1,
-): Vec3 {
-  const e8 = meta.eyes["8"][side];
-  const e24 = meta.eyes["24"][side];
-  const e58 = meta.eyes["58"][side];
-  const e90 = meta.eyes["90"][side];
-  return [
-    weights[0] * e8[0] +
-      weights[1] * e24[0] +
-      weights[2] * e58[0] +
-      weights[3] * e90[0],
-    weights[0] * e8[1] +
-      weights[1] * e24[1] +
-      weights[2] * e58[1] +
-      weights[3] * e90[1],
-    weights[0] * e8[2] +
-      weights[1] * e24[2] +
-      weights[2] * e58[2] +
-      weights[3] * e90[2],
-  ];
 }
 
 export interface MountNobodyVgpuOptions {
@@ -238,15 +209,24 @@ export function mountNobodyVgpu({
     }
 
     try {
-      const [instance, assets] = await Promise.all([
+      const [initRes, assetsRes] = await Promise.allSettled([
         init({ powerPreference: "high-performance", label: "nobody-vgpu" }),
         loadNobodyAssets(),
       ]);
 
-      if (disposed) {
-        instance.dispose();
+      if (initRes.status !== "fulfilled") {
+        failToFallback();
         return;
       }
+      const instance = initRes.value;
+      if (disposed || unavailableSent || assetsRes.status !== "fulfilled") {
+        instance.dispose();
+        if (assetsRes.status !== "fulfilled") {
+          failToFallback();
+        }
+        return;
+      }
+      const assets = assetsRes.value;
       gpu = instance;
       instance.onError(() => {
         failToFallback();
@@ -691,7 +671,7 @@ export function mountNobodyVgpu({
 
         const headMat = eulerYxzMatrix(
           snap.headYaw,
-          snap.headPitch,
+          -snap.headPitch,
           snap.headRoll,
         );
 
@@ -924,8 +904,14 @@ export function mountNobodyVgpu({
         });
       };
 
+      if (disposed || unavailableSent || !gpu || gpu.disposed) {
+        return;
+      }
       syncSize();
       renderFrame(1 / 60);
+      if (disposed || unavailableSent || !gpu || gpu.disposed) {
+        return;
+      }
       onReady();
       scheduleTick();
     } catch {

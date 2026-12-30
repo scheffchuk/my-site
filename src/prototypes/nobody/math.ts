@@ -1,4 +1,4 @@
-import type { Vec3 } from "./types";
+import type { HeadMeta, Vec3 } from "./types";
 
 export type { Vec3 };
 
@@ -181,6 +181,31 @@ function transformPoint3(m: Float32Array, p: Vec3): Vec3 {
   ];
 }
 
+export function interpolateEyeCenter(
+  meta: HeadMeta,
+  weights: readonly [number, number, number, number],
+  side: 0 | 1,
+): Vec3 {
+  const e8 = meta.eyes["8"][side];
+  const e24 = meta.eyes["24"][side];
+  const e58 = meta.eyes["58"][side];
+  const e90 = meta.eyes["90"][side];
+  return [
+    weights[0] * e8[0] +
+      weights[1] * e24[0] +
+      weights[2] * e58[0] +
+      weights[3] * e90[0],
+    weights[0] * e8[1] +
+      weights[1] * e24[1] +
+      weights[2] * e58[1] +
+      weights[3] * e90[1],
+    weights[0] * e8[2] +
+      weights[1] * e24[2] +
+      weights[2] * e58[2] +
+      weights[3] * e90[2],
+  ];
+}
+
 export function computeEyeTransform(
   headMatrix: Float32Array,
   eyeCenter: Vec3,
@@ -188,7 +213,7 @@ export function computeEyeTransform(
   gazePitch: number,
 ): Float32Array<ArrayBuffer> {
   const worldCenter = transformPoint3(headMatrix, eyeCenter);
-  const gazeRot = eulerYxzMatrix(gazeYaw, gazePitch, 0);
+  const gazeRot = eulerYxzMatrix(gazeYaw, -gazePitch, 0);
   const rot = multiplyMat4(headMatrix, gazeRot);
   rot[12] = worldCenter[0];
   rot[13] = worldCenter[1];
