@@ -16,9 +16,11 @@ import {
   Snowflake,
   Sun,
   Thermometer,
+  Volume2,
+  VolumeX,
   Wind,
 } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   KEY_AGES,
   MAX_AGE,
@@ -32,11 +34,20 @@ import type { NobodyToolId } from "./types";
 
 interface NobodyHudProps {
   age: number;
+  ageReady?: boolean;
   temperature: number;
   tool: NobodyToolId;
+  audioEnabled: boolean;
+  showAudioToggle: boolean;
+  availableTools?: readonly NobodyToolId[];
+  pendingTools?: readonly NobodyToolId[];
+  isLightMode?: boolean;
   onAgeChange: (age: number) => void;
+  onAgeDragChange?: (dragging: boolean) => void;
   onTemperatureChange: (temp: number) => void;
   onToolChange: (tool: NobodyToolId) => void;
+  onAudioToggle: () => void;
+  onEnableFullQuality?: () => void;
   onResetView: () => void;
 }
 
@@ -60,19 +71,74 @@ function ToolIcon({ id }: { id: NobodyToolId }) {
 
 export function NobodyHud({
   age,
+  ageReady = true,
   temperature,
   tool,
+  audioEnabled,
+  showAudioToggle,
+  availableTools,
+  pendingTools,
+  isLightMode = false,
   onAgeChange,
+  onAgeDragChange,
   onTemperatureChange,
   onToolChange,
+  onAudioToggle,
+  onEnableFullQuality,
   onResetView,
 }: NobodyHudProps) {
   const [mobileTempOpen, setMobileTempOpen] = useState(false);
+  const ageDraggingRef = useRef(false);
+
+  const endAgeDrag = useCallback(() => {
+    if (!ageDraggingRef.current) return;
+    ageDraggingRef.current = false;
+    onAgeDragChange?.(false);
+  }, [onAgeDragChange]);
+
+  const startAgeDrag = useCallback(() => {
+    if (ageDraggingRef.current) return;
+    ageDraggingRef.current = true;
+    onAgeDragChange?.(true);
+  }, [onAgeDragChange]);
+
+  useEffect(() => {
+    window.addEventListener("pointerup", endAgeDrag);
+    window.addEventListener("pointercancel", endAgeDrag);
+    window.addEventListener("blur", endAgeDrag);
+    return () => {
+      window.removeEventListener("pointerup", endAgeDrag);
+      window.removeEventListener("pointercancel", endAgeDrag);
+      window.removeEventListener("blur", endAgeDrag);
+      if (ageDraggingRef.current) {
+        ageDraggingRef.current = false;
+        onAgeDragChange?.(false);
+      }
+    };
+  }, [endAgeDrag, onAgeDragChange]);
 
   const roundedAge = Math.round(age);
   const roundedTemp = Math.round(temperature);
   const isCold = roundedTemp <= 8;
   const isHot = roundedTemp >= 28;
+
+  const isToolAvailable = (id: NobodyToolId) =>
+    !availableTools || availableTools.includes(id);
+  const isToolPending = (id: NobodyToolId) =>
+    Boolean(pendingTools?.includes(id));
+
+  const handleSelectTool = (next: NobodyToolId) => {
+    if (
+      next === "water" &&
+      !isToolAvailable("water") &&
+      isLightMode &&
+      onEnableFullQuality
+    ) {
+      onEnableFullQuality();
+      return;
+    }
+    onToolChange(next);
+  };
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10">
@@ -146,23 +212,62 @@ export function NobodyHud({
           value={[tool]}
           onValueChange={(next) => {
             const picked = next[0];
-            onToolChange(picked ? parseToolId(picked) : "hand");
+            handleSelectTool(picked ? parseToolId(picked) : "hand");
           }}
           aria-label="Studio tools"
           className="border-foreground/12 bg-background/45 flex flex-col items-center gap-1 rounded-full border p-1 backdrop-blur-md"
         >
-          {TOOL_OPTIONS.map((option) => (
-            <Toggle
-              key={option.id}
-              value={option.id}
-              title={`${option.label} (${option.shortcut})`}
-              aria-label={`${option.label} (${option.shortcut})`}
-              className="text-foreground/60 hover:text-foreground focus-visible:ring-ring aria-[pressed=true]:bg-foreground/16 aria-[pressed=true]:text-foreground inline-flex h-9 w-9 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-none"
-            >
-              <ToolIcon id={option.id} />
-            </Toggle>
-          ))}
+          {TOOL_OPTIONS.map((option) => {
+            const available = isToolAvailable(option.id);
+            const pending = isToolPending(option.id);
+            const tooltip =
+              option.id === "water" && !available && isLightMode
+                ? "Splash water (click to switch to Full quality mode)"
+                : pending
+                  ? `${option.label} (compiling shaders...)`
+                  : `${option.label} (${option.shortcut})`;
+            return (
+              <Toggle
+                key={option.id}
+                value={option.id}
+                title={tooltip}
+                aria-label={tooltip}
+                className={`text-foreground/60 hover:text-foreground focus-visible:ring-ring aria-[pressed=true]:bg-foreground/16 aria-[pressed=true]:text-foreground inline-flex h-9 w-9 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-none ${
+                  !available && option.id !== "water"
+                    ? "opacity-35"
+                    : !available
+                      ? "opacity-55"
+                      : pending
+                        ? "animate-pulse"
+                        : ""
+                }`}
+              >
+                <ToolIcon id={option.id} />
+              </Toggle>
+            );
+          })}
         </ToggleGroup>
+
+        {showAudioToggle ? (
+          <button
+            type="button"
+            onClick={onAudioToggle}
+            title={audioEnabled ? "Mute procedural audio" : "Enable procedural audio"}
+            aria-label={audioEnabled ? "Mute audio" : "Unmute audio"}
+            aria-pressed={audioEnabled}
+            className={`border-foreground/12 bg-background/45 focus-visible:ring-ring inline-flex h-9 w-9 items-center justify-center rounded-full border backdrop-blur-md transition-colors focus-visible:ring-2 focus-visible:outline-none ${
+              audioEnabled
+                ? "text-foreground"
+                : "text-foreground/55 hover:text-foreground"
+            }`}
+          >
+            {audioEnabled ? (
+              <Volume2 className="h-3.5 w-3.5" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5" />
+            )}
+          </button>
+        ) : null}
 
         <button
           type="button"
@@ -181,7 +286,7 @@ export function NobodyHud({
             value={[tool]}
             onValueChange={(next) => {
               const picked = next[0];
-              onToolChange(picked ? parseToolId(picked) : "hand");
+              handleSelectTool(picked ? parseToolId(picked) : "hand");
             }}
             aria-label="Studio tools"
             className="border-foreground/12 bg-background/55 flex items-center gap-0.5 rounded-full border p-0.5 backdrop-blur-md"
@@ -209,6 +314,24 @@ export function NobodyHud({
           >
             <Thermometer className="h-4 w-4" />
           </button>
+
+          {showAudioToggle ? (
+            <button
+              type="button"
+              onClick={onAudioToggle}
+              aria-label={audioEnabled ? "Mute audio" : "Unmute audio"}
+              aria-pressed={audioEnabled}
+              className={`border-foreground/12 bg-background/55 inline-flex h-11 w-11 items-center justify-center rounded-full border backdrop-blur-md transition-colors ${
+                audioEnabled ? "text-foreground" : "text-foreground/65"
+              }`}
+            >
+              {audioEnabled ? (
+                <Volume2 className="h-4 w-4" />
+              ) : (
+                <VolumeX className="h-4 w-4" />
+              )}
+            </button>
+          ) : null}
 
           <button
             type="button"
@@ -251,7 +374,16 @@ export function NobodyHud({
           </div>
         ) : null}
 
-        <div className="border-foreground/12 bg-background/45 pointer-events-auto flex w-full max-w-[280px] items-center gap-3 rounded-full border px-4 py-2 backdrop-blur-md sm:max-w-[320px]">
+        <div
+          onPointerDown={startAgeDrag}
+          onPointerUp={endAgeDrag}
+          onPointerCancel={endAgeDrag}
+          onLostPointerCapture={endAgeDrag}
+          className={`border-foreground/12 bg-background/45 pointer-events-auto flex w-full max-w-[280px] items-center gap-3 rounded-full border px-4 py-2 backdrop-blur-md transition-opacity sm:max-w-[320px] ${
+            ageReady ? "" : "opacity-75"
+          }`}
+          title={ageReady ? "Age (8–90)" : "Loading age morphs in background..."}
+        >
           <span className="text-foreground/55 text-[11px] tracking-wider uppercase">
             Age
           </span>

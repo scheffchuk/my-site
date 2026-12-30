@@ -16,10 +16,6 @@ export function cross3(a: Vec3, b: Vec3): Vec3 {
   ];
 }
 
-function dot3(a: Vec3, b: Vec3): number {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
 export function eulerYxzMatrix(
   yaw: number,
   pitch: number,
@@ -64,7 +60,7 @@ export function eulerYxzMatrix(
   ]);
 }
 
-export function multiplyMat4(
+function multiplyMat4(
   a: Float32Array,
   b: Float32Array,
 ): Float32Array<ArrayBuffer> {
@@ -80,97 +76,6 @@ export function multiplyMat4(
     out[col * 4 + 3] = a[3] * b0 + a[7] * b1 + a[11] * b2 + a[15] * b3;
   }
   return out;
-}
-
-export function lookAtMatrix(
-  eye: Vec3,
-  target: Vec3,
-  up: Vec3,
-): Float32Array<ArrayBuffer> {
-  const f = normalize3([
-    target[0] - eye[0],
-    target[1] - eye[1],
-    target[2] - eye[2],
-  ]);
-  const s = normalize3(cross3(f, up));
-  const u = cross3(s, f);
-  return new Float32Array([
-    s[0],
-    u[0],
-    -f[0],
-    0,
-    s[1],
-    u[1],
-    -f[1],
-    0,
-    s[2],
-    u[2],
-    -f[2],
-    0,
-    -dot3(s, eye),
-    -dot3(u, eye),
-    dot3(f, eye),
-    1,
-  ]);
-}
-
-export function perspectiveMatrix(
-  fovYRad: number,
-  aspect: number,
-  near: number,
-  far: number,
-): Float32Array<ArrayBuffer> {
-  const f = 1 / Math.tan(fovYRad * 0.5);
-  const nf = 1 / (near - far);
-  return new Float32Array([
-    f / aspect,
-    0,
-    0,
-    0,
-    0,
-    f,
-    0,
-    0,
-    0,
-    0,
-    far * nf,
-    -1,
-    0,
-    0,
-    near * far * nf,
-    0,
-  ]);
-}
-
-export function orthoMatrix(
-  left: number,
-  right: number,
-  bottom: number,
-  top: number,
-  near: number,
-  far: number,
-): Float32Array<ArrayBuffer> {
-  const lr = 1 / (left - right);
-  const bt = 1 / (bottom - top);
-  const nf = 1 / (near - far);
-  return new Float32Array([
-    -2 * lr,
-    0,
-    0,
-    0,
-    0,
-    -2 * bt,
-    0,
-    0,
-    0,
-    0,
-    nf,
-    0,
-    (left + right) * lr,
-    (top + bottom) * bt,
-    near * nf,
-    1,
-  ]);
 }
 
 function transformPoint3(m: Float32Array, p: Vec3): Vec3 {
@@ -221,7 +126,7 @@ export function computeEyeTransform(
   return rot;
 }
 
-export interface EllipsoidHit {
+interface EllipsoidHit {
   point: Vec3;
   normal: Vec3;
   distance: number;

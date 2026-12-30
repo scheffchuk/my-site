@@ -3,10 +3,11 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NobodyHud } from "./nobody-hud";
+import { mountNobodyRefEngine } from "./nobody-ref-engine";
 import { NobodyStaticFallback } from "./nobody-static-fallback";
-import { mountNobodyVgpu } from "./nobody-vgpu";
 import type {
   NobodyBackend,
+  NobodyEngineStatus,
   NobodyKnobs,
   NobodyRendererHandle,
   NobodyToolId,
@@ -18,6 +19,19 @@ const NobodyWebGLFallback = dynamic(
   { ssr: false },
 );
 
+const INITIAL_ENGINE_STATUS: NobodyEngineStatus = {
+  phase: "booting",
+  progress: 0,
+  stageLabel: "Initializing WebGPU",
+  isLightMode: false,
+  isCachedBoot: false,
+  touchReady: false,
+  ageReady: false,
+  ageRange: [58, 58],
+  availableTools: ["hand"],
+  pendingTools: [],
+};
+
 interface NobodyStageProps {
   knobs: NobodyKnobs;
   isDark: boolean;
@@ -25,27 +39,23 @@ interface NobodyStageProps {
 }
 
 export function NobodyStage({ knobs, isDark, onPatchKnobs }: NobodyStageProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<NobodyRendererHandle | null>(null);
-  const initialKnobsRef = useRef(knobs);
-  const initialIsDarkRef = useRef(isDark);
+  const latestKnobsRef = useRef(knobs);
   const onPatchKnobsRef = useRef(onPatchKnobs);
-  const toolRef = useRef(knobs.tool);
-
-  useEffect(() => {
-    onPatchKnobsRef.current = onPatchKnobs;
-  }, [onPatchKnobs]);
-
-  useEffect(() => {
-    toolRef.current = knobs.tool;
-  }, [knobs.tool]);
 
   const [backend, setBackend] = useState<NobodyBackend>("webgpu");
-  const [gpuReady, setGpuReady] = useState(false);
+  const [engineStatus, setEngineStatus] = useState<NobodyEngineStatus>(
+    INITIAL_ENGINE_STATUS,
+  );
   const [cursorState, setCursorState] = useState<
     "orbit" | "grab-ready" | "grabbing" | "tool"
   >("orbit");
+
+  useEffect(() => {
+    latestKnobsRef.current = knobs;
+    onPatchKnobsRef.current = onPatchKnobs;
+  }, [knobs, onPatchKnobs]);
 
   const handleWebGLReady = useCallback(
     (handle: NobodyRendererHandle | null) => {
@@ -60,17 +70,14 @@ export function NobodyStage({ knobs, isDark, onPatchKnobs }: NobodyStageProps) {
 
   useEffect(() => {
     if (backend !== "webgpu") return;
-    const container = containerRef.current;
-    const canvas = canvasRef.current;
-    if (!container || !canvas) return;
+    const host = hostRef.current;
+    if (!host) return;
 
-    const handle = mountNobodyVgpu({
-      container,
-      canvas,
-      initialKnobs: initialKnobsRef.current,
-      initialIsDark: initialIsDarkRef.current,
+    const handle = mountNobodyRefEngine({
+      host,
+      initialKnobs: latestKnobsRef.current,
       onCursorStateChange: setCursorState,
-      onReady: () => setGpuReady(true),
+      onStatusChange: setEngineStatus,
       onUnavailable: () => setBackend("webgl"),
     });
     rendererRef.current = handle;
@@ -78,8 +85,9 @@ export function NobodyStage({ knobs, isDark, onPatchKnobs }: NobodyStageProps) {
     return () => {
       handle.dispose();
       rendererRef.current = null;
+      setEngineStatus(INITIAL_ENGINE_STATUS);
     };
-  }, [backend]);
+  }, [backend, knobs.qualityMode]);
 
   useEffect(() => {
     rendererRef.current?.setKnobs(knobs);
@@ -103,17 +111,18 @@ export function NobodyStage({ knobs, isDark, onPatchKnobs }: NobodyStageProps) {
         return;
       }
 
+      const currentTool = latestKnobsRef.current.tool;
       if (e.key === "1") {
         onPatchKnobsRef.current({
-          tool: toolRef.current === "flashlight" ? "hand" : "flashlight",
+          tool: currentTool === "flashlight" ? "hand" : "flashlight",
         });
       } else if (e.key === "2") {
         onPatchKnobsRef.current({
-          tool: toolRef.current === "water" ? "hand" : "water",
+          tool: currentTool === "water" ? "hand" : "water",
         });
       } else if (e.key === "3") {
         onPatchKnobsRef.current({
-          tool: toolRef.current === "dryer" ? "hand" : "dryer",
+          tool: currentTool === "dryer" ? "hand" : "dryer",
         });
       } else if (e.key === "Escape") {
         onPatchKnobsRef.current({ tool: "hand" });
@@ -131,6 +140,10 @@ export function NobodyStage({ knobs, isDark, onPatchKnobs }: NobodyStageProps) {
     [onPatchKnobs],
   );
 
+  const handleAgeDragChange = useCallback((dragging: boolean) => {
+    rendererRef.current?.setAgeDragging?.(dragging);
+  }, []);
+
   const handleTemperatureChange = useCallback(
     (temperature: number) => onPatchKnobs({ temperature }),
     [onPatchKnobs],
@@ -140,6 +153,14 @@ export function NobodyStage({ knobs, isDark, onPatchKnobs }: NobodyStageProps) {
     (tool: NobodyToolId) => onPatchKnobs({ tool }),
     [onPatchKnobs],
   );
+
+  const handleAudioToggle = useCallback(() => {
+    onPatchKnobs({ audioEnabled: !latestKnobsRef.current.audioEnabled });
+  }, [onPatchKnobs]);
+
+  const handleSwitchFullQuality = useCallback(() => {
+    onPatchKnobs({ qualityMode: "full", tool: "water" });
+  }, [onPatchKnobs]);
 
   const handleResetView = useCallback(() => {
     rendererRef.current?.resetCamera();
@@ -154,21 +175,29 @@ export function NobodyStage({ knobs, isDark, onPatchKnobs }: NobodyStageProps) {
           ? "cursor-crosshair"
           : "cursor-grab";
 
+  const isWebGpuReady =
+    backend === "webgpu" &&
+    (engineStatus.phase === "revealing" || engineStatus.phase === "ready");
+  const showHud =
+    backend === "webgl" || (backend === "webgpu" && isWebGpuReady);
+  const showLoader = backend === "webgpu" && !isWebGpuReady;
+  const progressPct = Math.round(engineStatus.progress * 100);
+
   return (
     <div
-      ref={containerRef}
       data-backend={backend}
-      data-gpu-ready={gpuReady ? "true" : "false"}
-      className="bg-background relative flex min-h-[calc(100dvh-3.25rem)] w-full flex-1 overflow-hidden select-none"
+      data-gpu-ready={
+        backend === "webgpu"
+          ? engineStatus.phase === "ready"
+            ? "true"
+            : "false"
+          : "true"
+      }
+      data-phase={backend === "webgpu" ? engineStatus.phase : backend}
+      className="relative flex min-h-[calc(100dvh-3.25rem)] w-full flex-1 overflow-hidden bg-[#050506] select-none"
     >
       {backend === "webgpu" ? (
-        <canvas
-          ref={canvasRef}
-          aria-label="Nobody interactive 3D portrait"
-          className={`absolute inset-0 block h-full w-full touch-none transition-opacity duration-300 ${cursorClass} ${
-            gpuReady ? "opacity-100" : "opacity-0"
-          }`}
-        />
+        <div ref={hostRef} className={`absolute inset-0 ${cursorClass}`} />
       ) : backend === "webgl" ? (
         <div className={`absolute inset-0 ${cursorClass}`}>
           <NobodyWebGLFallback
@@ -183,14 +212,55 @@ export function NobodyStage({ knobs, isDark, onPatchKnobs }: NobodyStageProps) {
         <NobodyStaticFallback age={knobs.age} />
       )}
 
-      {backend !== "static" ? (
+      {showLoader ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none absolute right-0 bottom-7 left-0 z-10 flex flex-col items-center gap-2 px-6"
+        >
+          <div className="flex w-full max-w-[340px] flex-col gap-2">
+            <div className="flex items-center justify-between gap-3 text-xs text-[#ece7de]/75">
+              <span className="truncate">{engineStatus.stageLabel}</span>
+              <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#ece7de]/65">
+                {progressPct}%
+              </span>
+            </div>
+            <div className="h-0.5 w-full overflow-hidden rounded-full bg-[#ece7de]/18">
+              <div
+                className="h-full rounded-full bg-[#ece7de] transition-[width] duration-200 ease-out"
+                style={{ width: `${Math.max(2, progressPct)}%` }}
+              />
+            </div>
+            <p className="text-center text-[11px] text-[#ece7de]/45">
+              {engineStatus.isCachedBoot
+                ? "Warming WebGPU shaders from cache"
+                : "Generating procedural anatomy on your GPU — cached after first load"}
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      {showHud ? (
         <NobodyHud
           age={knobs.age}
+          ageReady={backend !== "webgpu" || engineStatus.ageReady}
           temperature={knobs.temperature}
           tool={knobs.tool}
+          audioEnabled={knobs.audioEnabled}
+          showAudioToggle={backend === "webgpu"}
+          availableTools={
+            backend === "webgpu" ? engineStatus.availableTools : undefined
+          }
+          pendingTools={
+            backend === "webgpu" ? engineStatus.pendingTools : undefined
+          }
+          isLightMode={backend === "webgpu" && engineStatus.isLightMode}
           onAgeChange={handleAgeChange}
+          onAgeDragChange={handleAgeDragChange}
           onTemperatureChange={handleTemperatureChange}
           onToolChange={handleToolChange}
+          onAudioToggle={handleAudioToggle}
+          onEnableFullQuality={handleSwitchFullQuality}
           onResetView={handleResetView}
         />
       ) : null}

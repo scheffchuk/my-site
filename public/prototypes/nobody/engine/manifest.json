@@ -1,0 +1,14 @@
+{
+  "version": "b1db16d81bb2ca56",
+  "upstream": "https://github.com/EddizEge/nobody",
+  "files": {
+    "sceneWorker": "/prototypes/nobody/engine/sahne-worker.js",
+    "computeWorker": "/prototypes/nobody/engine/hesap-worker.js",
+    "audioSynth": "/prototypes/nobody/engine/audio-synth.js"
+  },
+  "bytes": {
+    "sceneWorker": 3728166,
+    "computeWorker": 1549526,
+    "audioSynth": 17385
+  }
+}

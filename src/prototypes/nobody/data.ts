@@ -2,6 +2,7 @@ import type {
   AgeMetrics,
   NobodyDisplayMode,
   NobodyKnobs,
+  NobodyQualityMode,
   NobodyToolId,
 } from "./types";
 
@@ -18,7 +19,7 @@ export const CAMERA_DEFAULTS = {
   yaw: -0.115,
   pitch: 0.055,
   distance: 1.44,
-  minDistance: 0.30,
+  minDistance: 0.3,
   maxDistance: 2.15,
   targetX: -0.004,
   targetY: -0.008,
@@ -28,10 +29,12 @@ export const CAMERA_DEFAULTS = {
 
 export const STUDIO_FLUX_DEFAULT = 60_000;
 
-const DEFAULT_NOBODY_KNOBS: NobodyKnobs = {
+export const DEFAULT_NOBODY_KNOBS: NobodyKnobs = {
   age: DEFAULT_AGE,
   temperature: ROOM_TEMP_C,
   tool: "hand",
+  qualityMode: "auto",
+  audioEnabled: false,
   displayMode: "portrait",
   melanin: 1.0,
   bloodFlush: 1.0,
@@ -69,86 +72,16 @@ export const NOBODY_DIALKIT_SCHEMA = {
     ],
     default: DEFAULT_NOBODY_KNOBS.tool,
   },
-  displayMode: {
+  qualityMode: {
     type: "select" as const,
     options: [
-      { value: "portrait", label: "Studio Portrait" },
-      { value: "clay", label: "Clay Sculpture" },
-      { value: "albedo", label: "Skin Albedo" },
-      { value: "wireframe", label: "Mesh Wireframe" },
+      { value: "auto", label: "Auto (GPU detect)" },
+      { value: "full", label: "Full (Water + 1024 UV)" },
+      { value: "light", label: "Light (512 UV, no water)" },
     ],
-    default: DEFAULT_NOBODY_KNOBS.displayMode,
+    default: DEFAULT_NOBODY_KNOBS.qualityMode,
   },
-  skin: {
-    _collapsed: true,
-    melanin: [DEFAULT_NOBODY_KNOBS.melanin, 0.5, 2.0, 0.02] as [
-      number,
-      number,
-      number,
-      number,
-    ],
-    bloodFlush: [DEFAULT_NOBODY_KNOBS.bloodFlush, 0.5, 2.0, 0.02] as [
-      number,
-      number,
-      number,
-      number,
-    ],
-    sssStrength: [DEFAULT_NOBODY_KNOBS.sssStrength, 0, 1.8, 0.05] as [
-      number,
-      number,
-      number,
-      number,
-    ],
-    poreDetail: [DEFAULT_NOBODY_KNOBS.poreDetail, 0, 2.0, 0.05] as [
-      number,
-      number,
-      number,
-      number,
-    ],
-    wetness: [DEFAULT_NOBODY_KNOBS.wetness, 0, 1.0, 0.02] as [
-      number,
-      number,
-      number,
-      number,
-    ],
-  },
-  lighting: {
-    _collapsed: true,
-    keyIntensity: [DEFAULT_NOBODY_KNOBS.keyIntensity, 0.2, 2.0, 0.05] as [
-      number,
-      number,
-      number,
-      number,
-    ],
-    fillIntensity: [DEFAULT_NOBODY_KNOBS.fillIntensity, 0, 0.8, 0.01] as [
-      number,
-      number,
-      number,
-      number,
-    ],
-    rimIntensity: [DEFAULT_NOBODY_KNOBS.rimIntensity, 0, 0.8, 0.01] as [
-      number,
-      number,
-      number,
-      number,
-    ],
-    exposure: [DEFAULT_NOBODY_KNOBS.exposure, 1.0, 2.6, 0.05] as [
-      number,
-      number,
-      number,
-      number,
-    ],
-  },
-  behavior: {
-    _collapsed: true,
-    gazeTracking: DEFAULT_NOBODY_KNOBS.gazeTracking,
-    softTissueStiffness: [
-      DEFAULT_NOBODY_KNOBS.softTissueStiffness,
-      0.4,
-      2.0,
-      0.05,
-    ] as [number, number, number, number],
-  },
+  audioEnabled: DEFAULT_NOBODY_KNOBS.audioEnabled,
   randomize: { type: "action" as const, label: "Randomize" },
   reset: { type: "action" as const, label: "Reset" },
 };
@@ -191,7 +124,7 @@ export function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-function mapInternalAge(displayAge: number): number {
+export function mapInternalAge(displayAge: number): number {
   const y = clamp(displayAge, MIN_AGE, MAX_AGE);
   if (y <= MIN_AGE || y >= DEFAULT_AGE) return y;
   let i = 0;
@@ -328,16 +261,11 @@ export function parseToolId(value: string): NobodyToolId {
   return DEFAULT_NOBODY_KNOBS.tool;
 }
 
-export function parseDisplayMode(value: string): NobodyDisplayMode {
-  if (
-    value === "portrait" ||
-    value === "clay" ||
-    value === "albedo" ||
-    value === "wireframe"
-  ) {
+export function parseQualityMode(value: string): NobodyQualityMode {
+  if (value === "auto" || value === "full" || value === "light") {
     return value;
   }
-  return DEFAULT_NOBODY_KNOBS.displayMode;
+  return DEFAULT_NOBODY_KNOBS.qualityMode;
 }
 
 export function displayModeIndex(mode: NobodyDisplayMode): number {
@@ -347,29 +275,17 @@ export function displayModeIndex(mode: NobodyDisplayMode): number {
   return 0;
 }
 
-export function createRandomNobodyKnobs(): NobodyKnobs {
+export function createRandomNobodyKnobs(): Pick<
+  NobodyKnobs,
+  "age" | "temperature" | "tool"
+> {
   const pick = <T>(items: readonly T[]): T =>
     items[Math.floor(Math.random() * items.length)] ?? items[0];
   const ageChoices = [8, 16, 24, 38, 58, 74, 90] as const;
   const tempChoices = [-12, -4, 4, 21, 34, 42] as const;
   return {
-    ...DEFAULT_NOBODY_KNOBS,
     age: pick(ageChoices),
     temperature: pick(tempChoices),
     tool: pick(TOOL_IDS),
-    displayMode: "portrait",
-    melanin: Number((0.8 + Math.random() * 0.55).toFixed(2)),
-    bloodFlush: Number((0.8 + Math.random() * 0.5).toFixed(2)),
-    sssStrength: Number((0.75 + Math.random() * 0.55).toFixed(2)),
-    poreDetail: Number((0.75 + Math.random() * 0.65).toFixed(2)),
-    wetness: Number(
-      (Math.random() < 0.35 ? 0.35 + Math.random() * 0.55 : 0).toFixed(2),
-    ),
-    keyIntensity: Number((0.82 + Math.random() * 0.42).toFixed(2)),
-    fillIntensity: Number((0.08 + Math.random() * 0.16).toFixed(2)),
-    rimIntensity: Number((0.1 + Math.random() * 0.22).toFixed(2)),
-    exposure: Number((1.65 + Math.random() * 0.4).toFixed(2)),
-    gazeTracking: Math.random() > 0.15,
-    softTissueStiffness: Number((0.65 + Math.random() * 0.85).toFixed(2)),
   };
 }
