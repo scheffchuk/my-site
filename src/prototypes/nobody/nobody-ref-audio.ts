@@ -4,6 +4,7 @@ import {
   setPlaybackAudioAudible,
   unlockPlaybackAudio,
 } from "@/lib/audio-session.client";
+import { NOBODY_ENGINE_MANIFEST } from "./engine-manifest";
 
 interface RefDryerAudio {
   guc: number;
@@ -66,7 +67,7 @@ interface WindowWithNobodyAudio extends Window {
 }
 
 const CHILD_ALLOWED_EVENTS = new Set(["takirt"]);
-const AUDIO_SCRIPT_URL = "/prototypes/nobody/engine/audio-synth.js";
+const AUDIO_SCRIPT_URL = NOBODY_ENGINE_MANIFEST.files.audioSynth;
 
 let scriptPromise: Promise<CaliciConstructor | null> | null = null;
 
@@ -136,7 +137,12 @@ export class NobodyRefAudio {
       this.ctx = ctx;
       void loadCaliciClass().then((CaliciCtor) => {
         this.loading = false;
-        if (this.disposed || !CaliciCtor || !this.ctx) return;
+        if (this.disposed || !this.ctx) return;
+        if (!CaliciCtor) {
+          closePlaybackAudioContext(this.ctx);
+          this.ctx = null;
+          return;
+        }
         const synth = new CaliciCtor(this.ctx, Date.now(), () => this.wake());
         this.synth = synth;
         synth.yas(this.childFactor);
@@ -149,7 +155,11 @@ export class NobodyRefAudio {
           synth.ac(true);
           this.wake();
         } else {
+          setPlaybackAudioAudible(this.ctx, false);
           synth.ac(false);
+          if (this.ctx.state === "running") {
+            void this.ctx.suspend().catch(() => {});
+          }
         }
       });
       return;

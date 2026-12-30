@@ -161,6 +161,11 @@ const JOB_DURATIONS: Record<RefJobId, readonly [number, number]> = {
 
 let lastTeardown: Promise<void> = Promise.resolve();
 
+function chainTeardown(next: Promise<void>): void {
+  const prev = lastTeardown;
+  lastTeardown = Promise.all([prev, next]).then(() => {});
+}
+
 function toRefTool(tool: NobodyToolId): RefToolId | null {
   if (tool === "flashlight") return "fener";
   if (tool === "water") return "su";
@@ -342,7 +347,6 @@ export function mountNobodyRefEngine({
   let availableTools: NobodyToolId[] = ["hand"];
   let pendingTools: NobodyToolId[] = [];
   let failedTools = new Set<NobodyToolId>();
-  let crashTimestamps: number[] = [];
 
   const audio = new NobodyRefAudio();
   audio.setAge(initialKnobs.age);
@@ -466,7 +470,7 @@ export function mountNobodyRefEngine({
   const failToFallback = () => {
     if (disposed || unavailableSent) return;
     unavailableSent = true;
-    lastTeardown = teardownWorkers();
+    chainTeardown(teardownWorkers());
     cleanupDom();
     audio.dispose();
     onUnavailable();
@@ -621,6 +625,7 @@ export function mountNobodyRefEngine({
           e.timeStamp - first.time < 150 &&
           Math.hypot(first.x - first.x0, first.y - first.y0) < 10
         ) {
+          flushPendingInput();
           sendInput({ tur: "birak", no: first.no, iptal: true });
           first.role = "dual";
           entry.role = "dual";
@@ -737,6 +742,7 @@ export function mountNobodyRefEngine({
       "pointerleave",
       (e) => {
         if (e.pointerType !== "touch" && pointers.size === 0) {
+          flushPendingInput();
           sendInput({ tur: "cik" });
         }
       },
@@ -746,6 +752,7 @@ export function mountNobodyRefEngine({
       "pointerleave",
       () => {
         if (pointers.size === 0) {
+          flushPendingInput();
           sendInput({ tur: "cik" });
         }
       },
@@ -765,6 +772,7 @@ export function mountNobodyRefEngine({
         const factor = Math.exp(
           Math.max(-0.5, Math.min(0.5, delta * (e.ctrlKey ? 0.011 : 0.0022))),
         );
+        flushPendingInput();
         sendInput({ tur: "yaklas", kat: factor, x: nx, y: ny });
       },
       { passive: false, signal },
@@ -787,6 +795,7 @@ export function mountNobodyRefEngine({
         return;
       }
       const [nx, ny] = toNdc(ge.clientX, ge.clientY);
+      flushPendingInput();
       sendInput({
         tur: "yaklas",
         kat: gestureScale / ge.scale,
@@ -943,26 +952,38 @@ export function mountNobodyRefEngine({
   };
 
   const persistWorkerCache = async (workers: Worker[]) => {
+    const isStopped = () => disposed || unavailableSent;
     const waitMs = (ms: number) =>
       new Promise<void>((resolve) => window.setTimeout(resolve, ms));
     const askWorker = (worker: Worker, cmd: "yaz" | "temizle") =>
       Promise.race([
         new Promise<{ n: number; olmadi: number }>((resolve) => {
+          if (isStopped()) {
+            resolve({ n: 0, olmadi: 1 });
+            return;
+          }
           worker.onmessage = (ev) =>
             resolve(ev.data as { n: number; olmadi: number });
-          worker.postMessage(cmd);
+          try {
+            worker.postMessage(cmd);
+          } catch {
+            resolve({ n: 0, olmadi: 1 });
+          }
         }),
         waitMs(20000).then(() => ({ n: 0, olmadi: 1 })),
       ]);
 
     await waitMs(2500);
-    if (disposed || workers.length === 0) return;
+    if (isStopped() || workers.length === 0) return;
 
     const waitUntilIdle = async () => {
-      while (!disposed && (grabbingFace || pointerPressed || document.hidden)) {
+      while (
+        !isStopped() &&
+        (grabbingFace || pointerPressed || document.hidden)
+      ) {
         await waitMs(400);
       }
-      if (disposed) return;
+      if (isStopped()) return;
       await new Promise<void>((resolve) => {
         if (typeof window.requestIdleCallback === "function") {
           window.requestIdleCallback(() => resolve(), { timeout: 2000 });
@@ -974,13 +995,13 @@ export function mountNobodyRefEngine({
 
     let failed = 0;
     await waitUntilIdle();
-    if (disposed) return;
+    if (isStopped()) return;
     await askWorker(workers[0], "temizle");
     for (const worker of workers) {
-      if (disposed) break;
+      if (isStopped()) break;
       if (!failed) {
         await waitUntilIdle();
-        if (disposed) break;
+        if (isStopped()) break;
         const result = await askWorker(worker, "yaz");
         failed += result.olmadi;
       }
@@ -1045,22 +1066,21 @@ export function mountNobodyRefEngine({
     const scene = new Worker(manifest.files.sceneWorker);
     sceneWorker = scene;
 
-    const handleWorkerError = () => {
-      if (phase === "ready") {
-        const now = performance.now();
-        crashTimestamps.push(now);
-        crashTimestamps = crashTimestamps.filter((t) => now - t < 2000);
-        if (crashTimestamps.length <= 30) return;
-      }
+    const handleSceneError = () => {
       failToFallback();
     };
-    scene.onerror = handleWorkerError;
+    const handleComputeError = () => {
+      if (phase !== "ready") {
+        failToFallback();
+      }
+    };
+    scene.onerror = handleSceneError;
 
     const spawnComputeWorkers = (limit: number) => {
       while (!disposed && computeWorkers.length < Math.min(limit, channels.length)) {
         const idx = computeWorkers.length;
         const worker = new Worker(manifest.files.computeWorker);
-        worker.onerror = handleWorkerError;
+        worker.onerror = handleComputeError;
         worker.onmessage = () => spawnComputeWorkers(channels.length);
         worker.postMessage(manifest.version, [channels[idx].port1]);
         computeWorkers.push(worker);
@@ -1127,6 +1147,20 @@ export function mountNobodyRefEngine({
             window.clearInterval(progressTimer);
             progressTimer = null;
           }
+          if (currentKnobs.temperature !== 21) {
+            postToScene({ t: "isi", C: currentKnobs.temperature });
+          }
+          if (
+            currentKnobs.tool !== "hand" &&
+            availableTools.includes(currentKnobs.tool) &&
+            !failedTools.has(currentKnobs.tool)
+          ) {
+            postToScene({
+              t: "alet",
+              ad: toRefTool(currentKnobs.tool),
+              hemen: true,
+            });
+          }
           emitStatus();
           break;
         case "isik":
@@ -1158,6 +1192,10 @@ export function mountNobodyRefEngine({
           ageReady = true;
           emitStatus();
           break;
+        case "yasOlmadi":
+          ageReady = false;
+          emitStatus();
+          break;
         case "ustunde":
           hoveringFace = msg.yuz;
           syncCursor();
@@ -1183,6 +1221,7 @@ export function mountNobodyRefEngine({
               .filter((t): t is NobodyToolId => t !== null),
           );
           if (
+            (phase === "revealing" || phase === "ready") &&
             currentKnobs.tool !== "hand" &&
             availableTools.includes(currentKnobs.tool) &&
             !failedTools.has(currentKnobs.tool)
@@ -1407,12 +1446,14 @@ export function mountNobodyRefEngine({
       }
       if (next.tool !== prev.tool) {
         const refTool = toRefTool(next.tool);
-        if (
+        const canSelect =
           refTool === null ||
-          (availableTools.includes(next.tool) && !failedTools.has(next.tool))
-        ) {
-          postToScene({ t: "alet", ad: refTool, hemen: true });
-        }
+          (availableTools.includes(next.tool) && !failedTools.has(next.tool));
+        postToScene({
+          t: "alet",
+          ad: canSelect ? refTool : null,
+          hemen: true,
+        });
         syncCursor();
       }
       if (next.audioEnabled !== prev.audioEnabled) {
@@ -1428,7 +1469,7 @@ export function mountNobodyRefEngine({
     },
     dispose() {
       disposed = true;
-      lastTeardown = teardownWorkers();
+      chainTeardown(teardownWorkers());
       cleanupDom();
       audio.dispose();
     },

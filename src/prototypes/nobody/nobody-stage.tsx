@@ -43,6 +43,8 @@ export function NobodyStage({ knobs, isDark, onPatchKnobs }: NobodyStageProps) {
   const rendererRef = useRef<NobodyRendererHandle | null>(null);
   const latestKnobsRef = useRef(knobs);
   const onPatchKnobsRef = useRef(onPatchKnobs);
+  const engineStatusRef = useRef<NobodyEngineStatus>(INITIAL_ENGINE_STATUS);
+  const backendRef = useRef<NobodyBackend>("webgpu");
 
   const [backend, setBackend] = useState<NobodyBackend>("webgpu");
   const [engineStatus, setEngineStatus] = useState<NobodyEngineStatus>(
@@ -56,6 +58,11 @@ export function NobodyStage({ knobs, isDark, onPatchKnobs }: NobodyStageProps) {
     latestKnobsRef.current = knobs;
     onPatchKnobsRef.current = onPatchKnobs;
   }, [knobs, onPatchKnobs]);
+
+  useEffect(() => {
+    engineStatusRef.current = engineStatus;
+    backendRef.current = backend;
+  }, [engineStatus, backend]);
 
   const handleWebGLReady = useCallback(
     (handle: NobodyRendererHandle | null) => {
@@ -117,9 +124,18 @@ export function NobodyStage({ knobs, isDark, onPatchKnobs }: NobodyStageProps) {
           tool: currentTool === "flashlight" ? "hand" : "flashlight",
         });
       } else if (e.key === "2") {
-        onPatchKnobsRef.current({
-          tool: currentTool === "water" ? "hand" : "water",
-        });
+        const status = engineStatusRef.current;
+        if (
+          backendRef.current === "webgpu" &&
+          status.isLightMode &&
+          !status.availableTools.includes("water")
+        ) {
+          onPatchKnobsRef.current({ qualityMode: "full", tool: "water" });
+        } else {
+          onPatchKnobsRef.current({
+            tool: currentTool === "water" ? "hand" : "water",
+          });
+        }
       } else if (e.key === "3") {
         onPatchKnobsRef.current({
           tool: currentTool === "dryer" ? "hand" : "dryer",

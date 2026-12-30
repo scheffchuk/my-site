@@ -442,6 +442,7 @@ writeFileSync(path.join(outDir, "audio-synth.js"), audioCode, "utf8");
 const hash = createHash("sha256")
   .update(hesapCode)
   .update(sahneCode)
+  .update(audioCode)
   .digest("hex")
   .slice(0, 16);
 
@@ -449,9 +450,9 @@ const manifest = {
   version: hash,
   upstream: "https://github.com/EddizEge/nobody",
   files: {
-    sceneWorker: "/prototypes/nobody/engine/sahne-worker.js",
-    computeWorker: "/prototypes/nobody/engine/hesap-worker.js",
-    audioSynth: "/prototypes/nobody/engine/audio-synth.js",
+    sceneWorker: `/prototypes/nobody/engine/sahne-worker.js?v=${hash}`,
+    computeWorker: `/prototypes/nobody/engine/hesap-worker.js?v=${hash}`,
+    audioSynth: `/prototypes/nobody/engine/audio-synth.js?v=${hash}`,
   },
   bytes: {
     sceneWorker: Buffer.byteLength(sahneCode, "utf8"),

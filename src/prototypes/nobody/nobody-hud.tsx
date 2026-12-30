@@ -291,16 +291,34 @@ export function NobodyHud({
             aria-label="Studio tools"
             className="border-foreground/12 bg-background/55 flex items-center gap-0.5 rounded-full border p-0.5 backdrop-blur-md"
           >
-            {TOOL_OPTIONS.map((option) => (
-              <Toggle
-                key={option.id}
-                value={option.id}
-                aria-label={option.label}
-                className="text-foreground/65 aria-[pressed=true]:bg-foreground/18 aria-[pressed=true]:text-foreground inline-flex h-11 w-11 items-center justify-center rounded-full transition-colors"
-              >
-                <ToolIcon id={option.id} />
-              </Toggle>
-            ))}
+            {TOOL_OPTIONS.map((option) => {
+              const available = isToolAvailable(option.id);
+              const pending = isToolPending(option.id);
+              const label =
+                option.id === "water" && !available && isLightMode
+                  ? "Splash water (switch to Full quality mode)"
+                  : pending
+                    ? `${option.label} (compiling shaders...)`
+                    : option.label;
+              return (
+                <Toggle
+                  key={option.id}
+                  value={option.id}
+                  aria-label={label}
+                  className={`text-foreground/65 aria-[pressed=true]:bg-foreground/18 aria-[pressed=true]:text-foreground inline-flex h-11 w-11 items-center justify-center rounded-full transition-colors ${
+                    !available && option.id !== "water"
+                      ? "opacity-35"
+                      : !available
+                        ? "opacity-55"
+                        : pending
+                          ? "animate-pulse"
+                          : ""
+                  }`}
+                >
+                  <ToolIcon id={option.id} />
+                </Toggle>
+              );
+            })}
           </ToggleGroup>
 
           <button
