@@ -14,6 +14,10 @@ function PrototypeLoadingShell() {
 }
 
 const PROTOTYPE_COMPONENTS: Record<PrototypeSlug, ComponentType> = {
+  "japanese-gradients": dynamic(
+    () =>
+      import("@/prototypes/japanese-gradients/japanese-gradients-prototype"),
+  ),
   "mchose-g75-pro": dynamic(
     () => import("@/prototypes/mchose-g75-pro/mchose-g75-prototype"),
     { ssr: false, loading: PrototypeLoadingShell },

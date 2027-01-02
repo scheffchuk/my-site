@@ -2,6 +2,7 @@ import { isDevelopment } from "@/env.client";
 import { metadata as archiveFolderMetadata } from "@/prototypes/archive-folder/metadata";
 import { metadata as frostAlarmMetadata } from "@/prototypes/frost-alarm/metadata";
 import { metadata as dreamMetadata } from "@/prototypes/hunters-dream/metadata";
+import { metadata as japaneseGradientsMetadata } from "@/prototypes/japanese-gradients/metadata";
 import { metadata as mchoseG75ProMetadata } from "@/prototypes/mchose-g75-pro/metadata";
 import { metadata as modularBookshelfMetadata } from "@/prototypes/modular-bookshelf/metadata";
 import { metadata as oceanMetadata } from "@/prototypes/ocean/metadata";
@@ -26,6 +27,10 @@ export interface PrototypeMetadata {
 }
 
 const prototypes = [
+  {
+    slug: "japanese-gradients",
+    metadata: japaneseGradientsMetadata,
+  },
   {
     slug: "mchose-g75-pro",
     metadata: mchoseG75ProMetadata,
