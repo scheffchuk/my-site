@@ -6,7 +6,7 @@ export type ShelfCategory =
   | "Mind & habits"
   | "Systems & tech";
 
-export type BookFormat = "Print" | "Audio";
+type BookFormat = "Print" | "Audio";
 
 export type BindingKind = "paper" | "hard" | "cloth";
 
@@ -14,13 +14,13 @@ export type ReadingView = "shelf" | "list";
 
 export type ShelfSurfaceMode = "adaptive" | "gallery";
 
-export interface SpineBand {
+interface SpineBand {
   readonly at: "top" | "bottom";
   readonly size: number;
   readonly color: string;
 }
 
-export interface SpineTextSegment {
+interface SpineTextSegment {
   readonly text: string;
   readonly color?: string;
 }
@@ -64,7 +64,7 @@ export interface SpineDesign {
   readonly author?: SpineAuthorSpec;
 }
 
-export interface CoverCrop {
+interface CoverCrop {
   readonly x: number;
   readonly y: number;
   readonly width: number;
