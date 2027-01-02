@@ -29,7 +29,7 @@ export interface FolioTilt {
   rotateY: number;
 }
 
-export interface StampTransformTarget {
+interface StampTransformTarget {
   x: number;
   y: number;
   rotate: number;
