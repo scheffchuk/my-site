@@ -5,7 +5,7 @@ export const metadata: PrototypeMetadata = {
   description: "30 Japanese-inspired pigment gradients",
   tags: ["color", "css", "ui-sdk"],
   createdAt: "2027-01-02",
-  updatedAt: "2027-01-02T15:05:00Z",
+  updatedAt: "2027-01-02T15:08:00Z",
   credits: [
     {
       name: "Ruben Hume (@rubenhume) — Set I",

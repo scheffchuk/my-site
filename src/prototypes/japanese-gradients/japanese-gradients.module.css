@@ -358,13 +358,19 @@
   backdrop-filter: blur(16px);
   color: hsl(var(--popover-foreground));
   box-shadow: 0 16px 40px -16px rgb(0 0 0 / 0.28);
+}
+
+.selectContent[data-presentation="popover"] {
   transform-origin: var(--transform-origin);
   transition:
     opacity 140ms var(--ease-out),
     scale 140ms var(--ease-out);
 }
 
-.selectContent:is([data-starting-style], [data-ending-style]) {
+.selectContent[data-presentation="popover"]:is(
+    [data-starting-style],
+    [data-ending-style]
+  ) {
   opacity: 0;
   scale: 0.96;
 }
@@ -372,6 +378,7 @@
 .selectContent[data-presentation="sheet"] {
   width: 100%;
   max-height: min(68dvh, var(--available-height, 68dvh));
+  border-bottom: 0;
   border-radius: 1.125rem 1.125rem 0 0;
   padding: 0.5rem 0.625rem max(1rem, env(safe-area-inset-bottom));
 }
@@ -439,7 +446,7 @@
   .stopRow,
   .iconButton,
   .orbTrigger,
-  .selectContent,
+  .selectContent[data-presentation="popover"],
   .selectItem {
     transition-duration: 0.01ms !important;
   }
